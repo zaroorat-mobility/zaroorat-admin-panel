@@ -1,18 +1,19 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Card, CardHeader, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { SosSeverityBadge } from './SosSeverityBadge'
-import { SosTimer } from './SosTimer'
-import { useAcknowledgeSOS, useResolveSOS } from '../../hooks'
+import { AlertOctagon, Car, CheckCircle, MapPin, Shield, User } from 'lucide-react'
 import {
-  X,
-  MapPin,
-  Shield,
-  CheckCircle,
-  AlertOctagon
-} from 'lucide-react'
+  DetailsModal,
+  SpecList,
+  SpecRow,
+  EXECUTIVE_INPUT_CLASS,
+  EXECUTIVE_OUTLINE_BTN_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+  formatStatusLabel,
+  type DetailsBadge,
+} from '@/shared/components/executive'
+import { useAcknowledgeSOS, useResolveSOS } from '../../hooks'
 import type { SOSAlert, SosResolutionType } from '../types'
+import { SosTimer } from './SosTimer'
 
 interface SosDetailsDrawerProps {
   alert: SOSAlert
@@ -21,250 +22,239 @@ interface SosDetailsDrawerProps {
 
 export const SosDetailsDrawer: React.FC<SosDetailsDrawerProps> = ({ alert, onClose }) => {
   const navigate = useNavigate()
-  
-  // State for forms
+
   const [ackNotes, setAckNotes] = useState('')
   const [resolveType, setResolveType] = useState<SosResolutionType>('False Alarm')
   const [resolveNotes, setResolveNotes] = useState('')
 
-  // Mutation hooks
   const { mutate: acknowledge, isPending: isAcking } = useAcknowledgeSOS()
   const { mutate: resolve, isPending: isResolving } = useResolveSOS()
 
   const handleAcknowledge = (e: React.FormEvent) => {
     e.preventDefault()
     if (!ackNotes.trim()) return
-
     acknowledge(
-      { id: alert.id, notes: ackNotes },
+      { id: alert.id, notes: ackNotes.trim() },
       {
         onSuccess: () => {
           setAckNotes('')
           onClose()
-        }
-      }
+        },
+      },
     )
   }
 
   const handleResolve = (e: React.FormEvent) => {
     e.preventDefault()
     if (!resolveNotes.trim()) return
-
     resolve(
-      { id: alert.id, resolutionType: resolveType, notes: resolveNotes },
+      { id: alert.id, resolutionType: resolveType, notes: resolveNotes.trim() },
       {
         onSuccess: () => {
           setResolveNotes('')
           onClose()
-        }
-      }
+        },
+      },
     )
   }
 
+  const statusTone: DetailsBadge['tone'] =
+    alert.status === 'resolved'
+      ? 'emerald'
+      : alert.status === 'acknowledged'
+        ? 'amber'
+        : 'rose'
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <Card className="w-full max-w-xl premium-card bg-white dark:bg-slate-950 text-left overflow-hidden flex flex-col max-h-[90vh]">
-        <CardHeader className="border-b border-border pb-3 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded bg-rose-500/10 text-rose-500">
-              <AlertOctagon className="h-4 w-4" />
-            </span>
-            <div>
-              <h3 className="font-black text-slate-800 dark:text-white text-sm">SOS Incident #{alert.id}</h3>
-              <p className="text-[10px] text-slate-450 mt-0.5">Incident details, escalation, and resolution actions.</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-1 hover:bg-slate-100 rounded-lg">
-            <X className="h-4 w-4 text-slate-500" />
-          </button>
-        </CardHeader>
+    <DetailsModal
+      isOpen={Boolean(alert)}
+      onClose={onClose}
+      badge={<AlertOctagon className="w-4 h-4" />}
+      title={`SOS Incident · #${alert.id}`}
+      subtitle="Incident telemetry, participant details, escalation, and resolution workflow."
+      statusBadges={[
+        { label: formatStatusLabel(alert.status), tone: statusTone },
+        {
+          label: formatStatusLabel(alert.priority),
+          tone: alert.priority === 'critical' ? 'rose' : 'amber',
+        },
+      ]}
+      footerActions={
+        <button
+          type="button"
+          onClick={() => {
+            onClose()
+            navigate(`/operations/ride-monitor/${alert.rideId}`)
+          }}
+          className={EXECUTIVE_OUTLINE_BTN_CLASS}
+        >
+          Open Ride #{alert.rideId}
+        </button>
+      }
+    >
+      <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl text-xs">
+        <span className="font-bold uppercase tracking-wider text-slate-500">Elapsed Duration</span>
+        <SosTimer timeRaised={alert.timeRaised} status={alert.status} />
+      </div>
 
-        <CardContent className="p-5 space-y-5 text-xs overflow-y-auto flex-1">
-          {/* Status summary */}
-          <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-900 border border-border rounded-xl">
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Alert Status</span>
-              <div className="flex items-center gap-1.5">
-                <span className={`px-2 py-0.5 rounded font-black text-[10px] uppercase border ${
-                  alert.status === 'resolved'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                    : alert.status === 'acknowledged'
-                    ? 'bg-amber-50 text-amber-700 border-amber-100'
-                    : 'bg-rose-50 text-rose-700 border-rose-100 animate-pulse'
-                }`}>{alert.status}</span>
-                <SosSeverityBadge priority={alert.priority} />
-              </div>
-            </div>
-            <div className="text-right space-y-1">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Elapsed Duration</span>
-              <div>
-                <SosTimer timeRaised={alert.timeRaised} status={alert.status} />
-              </div>
-            </div>
-          </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <SpecList>
+          <SpecRow
+            icon={<MapPin className="w-4 h-4 text-rose-500" />}
+            label="Location"
+            value={alert.location}
+          />
+          <SpecRow
+            label="Raised At"
+            value={new Date(alert.timeRaised).toLocaleTimeString('en-IN')}
+            valueClassName="font-mono"
+          />
+          <SpecRow
+            label="Ride Reference"
+            value={`#${alert.rideId}`}
+            valueClassName="font-mono"
+          />
+        </SpecList>
 
-          {/* Details layout */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <h4 className="font-bold text-slate-450 uppercase text-[10px] tracking-wider border-b pb-1">Telemetry Context</h4>
-              <div className="space-y-1.5 font-medium">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Location:</span>
-                  <span className="text-slate-800 dark:text-slate-200 font-bold max-w-[150px] text-right truncate" title={alert.location}>
-                    <MapPin className="h-3 w-3 inline text-slate-400 mr-0.5" />
-                    {alert.location}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Raised At:</span>
-                  <strong className="text-slate-850 dark:text-white font-mono">{new Date(alert.timeRaised).toLocaleTimeString('en-IN')}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Ride Ref:</span>
-                  <button
-                    onClick={() => {
-                      onClose()
-                      navigate(`/operations/ride-monitor/${alert.rideId}`)
-                    }}
-                    className="text-primary hover:underline font-bold font-mono"
-                  >
-                    #{alert.rideId}
-                  </button>
-                </div>
-              </div>
-            </div>
+        <SpecList>
+          <SpecRow
+            icon={<User className="w-4 h-4" />}
+            label="Rider"
+            value={
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  navigate(`/rider-management/riders/${alert.riderId}`)
+                }}
+                className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+              >
+                {alert.riderName}
+              </button>
+            }
+          />
+          <SpecRow
+            icon={<Car className="w-4 h-4" />}
+            label="Driver Partner"
+            value={
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  navigate(`/driver-management/drivers/${alert.driverId}`)
+                }}
+                className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+              >
+                {alert.driverName}
+              </button>
+            }
+          />
+          <SpecRow
+            label="Vehicle Plate"
+            value={alert.vehiclePlate}
+            valueClassName="font-mono uppercase"
+          />
+        </SpecList>
+      </div>
 
-            <div className="space-y-2">
-              <h4 className="font-bold text-slate-450 uppercase text-[10px] tracking-wider border-b pb-1">Participants</h4>
-              <div className="space-y-1.5 font-medium">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Rider / Passenger:</span>
-                  <button
-                    onClick={() => {
-                      onClose()
-                      navigate(`/rider-management/riders/${alert.riderId}`)
-                    }}
-                    className="text-primary hover:underline font-bold"
-                  >
-                    {alert.riderName}
-                  </button>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Driver / Partner:</span>
-                  <button
-                    onClick={() => {
-                      onClose()
-                      navigate(`/driver-management/drivers/${alert.driverId}`)
-                    }}
-                    className="text-primary hover:underline font-bold"
-                  >
-                    {alert.driverName}
-                  </button>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Plate Number:</span>
-                  <strong className="text-slate-850 dark:text-white font-mono uppercase">{alert.vehiclePlate}</strong>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Acknowledgement notes displayed if already acknowledged */}
-          {alert.acknowledgedBy && (
-            <div className="p-3 bg-amber-50/50 border border-amber-100 rounded-xl space-y-1 text-slate-700">
-              <p className="font-bold flex items-center gap-1.5 text-amber-800">
-                <Shield className="h-3.5 w-3.5" />
-                <span>Operator Acknowledgement Log</span>
-              </p>
-              <p className="text-[10px] text-slate-500 font-mono">Agent: {alert.acknowledgedBy} @ {new Date(alert.acknowledgedAt || '').toLocaleTimeString('en-IN')}</p>
-              <p className="text-[11px] font-medium leading-relaxed italic">"{alert.acknowledgementNotes}"</p>
-            </div>
+      {alert.acknowledgedBy && (
+        <div className="p-3.5 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-xl space-y-1 text-xs">
+          <p className="font-bold flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+            <Shield className="h-3.5 w-3.5" />
+            <span>Operator Acknowledgement Log</span>
+          </p>
+          <p className="text-[11px] text-slate-500 font-mono">
+            {alert.acknowledgedBy} ·{' '}
+            {alert.acknowledgedAt ? new Date(alert.acknowledgedAt).toLocaleTimeString('en-IN') : ''}
+          </p>
+          {alert.acknowledgementNotes && (
+            <p className="text-xs text-slate-700 dark:text-slate-300">
+              {alert.acknowledgementNotes}
+            </p>
           )}
+        </div>
+      )}
 
-          {/* Resolution notes displayed if already resolved */}
-          {alert.resolvedBy && (
-            <div className="p-3 bg-emerald-50/50 border border-emerald-100 rounded-xl space-y-1 text-slate-700">
-              <p className="font-bold flex items-center gap-1.5 text-emerald-800">
-                <CheckCircle className="h-3.5 w-3.5" />
-                <span>Resolution Logs [Type: {alert.resolutionType}]</span>
-              </p>
-              <p className="text-[10px] text-slate-500 font-mono">Agent: {alert.resolvedBy} @ {new Date(alert.resolvedAt || '').toLocaleTimeString('en-IN')}</p>
-              <p className="text-[11px] font-medium leading-relaxed italic">"{alert.resolutionNotes}"</p>
-            </div>
+      {alert.resolvedBy && (
+        <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 rounded-xl space-y-1 text-xs">
+          <p className="font-bold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
+            <CheckCircle className="h-3.5 w-3.5" />
+            <span>Resolution ({alert.resolutionType})</span>
+          </p>
+          <p className="text-[11px] text-slate-500 font-mono">
+            {alert.resolvedBy} ·{' '}
+            {alert.resolvedAt ? new Date(alert.resolvedAt).toLocaleTimeString('en-IN') : ''}
+          </p>
+          {alert.resolutionNotes && (
+            <p className="text-xs text-slate-700 dark:text-slate-300">{alert.resolutionNotes}</p>
           )}
+        </div>
+      )}
 
-          {/* Action Workflow forms */}
-          {alert.status === 'open' || alert.status === 'escalated' ? (
-            <form onSubmit={handleAcknowledge} className="space-y-2 border-t pt-4">
-              <h4 className="font-bold text-slate-850">Acknowledge Alert Event</h4>
-              <p className="text-[10px] text-slate-450">Confirm you are responding to this incident. Notes are required for accountability.</p>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  required
-                  placeholder="Notes (e.g. Initiating passenger call sequence...)"
-                  value={ackNotes}
-                  onChange={(e) => setAckNotes(e.target.value)}
-                  className="flex-1 p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none"
-                />
-                <Button
-                  type="submit"
-                  disabled={isAcking}
-                  className="h-[34px] px-4 font-semibold text-white bg-primary hover:bg-primary/95 text-xs rounded-lg"
-                >
-                  {isAcking ? 'Saving...' : 'Acknowledge'}
-                </Button>
-              </div>
-            </form>
-          ) : alert.status === 'acknowledged' ? (
-            <form onSubmit={handleResolve} className="space-y-3 border-t pt-4">
-              <h4 className="font-bold text-slate-850">Resolve Incident Ticket</h4>
-              <p className="text-[10px] text-slate-450">Document final resolution before closing. This records logs directly to the audit ledgers.</p>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div className="space-y-1 sm:col-span-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase">Resolution Type</label>
-                  <select
-                    value={resolveType}
-                    onChange={(e) => setResolveType(e.target.value as SosResolutionType)}
-                    className="w-full p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none h-[34px]"
-                  >
-                    <option value="False Alarm">False Alarm</option>
-                    <option value="Customer Safe">Customer Safe</option>
-                    <option value="Driver Safe">Driver Safe</option>
-                    <option value="Emergency Services Contacted">Emergency Services Contacted</option>
-                    <option value="Unable To Reach Customer">Unable To Reach Customer</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase">Resolution Summary</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      required
-                      placeholder="Summary notes..."
-                      value={resolveNotes}
-                      onChange={(e) => setResolveNotes(e.target.value)}
-                      className="flex-1 p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none h-[34px]"
-                    />
-                    <Button
-                      type="submit"
-                      disabled={isResolving}
-                      className="h-[34px] px-4 font-semibold text-white bg-emerald-600 hover:bg-emerald-500 text-xs rounded-lg flex-shrink-0"
-                    >
-                      {isResolving ? 'Saving...' : 'Resolve Alert'}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </form>
-          ) : null}
-
-        </CardContent>
-      </Card>
-    </div>
+      {alert.status === 'open' || alert.status === 'escalated' ? (
+        <form onSubmit={handleAcknowledge} className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs">
+          <div>
+            <h4 className="font-bold text-[#1F2B6D] dark:text-white">Acknowledge Alert Event</h4>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Document your initial response notes before claiming the alert.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              required
+              placeholder="Initiating passenger call sequence..."
+              value={ackNotes}
+              onChange={(e) => setAckNotes(e.target.value)}
+              className={`${EXECUTIVE_INPUT_CLASS} flex-1`}
+            />
+            <button type="submit" disabled={isAcking} className={EXECUTIVE_PRIMARY_BTN_CLASS}>
+              {isAcking ? 'Saving…' : 'Acknowledge'}
+            </button>
+          </div>
+        </form>
+      ) : alert.status === 'acknowledged' ? (
+        <form onSubmit={handleResolve} className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs">
+          <div>
+            <h4 className="font-bold text-[#1F2B6D] dark:text-white">Resolve Incident Ticket</h4>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Record resolution category and final verification summary.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select
+              value={resolveType}
+              onChange={(e) => setResolveType(e.target.value as SosResolutionType)}
+              className={EXECUTIVE_INPUT_CLASS}
+            >
+              <option value="False Alarm">False Alarm</option>
+              <option value="Customer Safe">Customer Safe</option>
+              <option value="Driver Safe">Driver Safe</option>
+              <option value="Emergency Services Contacted">Emergency Services Contacted</option>
+              <option value="Unable To Reach Customer">Unable To Reach Customer</option>
+              <option value="Other">Other</option>
+            </select>
+            <input
+              type="text"
+              required
+              placeholder="Summary notes..."
+              value={resolveNotes}
+              onChange={(e) => setResolveNotes(e.target.value)}
+              className={`${EXECUTIVE_INPUT_CLASS} sm:col-span-2`}
+            />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isResolving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+            >
+              {isResolving ? 'Saving…' : 'Resolve Alert'}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </DetailsModal>
   )
 }
 

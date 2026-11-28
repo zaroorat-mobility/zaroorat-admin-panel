@@ -1,106 +1,190 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useFailedMetrics } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { Card, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { PageLoader } from '@/shared/components/loaders'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import {
-  ArrowLeft, Clock, ShieldAlert, AlertTriangle, CreditCard, Ban, Activity
+  FinancePageHeader,
+  FinanceSectionCard,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  formatFinanceTimestamp,
+} from '../../components'
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  Ban,
+  Clock,
+  CreditCard,
+  ShieldAlert,
 } from 'lucide-react'
 
 export const FailedTransactionsPage: React.FC = () => {
   const navigate = useNavigate()
-  const { data: metrics, isLoading } = useFailedMetrics()
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+  const { data: metrics, isLoading, isFetching, refetch } = useFailedMetrics()
 
-  if (isLoading) return <PageLoader />
-
-  const kpis = [
-    { label: 'Failed Attempts Today', value: metrics?.totalFailedToday || 0, icon: <Clock className="h-4.5 w-4.5 text-rose-600" />, color: 'bg-rose-50 text-rose-700' },
-    { label: 'Gateway Timeouts', value: metrics?.gatewayTimeouts || 0, icon: <Activity className="h-4.5 w-4.5 text-rose-600" />, color: 'bg-rose-50 text-rose-700' },
-    { label: 'OTP Failures', value: metrics?.otpFailures || 0, icon: <ShieldAlert className="h-4.5 w-4.5 text-amber-600" />, color: 'bg-amber-50 text-amber-700' },
-    { label: 'Insufficient Funds', value: metrics?.insufficientFunds || 0, icon: <CreditCard className="h-4.5 w-4.5 text-rose-600" />, color: 'bg-rose-50 text-rose-700' },
-    { label: 'Bank Declines', value: metrics?.bankDeclines || 0, icon: <Ban className="h-4.5 w-4.5 text-rose-600" />, color: 'bg-rose-50 text-rose-700' }
-  ]
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatFinanceTimestamp())
+  }
 
   const reasons = metrics?.reasons || []
   const trends = metrics?.trends || []
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
         title="Gateway Failures Analyzer"
         description="Troubleshoot payment gateway timeouts, bank declines, insufficient funds, and OTP expiration trends."
+        backTo="/financial-operations/transactions"
+        backTitle="Back to Transaction Ledger"
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <Button
+          <button
+            type="button"
             onClick={() => navigate('/financial-operations/transactions')}
-            className="btn-secondary flex items-center gap-2 text-xs font-semibold h-9 rounded-lg"
+            className={FINANCE_OUTLINE_BTN_CLASS}
           >
-            <ArrowLeft className="h-4 w-4" /> Back to Ledger
-          </Button>
+            <ArrowLeft className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Back to Ledger</span>
+          </button>
         }
       />
 
-      <div className="space-y-6">
-        {/* KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 text-left">
-          {kpis.map((k, idx) => (
-            <Card key={idx} className="premium-card">
-              <CardContent className="p-4 space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-slate-450 uppercase tracking-wider">{k.label}</span>
-                  <span className={`p-1 rounded ${k.color}`}>{k.icon}</span>
-                </div>
-                <p className="text-xl font-black text-slate-850 dark:text-white tracking-tight">{k.value}</p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Failed Today"
+          value={metrics?.totalFailedToday || 0}
+          icon={Clock}
+          variant="red"
+          loading={isLoading}
+          subtitle="Last 24 hours"
+        />
+        <InfoCard
+          label="Gateway Timeouts"
+          value={metrics?.gatewayTimeouts || 0}
+          icon={Activity}
+          variant="amber"
+          loading={isLoading}
+          subtitle="Upstream PG latency"
+        />
+        <InfoCard
+          label="OTP Failures"
+          value={metrics?.otpFailures || 0}
+          icon={ShieldAlert}
+          variant="amber"
+          loading={isLoading}
+          subtitle="Expired or invalid OTP"
+        />
+        <InfoCard
+          label="Insufficient Funds"
+          value={metrics?.insufficientFunds || 0}
+          icon={CreditCard}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Customer balance declined"
+        />
+        <InfoCard
+          label="Bank Declines"
+          value={metrics?.bankDeclines || 0}
+          icon={Ban}
+          variant="red"
+          loading={isLoading}
+          subtitle="Issuer rejection codes"
+        />
+      </InfoCardGrid>
 
-        {/* Reason Distribution & Error Trends charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-left">
-          {/* Reason distribution list */}
-          <div className="lg:col-span-2 space-y-3">
-            <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <AlertTriangle className="h-4 w-4" /> Failure Reasons Distribution
-            </h3>
-            <Card className="premium-card p-4 space-y-3.5">
-              {reasons.map((r, idx) => (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch w-full min-w-0">
+        <div className="lg:col-span-8 flex">
+          <FinanceSectionCard
+            title="FAILURE REASONS DISTRIBUTION"
+            subtitle="Breakdown of declined authorizations by gateway error code."
+            icon={<AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />}
+            bodyClassName="p-4 sm:p-5 space-y-4"
+          >
+            {isLoading ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                Loading failure breakdown…
+              </div>
+            ) : reasons.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                No gateway failure reasons recorded.
+              </div>
+            ) : (
+              reasons.map((r, idx) => (
                 <div key={idx} className="space-y-1.5">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-bold text-slate-700 dark:text-slate-200">{r.reason} ({r.code})</span>
-                    <span className="font-mono font-bold text-slate-500">{r.count} errors ({r.percent}%)</span>
+                  <div className="flex justify-between items-center text-xs gap-2">
+                    <span className="font-bold text-[#1F2B6D] dark:text-white">
+                      {r.reason}{' '}
+                      <span className="font-mono text-[11px] font-semibold text-slate-400">
+                        ({r.code})
+                      </span>
+                    </span>
+                    <span className="font-mono text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {r.count} errors ({r.percent}%)
+                    </span>
                   </div>
-                  {/* Progress bar */}
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
                     <div
-                      className="bg-rose-500 h-full transition-all duration-500"
-                      style={{ width: `${r.percent}%` }}
+                      className="bg-rose-500 h-full rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min(100, Math.max(0, r.percent))}%` }}
                     />
                   </div>
                 </div>
-              ))}
-            </Card>
-          </div>
+              ))
+            )}
+          </FinanceSectionCard>
+        </div>
 
-          {/* Error trends */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Clock className="h-4 w-4" /> Failure Trends
-            </h3>
-            <Card className="premium-card p-4 flex flex-col justify-between h-[234px]">
-              <div className="space-y-4">
+        <div className="lg:col-span-4 flex">
+          <FinanceSectionCard
+            title="FAILURE TRENDS"
+            subtitle="Summary counts across reporting windows."
+            icon={<Clock className="w-[18px] h-[18px]" strokeWidth={2} />}
+            bodyClassName="p-4 sm:p-5 flex flex-col justify-between gap-4"
+          >
+            {isLoading ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                Loading trends…
+              </div>
+            ) : trends.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                No trend data available.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {trends.map((t, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-xs border-b border-border pb-3 last:border-0 last:pb-0">
-                    <span className="text-slate-500 font-bold">{t.label}</span>
-                    <strong className="text-rose-600 font-mono text-sm font-black">{t.count} failed</strong>
+                  <div
+                    key={idx}
+                    className="flex justify-between items-center py-3 first:pt-0 last:pb-0 text-xs"
+                  >
+                    <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                      {t.label}
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900 font-mono text-xs font-bold">
+                      {t.count} failed
+                    </span>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-slate-455 font-medium italic mt-2">PG timeout rates have reduced by 14% this week.</p>
-            </Card>
-          </div>
+            )}
+
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+              Monitor failed captures directly in the{' '}
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/transactions')}
+                className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                Transactions Ledger
+              </button>{' '}
+              for retry telemetry.
+            </div>
+          </FinanceSectionCard>
         </div>
       </div>
     </PageWrapper>

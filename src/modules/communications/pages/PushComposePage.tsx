@@ -1,240 +1,184 @@
-import React, { useRef, useState } from 'react'
-import { Send, Clock } from 'lucide-react'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ArrowLeft, Bell, Clock, History, Send, ShieldAlert, Users } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { Card, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  ExecutivePageHeader,
+  SectionCard,
+  SpecList,
+  SpecRow,
+  EXECUTIVE_OUTLINE_BTN_CLASS,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+} from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
-import { useSchedulePush, useSendPush, useTemplates } from '../hooks'
-
-type TargetMode = 'all' | 'roles' | 'users'
-
-function errMsg(err: unknown): string {
-  return (
-    (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-      ?.message ??
-    (err as Error)?.message ??
-    'Failed to send push notification'
-  )
-}
+import { PushComposeFormFields, usePushComposeForm } from '../components'
 
 export const PushComposePage: React.FC = () => {
   const navigate = useNavigate()
   const canWrite = hasPermission(useAuthStore((s) => s.user), 'communications:write')
-  const { data: templatesData } = useTemplates({ channel: 'PUSH', isActive: 'true', limit: 100 })
-  const sendPush = useSendPush()
-  const schedulePush = useSchedulePush()
-  // One key per draft: every resubmission of this message reuses it, and a successful
-  // schedule starts a new draft with a new key.
-  const scheduleKey = useRef(crypto.randomUUID())
+  const [completedNotice, setCompletedNotice] = useState<{
+    mode: 'sent' | 'scheduled'
+    title: string
+  } | null>(null)
 
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
-  const [templateId, setTemplateId] = useState('')
-  const [targetMode, setTargetMode] = useState<TargetMode>('all')
-  const [rolesText, setRolesText] = useState('rider,driver')
-  const [userIdsText, setUserIdsText] = useState('')
-  const [scheduleMode, setScheduleMode] = useState(false)
-  const [scheduledAtLocal, setScheduledAtLocal] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-
-  const buildTargeting = () => {
-    if (targetMode === 'all') return { all: true }
-    if (targetMode === 'roles') {
-      return { roles: rolesText.split(',').map((r) => r.trim()).filter(Boolean) }
-    }
-    return {
-      userIds: userIdsText
-        .split(/[\s,]+/)
-        .map((id) => id.trim())
-        .filter(Boolean),
-    }
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setSuccess(null)
-
-    const payload = {
-      title: title.trim(),
-      body: body.trim(),
-      targeting: buildTargeting(),
-      ...(templateId ? { templateId } : {}),
-    }
-
-    const onError = (err: unknown) => setError(errMsg(err))
-    const onSuccess = () => {
-      setSuccess(scheduleMode ? 'Push notification scheduled.' : 'Push notification sent.')
-      setTimeout(() => navigate('/communications/push/history'), 1200)
-    }
-
-    if (scheduleMode) {
-      if (!scheduledAtLocal) {
-        setError('Scheduled time is required.')
-        return
-      }
-      schedulePush.mutate(
-        {
-          data: { ...payload, scheduledAt: new Date(scheduledAtLocal).toISOString() },
-          idempotencyKey: scheduleKey.current,
-        },
-        {
-          onSuccess: () => {
-            scheduleKey.current = crypto.randomUUID()
-            onSuccess()
-          },
-          onError,
-        },
-      )
-    } else {
-      sendPush.mutate(payload, { onSuccess, onError })
-    }
-  }
+  const form = usePushComposeForm({
+    onSuccess: (mode, title) => setCompletedNotice({ mode, title }),
+  })
 
   if (!canWrite) {
     return (
-      <PageWrapper>
-        <PageHeader title="Compose Push" description="You do not have permission to send push notifications." />
+      <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+        <ExecutivePageHeader
+          title="Compose Push Notification"
+          description="Send or schedule a broadcast push to riders, drivers, or specific users."
+          backTo="/communications/push/history"
+          backTitle="Back to Push History"
+        />
+        <SectionCard bodyClassName="p-12 text-center space-y-3">
+          <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
+          <h3 className="text-base font-bold text-[#1F2B6D] dark:text-white">
+            Permission Required
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            You do not have permission to send push notifications.
+          </p>
+        </SectionCard>
       </PageWrapper>
     )
   }
 
+  const targetingPreview =
+    form.targetMode === 'all'
+      ? 'All registered platform users'
+      : form.targetMode === 'roles'
+        ? `Roles: ${form.rolesText || 'None'}`
+        : `${form.userIdsText.split(/[\s,]+/).filter(Boolean).length} targeted user IDs`
+
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title="Compose Push Notification"
-        description="Send or schedule a broadcast push to riders, drivers, or specific users."
+        description="Send or schedule a broadcast push campaign to riders, drivers, or targeted user accounts."
+        backTo="/communications/push/history"
+        backTitle="Back to Push History"
+        actions={
+          <button
+            type="button"
+            onClick={() => navigate('/communications/push/history')}
+            className={EXECUTIVE_OUTLINE_BTN_CLASS}
+          >
+            <History className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Push History</span>
+          </button>
+        }
       />
 
-      <Card className="max-w-2xl premium-card">
-        <CardContent className="p-6">
-          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-            {error ? <p className="text-rose-600">{error}</p> : null}
-            {success ? <p className="text-emerald-600">{success}</p> : null}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <form onSubmit={form.handleSubmit} className="lg:col-span-7">
+          <SectionCard
+            title="Campaign Configuration"
+            subtitle="Author message copy, select audience criteria, and optionally schedule delivery."
+            icon={<Send className="w-[18px] h-[18px]" />}
+            bodyClassName="p-5 sm:p-6 space-y-4 text-xs"
+          >
+            <PushComposeFormFields {...form} />
 
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase text-slate-450">Title</label>
-              <input
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase text-slate-450">Message Body</label>
-              <textarea
-                required
-                rows={4}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase text-slate-450">Template (optional)</label>
-              <select
-                value={templateId}
-                onChange={(e) => setTemplateId(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => navigate('/communications/push/history')}
+                className={EXECUTIVE_OUTLINE_BTN_CLASS}
               >
-                <option value="">No template</option>
-                {(templatesData?.data ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.eventKey}
-                  </option>
-                ))}
-              </select>
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>View History</span>
+              </button>
+              <button type="submit" disabled={form.isPending} className={EXECUTIVE_PRIMARY_BTN_CLASS}>
+                <Send className="w-4 h-4" />
+                <span>
+                  {form.scheduleMode
+                    ? form.isPending
+                      ? 'Scheduling…'
+                      : 'Schedule Push'
+                    : form.isPending
+                      ? 'Sending…'
+                      : 'Send Now'}
+                </span>
+              </button>
             </div>
+          </SectionCard>
+        </form>
 
-            <div className="space-y-2 border border-border rounded-lg p-3 bg-muted/20">
-              <label className="text-[10px] font-bold uppercase text-slate-450">Audience Targeting</label>
-              <div className="flex flex-wrap gap-2">
-                {(['all', 'roles', 'users'] as TargetMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setTargetMode(mode)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase border ${
-                      targetMode === mode
-                        ? 'bg-primary text-white border-primary'
-                        : 'bg-card border-border text-muted-foreground'
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                ))}
+        <div className="lg:col-span-5 space-y-4">
+          <SectionCard
+            title="Live Broadcast Preview"
+            subtitle="Real-time summary of payload and targeting before dispatch."
+            icon={<Bell className="w-[18px] h-[18px]" />}
+            bodyClassName="p-4 sm:p-5 space-y-4"
+          >
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="font-bold text-[#1F2B6D] dark:text-blue-400 uppercase tracking-wider">
+                  ZAROORAT PUSH
+                </span>
+                <span>{form.scheduleMode && form.scheduledAtLocal ? 'Scheduled' : 'Now'}</span>
               </div>
-              {targetMode === 'roles' ? (
-                <input
-                  value={rolesText}
-                  onChange={(e) => setRolesText(e.target.value)}
-                  placeholder="rider, driver"
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-card"
-                />
-              ) : null}
-              {targetMode === 'users' ? (
-                <textarea
-                  value={userIdsText}
-                  onChange={(e) => setUserIdsText(e.target.value)}
-                  placeholder="User UUIDs separated by comma or newline"
-                  rows={3}
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-card font-mono"
-                />
-              ) : null}
+              <p className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+                {form.title.trim() || 'Notification title preview'}
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {form.body.trim() || 'Message body copy will appear here as you compose.'}
+              </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <input
-                id="schedule-mode"
-                type="checkbox"
-                checked={scheduleMode}
-                onChange={(e) => setScheduleMode(e.target.checked)}
+            <SpecList>
+              <SpecRow
+                icon={<Users className="w-3.5 h-3.5" />}
+                label="Audience Scope"
+                value={targetingPreview}
               />
-              <label htmlFor="schedule-mode" className="text-xs font-medium">
-                Schedule for later
-              </label>
-            </div>
+              <SpecRow
+                icon={<Clock className="w-3.5 h-3.5" />}
+                label="Dispatch Timing"
+                value={
+                  form.scheduleMode && form.scheduledAtLocal
+                    ? new Date(form.scheduledAtLocal).toLocaleString('en-IN')
+                    : 'Immediate delivery'
+                }
+                valueClassName="font-mono"
+              />
+            </SpecList>
+          </SectionCard>
+        </div>
+      </div>
 
-            {scheduleMode ? (
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold uppercase text-slate-450 flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> Scheduled At
-                </label>
-                <input
-                  type="datetime-local"
-                  required={scheduleMode}
-                  value={scheduledAtLocal}
-                  onChange={(e) => setScheduledAtLocal(e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950 [color-scheme:light]"
-                />
-              </div>
-            ) : null}
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-border">
-              <Button type="button" variant="outline" onClick={() => navigate('/communications/push/history')}>
-                View History
-              </Button>
-              <Button type="submit" disabled={sendPush.isPending || schedulePush.isPending} className="gap-1.5">
-                <Send className="h-3.5 w-3.5" />
-                {scheduleMode
-                  ? schedulePush.isPending
-                    ? 'Scheduling…'
-                    : 'Schedule Push'
-                  : sendPush.isPending
-                    ? 'Sending…'
-                    : 'Send Now'}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+      <SuccessModal
+        isOpen={Boolean(completedNotice)}
+        onClose={() => {
+          setCompletedNotice(null)
+          navigate('/communications/push/history')
+        }}
+        title={
+          completedNotice?.mode === 'scheduled'
+            ? 'Push Notification Scheduled'
+            : 'Push Notification Sent'
+        }
+        message={`Campaign "${completedNotice?.title ?? ''}" has been ${
+          completedNotice?.mode === 'scheduled' ? 'scheduled for dispatch' : 'queued for delivery'
+        }.`}
+        primaryButtonText="View Push History"
+        onPrimaryAction={() => {
+          setCompletedNotice(null)
+          navigate('/communications/push/history')
+        }}
+        secondaryButtonText="Send Another"
+        onSecondaryAction={() => {
+          setCompletedNotice(null)
+          form.resetForm()
+        }}
+      />
     </PageWrapper>
   )
 }

@@ -1,36 +1,70 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useReconciliation } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { Button } from '@/shared/components/ui/Button'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import {
+  FinanceFilterBar,
+  FinanceFilterSelect,
+  FinancePageHeader,
+  FinanceSearchInput,
+  FinanceSectionCard,
+  FinanceStatusPill,
+  formatStatusLabel,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  formatFinanceTimestamp,
+  type FinancePillTone,
+} from '../../components'
 import { ExportService } from '../../services'
 import {
-  ArrowLeft, Download, ShieldAlert, CheckCircle2, AlertTriangle, DollarSign, Percent
+  AlertTriangle,
+  CheckCircle2,
+  DollarSign,
+  Download,
+  Percent,
+  Scale,
+  ShieldAlert,
 } from 'lucide-react'
-import type { Transaction } from '../types'
+import type { Transaction, VarianceStatus } from '../types'
+
+const VARIANCE_TONE: Record<VarianceStatus, FinancePillTone> = {
+  matched: 'emerald',
+  variance_found: 'rose',
+  under_review: 'amber',
+  resolved: 'indigo',
+}
 
 export const TransactionReconciliationPage: React.FC = () => {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [gatewayFilter, setGatewayFilter] = useState('all')
-  const [varianceOnly, setVarianceOnly] = useState(false)
+  const [varianceOnly, setVarianceOnly] = useState(searchParams.get('variance') === 'true')
   const [search, setSearch] = useState('')
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
-  // Query records
-  const { data, isLoading, isError } = useReconciliation({
+  const { data, isLoading, isFetching, isError, refetch } = useReconciliation({
     gateway: gatewayFilter,
     varianceOnly,
-    search
+    search,
   })
 
-  // Destructure query result
   const records = data?.data || []
-  const summary = data?.summary || { totalRecords: 0, matchedRecords: 0, varianceRecords: 0, varianceAmount: 0 }
+  const summary = data?.summary || {
+    totalRecords: 0,
+    matchedRecords: 0,
+    varianceRecords: 0,
+    varianceAmount: 0,
+  }
+
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatFinanceTimestamp())
+  }
 
   const handleExport = () => {
-    const dataToExport = records.map(r => ({
+    const dataToExport = records.map((r) => ({
       'Transaction ID': r.transactionId,
       'Ride ID': r.rideId || 'N/A',
       'Expected Ride Fare': r.rideFare,
@@ -41,199 +75,267 @@ export const TransactionReconciliationPage: React.FC = () => {
       'Variance Mismatch': r.variance,
       'Reconciliation Status': r.varianceStatus,
       'Reconciled By': r.reconciledBy || 'N/A',
-      'Last Reconciled At': r.lastReconciledAt || 'N/A'
+      'Last Reconciled At': r.lastReconciledAt || 'N/A',
     }))
     ExportService.exportToCSV('variance_reconciliation_report', dataToExport)
+  }
+
+  const hasFilters = Boolean(search.trim() || gatewayFilter !== 'all' || varianceOnly)
+  const handleReset = () => {
+    setGatewayFilter('all')
+    setVarianceOnly(false)
+    setSearch('')
   }
 
   const columns: DataTableColumn<Transaction>[] = [
     {
       key: 'transactionId',
       label: 'Transaction ID',
+      sortable: true,
       align: 'left',
       render: (val: string, row) => (
         <button
-          onClick={() => navigate(`/financial-operations/transactions/${row.id}`)}
-          className="font-mono font-black text-primary hover:underline hover:text-primary/90 text-xs"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            navigate(`/financial-operations/transactions/${row.id}`)
+          }}
+          className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline text-xs cursor-pointer"
         >
           {val}
         </button>
-      )
+      ),
     },
     {
       key: 'rideFare',
       label: 'Ride Fare',
+      sortable: true,
       align: 'right',
-      render: (val: number) => <span className="font-mono text-slate-550">₹{val.toFixed(2)}</span>
+      render: (val: number) => (
+        <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+          ₹{val.toFixed(2)}
+        </span>
+      ),
     },
     {
       key: 'commissionCollected',
       label: 'Commission (7%)',
       align: 'right',
-      render: (_, row) => <span className="font-mono text-indigo-605 font-bold">₹{((row.rideFare || 0) * 0.07).toFixed(2)}</span>
+      render: (_, row) => (
+        <span className="font-mono text-xs font-bold text-[#1F2B6D] dark:text-blue-400">
+          ₹{((row.rideFare || 0) * 0.07).toFixed(2)}
+        </span>
+      ),
     },
     {
       key: 'amountCharged',
       label: 'Charged',
+      sortable: true,
       align: 'right',
-      render: (val: number) => <span className="font-mono text-slate-550">₹{val.toFixed(2)}</span>
+      render: (val: number) => (
+        <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+          ₹{val.toFixed(2)}
+        </span>
+      ),
     },
     {
       key: 'amountCaptured',
       label: 'Captured',
+      sortable: true,
       align: 'right',
-      render: (val: number) => <span className="font-mono font-bold text-slate-700 dark:text-white">₹{val.toFixed(2)}</span>
+      render: (val: number) => (
+        <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+          ₹{val.toFixed(2)}
+        </span>
+      ),
     },
     {
       key: 'refundAmount',
       label: 'Refunded',
+      sortable: true,
       align: 'right',
-      render: (val: number) => <span className="font-mono text-rose-500 font-semibold">-₹{val.toFixed(2)}</span>
+      render: (val: number) => (
+        <span className="font-mono text-xs text-rose-600 dark:text-rose-400 font-semibold">
+          -₹{val.toFixed(2)}
+        </span>
+      ),
     },
     {
       key: 'settlementImpact',
       label: 'Settlement Payout',
+      sortable: true,
       align: 'right',
-      render: (val: number) => <span className="font-mono text-emerald-600 font-bold">₹{val.toFixed(2)}</span>
+      render: (val: number) => (
+        <span className="font-mono text-xs text-emerald-600 dark:text-emerald-400 font-bold">
+          ₹{val.toFixed(2)}
+        </span>
+      ),
     },
     {
       key: 'variance',
       label: 'Variance',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <span className={`font-mono text-xs font-black ${val !== 0 ? 'text-rose-600' : 'text-slate-400'}`}>
-          {val !== 0 ? `₹${val.toFixed(2)}` : '₹0.00'}
+        <span
+          className={`font-mono text-xs font-bold ${
+            val !== 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'
+          }`}
+        >
+          ₹{val.toFixed(2)}
         </span>
-      )
+      ),
     },
     {
       key: 'varianceStatus',
       label: 'Status',
       align: 'center',
-      render: (val: string) => {
-        const styles: Record<string, string> = {
-          matched: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-          variance_found: 'bg-rose-50 text-rose-700 border-rose-100 font-bold',
-          under_review: 'bg-amber-50 text-amber-700 border-amber-100',
-          resolved: 'bg-indigo-50 text-indigo-700 border-indigo-100'
-        }
-        return (
-          <span className={`px-1.5 py-0.5 rounded text-[8px] border uppercase font-black tracking-wider ${styles[val] || 'bg-slate-50 text-slate-500 border-slate-200'}`}>
-            {val.replace(/_/g, ' ')}
-          </span>
-        )
-      }
+      render: (val: VarianceStatus) => (
+        <FinanceStatusPill
+          label={formatStatusLabel(val)}
+          tone={VARIANCE_TONE[val] ?? 'slate'}
+        />
+      ),
     },
     {
       key: 'reconciledBy',
       label: 'Audited By',
       align: 'center',
-      render: (val: string | undefined, row) => (
+      render: (val: string | undefined, row) =>
         val ? (
-          <div className="text-[10px] font-semibold text-slate-650">
-            <span className="block font-bold">{val}</span>
-            <span className="block text-[8px] text-slate-400 font-mono">
-              {row.lastReconciledAt ? new Date(row.lastReconciledAt).toLocaleDateString('en-IN') : ''}
-            </span>
+          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+            <span className="block">{val}</span>
+            {row.lastReconciledAt && (
+              <span className="block text-[10px] text-slate-400 font-mono">
+                {new Date(row.lastReconciledAt).toLocaleDateString('en-IN')}
+              </span>
+            )}
           </div>
         ) : (
           <span className="text-slate-400 font-mono">—</span>
-        )
-      )
-    }
+        ),
+    },
   ]
 
-  const kpis = [
-    { label: 'Total Fares Analyzed', value: summary.totalRecords, icon: <DollarSign className="w-5 h-5" />, variant: 'blue' as const, sub: 'Ride fares audited' },
-    { label: 'Matched Fares', value: summary.matchedRecords, icon: <CheckCircle2 className="w-5 h-5" />, variant: 'blue' as const, sub: 'Exact fare match' },
-    { label: 'Commission Collected (7%)', value: `₹${(records.reduce((acc, r) => acc + (r.rideFare || 0) * 0.07, 0) || 41208.50).toFixed(2)}`, icon: <Percent className="w-5 h-5" />, variant: 'blue' as const, sub: 'Platform commission' },
-    { label: 'Variance Mismatch Alerts', value: summary.varianceRecords, icon: <AlertTriangle className="w-5 h-5" />, variant: 'red' as const, sub: 'Requires investigation' },
-    { label: 'Total Discrepancy Amount', value: `₹${summary.varianceAmount.toLocaleString('en-IN')}`, icon: <ShieldAlert className="w-5 h-5" />, variant: 'red' as const, sub: 'Total mismatch volume' }
-  ]
+  const commissionCollected = records.reduce((acc, r) => acc + (r.rideFare || 0) * 0.07, 0)
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
         title="Variance Reconciliation Analyzer"
-        description="Verify upfront ride estimates against final payment capture collections, active refunds, and payout balances."
+        description="Verify upfront ride estimates against final payment captures, active refunds, and payout balances."
+        backTo="/financial-operations/transactions"
+        backTitle="Back to Transaction Ledger"
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <div className="flex gap-2">
-            <Button
-              onClick={() => navigate('/financial-operations/transactions')}
-              className="btn-secondary flex items-center gap-2 text-xs font-semibold h-9 rounded-lg"
-            >
-              <ArrowLeft className="h-4 w-4" /> Back to Ledger
-            </Button>
-            <Button
-              onClick={handleExport}
-              className="gap-1.5 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary/95 text-white"
-            >
-              <Download className="h-4 w-4" />
-              <span>Export Report</span>
-            </Button>
-          </div>
+          <button
+            type="button"
+            onClick={handleExport}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <Download className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Export Report</span>
+          </button>
         }
       />
 
-      <div className="space-y-6">
-        {/* KPI Strip */}
-        <InfoCardGrid cols={5}>
-          {kpis.map((k, idx) => (
-            <InfoCard
-              key={idx}
-              label={k.label}
-              value={k.value}
-              icon={k.icon}
-              variant={k.variant}
-              subtitle={k.sub}
+      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Total Fares Analyzed"
+          value={summary.totalRecords}
+          icon={DollarSign}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Ride fares audited"
+        />
+        <InfoCard
+          label="Matched Fares"
+          value={summary.matchedRecords}
+          icon={CheckCircle2}
+          variant="green"
+          loading={isLoading}
+          subtitle="Exact fare match"
+        />
+        <InfoCard
+          label="Commission Collected (7%)"
+          value={`₹${commissionCollected.toFixed(2)}`}
+          icon={Percent}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Platform commission"
+        />
+        <InfoCard
+          label="Variance Alerts"
+          value={summary.varianceRecords}
+          icon={AlertTriangle}
+          variant="amber"
+          loading={isLoading}
+          subtitle="Requires investigation"
+        />
+        <InfoCard
+          label="Discrepancy Volume"
+          value={`₹${summary.varianceAmount.toLocaleString('en-IN')}`}
+          icon={ShieldAlert}
+          variant="red"
+          loading={isLoading}
+          subtitle="Total mismatch amount"
+        />
+      </InfoCardGrid>
+
+      <FinanceFilterBar hasActiveFilters={hasFilters} onReset={handleReset}>
+        <FinanceFilterSelect
+          label="Payment Gateway"
+          value={gatewayFilter}
+          onChange={setGatewayFilter}
+          options={[
+            { value: 'all', label: 'All Gateways' },
+            { value: 'razorpay', label: 'Razorpay' },
+            { value: 'stripe', label: 'Stripe' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <FinanceSearchInput
+          label="Search Ledger"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search Txn ID or Ride ID..."
+          className="lg:col-span-6"
+        />
+        <div className="lg:col-span-3 flex items-center h-9">
+          <label className="inline-flex items-center gap-2 px-3 h-9 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={varianceOnly}
+              onChange={(e) => setVarianceOnly(e.target.checked)}
+              className="w-4 h-4 accent-[#1F2B6D] rounded cursor-pointer"
             />
-          ))}
-        </InfoCardGrid>
-
-        {/* Filter Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-3">
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-350 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={varianceOnly}
-                onChange={e => setVarianceOnly(e.target.checked)}
-                className="rounded border-border text-primary focus:ring-primary h-3.5 w-3.5"
-              />
-              Show Variance Mismatches Only
-            </label>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={gatewayFilter}
-              onChange={e => setGatewayFilter(e.target.value)}
-              className="px-2 py-1.5 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-primary h-[34px] font-semibold text-slate-650"
-            >
-              <option value="all">All Gateways</option>
-              <option value="razorpay">Razorpay</option>
-              <option value="stripe">Stripe</option>
-            </select>
-            <div className="relative w-full sm:w-60">
-              <input
-                type="text"
-                placeholder="Search Txn ID, Ride ID..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-950 focus:ring-1 focus:ring-primary focus:outline-none h-[34px]"
-              />
-            </div>
-          </div>
+            <span>Variance Mismatches Only</span>
+          </label>
         </div>
+      </FinanceFilterBar>
 
-        {/* Data Table */}
+      <FinanceSectionCard
+        title={`RECONCILIATION LEDGER (${records.length})`}
+        subtitle="Click any record to inspect full gateway capture and variance breakdown."
+        icon={<Scale className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           columns={columns}
           data={records}
+          compact={true}
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => navigate(`/financial-operations/transactions/${row.id}`)}
+          resultLabel="reconciliation records"
+          pageSizeOptions={[5, 10, 25, 50]}
         />
-      </div>
+      </FinanceSectionCard>
     </PageWrapper>
   )
 }

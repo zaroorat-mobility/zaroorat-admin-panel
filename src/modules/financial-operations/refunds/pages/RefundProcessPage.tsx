@@ -1,15 +1,22 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useRefund, useMarkRefundProcessing, useMarkRefundCompleted } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { Card, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { CreditCard, CheckCircle2, ArrowRight } from 'lucide-react'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  FinancePageHeader,
+  FinanceSectionCard,
+  FinanceStatusPill,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+} from '../../components'
+import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, ShieldAlert } from 'lucide-react'
 
 export const RefundProcessPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [showSuccess, setShowSuccess] = useState(false)
 
   const { data: request, isLoading, isError, refetch } = useRefund(id || '')
   const { mutate: markProcessing, isPending: isMarkingProcessing } = useMarkRefundProcessing()
@@ -17,9 +24,9 @@ export const RefundProcessPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <PageWrapper>
-        <div className="flex items-center justify-center p-12 text-slate-500 font-medium">
-          Loading payment board...
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <div className="flex items-center justify-center p-16 text-xs text-[#1F2B6D] dark:text-slate-300 font-semibold animate-pulse">
+          Loading settlement board…
         </div>
       </PageWrapper>
     )
@@ -27,116 +34,152 @@ export const RefundProcessPage: React.FC = () => {
 
   if (isError || !request) {
     return (
-      <PageWrapper>
-        <div className="flex flex-col items-center justify-center p-12 text-rose-500 font-medium">
-          <p>Failed to find refund details.</p>
-          <button onClick={() => navigate('/financial-operations/refunds')} className="text-xs underline mt-2 text-slate-650">Back to list</button>
-        </div>
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <FinanceSectionCard bodyClassName="p-12 text-center space-y-3">
+          <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
+          <h3 className="text-base font-bold text-[#1F2B6D] dark:text-white">
+            Refund Request Not Found
+          </h3>
+          <button
+            type="button"
+            onClick={() => navigate('/financial-operations/refunds')}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Refunds</span>
+          </button>
+        </FinanceSectionCard>
       </PageWrapper>
     )
   }
 
   const handleMarkProcessing = () => {
-    markProcessing(
-      { id: request.id },
-      {
-        onSuccess: () => refetch()
-      }
-    )
+    markProcessing({ id: request.id }, { onSuccess: () => void refetch() })
   }
 
   const handleMarkCompleted = () => {
-    markCompleted(
-      { id: request.id },
-      {
-        onSuccess: () => navigate(`/financial-operations/refunds/${request.id}`)
-      }
-    )
+    markCompleted({ id: request.id }, { onSuccess: () => setShowSuccess(true) })
   }
 
   return (
-    <PageWrapper>
-      <PageHeader
-        title={`Process Refund Settlement: #${request.refundId}`}
-        description="Verify gateway payout settlement reference batch codes and update ledger registers."
-        onBack={() => navigate(`/financial-operations/refunds/${request.id}`)}
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
+        title={`Process Refund Settlement #${request.refundId}`}
+        description="Verify gateway payout settlement batch codes and update ledger registers."
+        backTo={`/financial-operations/refunds/${request.id}`}
+        backTitle="Back to Refund Details"
+        actions={
+          <button
+            type="button"
+            onClick={() => navigate(`/financial-operations/refunds/${request.id}`)}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Back to Details</span>
+          </button>
+        }
       />
 
-      <div className="space-y-6 text-left max-w-3xl mt-4">
-        <Card className="premium-card">
-          <CardContent className="p-6 space-y-5 text-xs font-medium">
-            
-            <div className="border-b pb-3 mb-2">
-              <h3 className="font-bold text-slate-800 text-sm">Payout Settlement Workflow</h3>
-              <p className="text-[10px] text-muted-foreground mt-0.5">Transition the approved value through gateway processing steps.</p>
-            </div>
+      <div className="max-w-3xl">
+        <FinanceSectionCard
+          title="Payout Settlement Workflow"
+          subtitle="Transition the approved refund value through gateway processing steps."
+          icon={<CreditCard className="w-[18px] h-[18px]" />}
+          bodyClassName="p-5 sm:p-6 space-y-5 text-xs"
+        >
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl space-y-2 text-slate-600 dark:text-slate-300">
+            <p>
+              <strong className="text-[#1F2B6D] dark:text-white">Passenger / Rider:</strong>{' '}
+              {request.riderName}
+            </p>
+            <p>
+              <strong className="text-[#1F2B6D] dark:text-white">Approved Amount:</strong>{' '}
+              <strong className="text-[#1F2B6D] dark:text-blue-400 font-mono">
+                ₹{(request.approvedAmount || request.requestedAmount).toFixed(2)}
+              </strong>
+            </p>
+            <p>
+              <strong className="text-[#1F2B6D] dark:text-white">Approved By:</strong>{' '}
+              {request.reviewedBy || 'Admin Operator'}
+            </p>
+            {request.notes && (
+              <p>
+                <strong className="text-[#1F2B6D] dark:text-white">Approval Notes:</strong> &ldquo;
+                {request.notes}&rdquo;
+              </p>
+            )}
+          </div>
 
-            <div className="p-4 bg-slate-50 dark:bg-slate-900 border rounded-xl space-y-2 text-slate-650">
-              <p><strong className="text-slate-800">Passenger / Rider:</strong> {request.riderName}</p>
-              <p><strong className="text-slate-800">Approved Amount:</strong> <strong className="text-primary font-mono">₹{(request.approvedAmount || request.requestedAmount).toFixed(2)}</strong></p>
-              <p><strong className="text-slate-800">Approved By:</strong> {request.reviewedBy || 'Admin Operator'}</p>
-              {request.notes && <p><strong className="text-slate-800">Approval Notes:</strong> "{request.notes}"</p>}
-            </div>
+          <div className="flex items-center justify-center gap-3 py-3 flex-wrap">
+            <FinanceStatusPill label="Approved" tone="purple" />
+            <ArrowRight className="h-4 w-4 text-slate-300 dark:text-slate-600" />
+            <FinanceStatusPill
+              label="Processing"
+              tone={
+                request.status === 'processing' || request.status === 'completed'
+                  ? 'indigo'
+                  : 'slate'
+              }
+            />
+            <ArrowRight className="h-4 w-4 text-slate-300 dark:text-slate-600" />
+            <FinanceStatusPill
+              label="Completed"
+              tone={request.status === 'completed' ? 'emerald' : 'slate'}
+            />
+          </div>
 
-            {/* Workflow state progress indicators */}
-            <div className="flex items-center gap-4 py-2 font-mono text-[10px] uppercase font-bold justify-center">
-              <div className="flex flex-col items-center">
-                <span className="p-1 rounded bg-purple-50 text-purple-700 border">APPROVED</span>
-              </div>
-              <ArrowRight className="h-4 w-4 text-slate-300" />
-              <div className="flex flex-col items-center">
-                <span className={`p-1 rounded border ${
-                  request.status === 'processing' || request.status === 'completed'
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'bg-slate-50 text-slate-400'
-                }`}>PROCESSING</span>
-              </div>
-              <ArrowRight className="h-4 w-4 text-slate-300" />
-              <div className="flex flex-col items-center">
-                <span className={`p-1 rounded border ${
-                  request.status === 'completed'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-100 font-black'
-                    : 'bg-slate-50 text-slate-400'
-                }`}>COMPLETED</span>
-              </div>
-            </div>
+          <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 flex-wrap">
+            <button
+              type="button"
+              onClick={() => navigate(`/financial-operations/refunds/${request.id}`)}
+              className={FINANCE_OUTLINE_BTN_CLASS}
+            >
+              Back to Details
+            </button>
 
-            <div className="flex justify-end gap-2 border-t pt-4">
-              <Button
+            {request.status === 'approved' && (
+              <button
                 type="button"
-                variant="outline"
-                onClick={() => navigate(`/financial-operations/refunds/${request.id}`)}
-                className="h-9 px-4 text-xs font-semibold"
+                onClick={handleMarkProcessing}
+                disabled={isMarkingProcessing}
+                className={FINANCE_PRIMARY_BTN_CLASS}
               >
-                Back to Details
-              </Button>
+                <CreditCard className="w-4 h-4" />
+                <span>{isMarkingProcessing ? 'Updating…' : 'Mark as Processing'}</span>
+              </button>
+            )}
 
-              {request.status === 'approved' && (
-                <Button
-                  onClick={handleMarkProcessing}
-                  disabled={isMarkingProcessing}
-                  className="h-9 px-4 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white gap-1.5"
-                >
-                  <CreditCard className="h-4 w-4" />
-                  <span>{isMarkingProcessing ? 'Updating...' : 'Mark as Processing'}</span>
-                </Button>
-              )}
-
-              {['approved', 'processing'].includes(request.status) && (
-                <Button
-                  onClick={handleMarkCompleted}
-                  disabled={isMarkingCompleted}
-                  className="h-9 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white gap-1.5"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{isMarkingCompleted ? 'Updating...' : 'Mark as Completed'}</span>
-                </Button>
-              )}
-            </div>
-
-          </CardContent>
-        </Card>
+            {['approved', 'processing'].includes(request.status) && (
+              <button
+                type="button"
+                onClick={handleMarkCompleted}
+                disabled={isMarkingCompleted}
+                className="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isMarkingCompleted ? 'Updating…' : 'Mark as Completed'}</span>
+              </button>
+            )}
+          </div>
+        </FinanceSectionCard>
       </div>
+
+      <SuccessModal
+        isOpen={showSuccess}
+        onClose={() => {
+          setShowSuccess(false)
+          navigate(`/financial-operations/refunds/${request.id}`)
+        }}
+        title="Refund Settlement Completed"
+        message={`Refund #${request.refundId} payout of ₹${(
+          request.approvedAmount || request.requestedAmount
+        ).toFixed(2)} has been marked as Completed.`}
+        primaryButtonText="Back to Refund Details"
+        onPrimaryAction={() => {
+          setShowSuccess(false)
+          navigate(`/financial-operations/refunds/${request.id}`)
+        }}
+      />
     </PageWrapper>
   )
 }

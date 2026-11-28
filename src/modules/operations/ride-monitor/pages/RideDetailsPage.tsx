@@ -1,141 +1,222 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import {
-  useRide,
-  useRideNotes,
-  useAddRideNote,
-  useCancelRide,
-  useRideAuditLogs,
-  useCreateComplaint,
-  useRideDriverLocation,
-  useRideRoute,
-} from '../../hooks'
-import { LiveMap } from '@/shared/components/maps/LiveMap'
-import { resolveRoutePath } from '@/shared/utils/polyline'
-import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { Card, CardHeader, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { RideStatusBadge } from '../components/RideStatusBadge'
-import { RideTimeline } from '../components/RideTimeline'
 import { useQuery } from '@tanstack/react-query'
-import { OperationsService } from '../../services'
+import {
+  Activity,
+  AlertTriangle,
+  Car,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Eye,
+  FileText,
+  History,
+  LifeBuoy,
+  Map as MapIcon,
+  MapPin,
+  Navigation,
+  Phone,
+  Plus,
+  Receipt,
+  Route,
+  Send,
+  ShieldAlert,
+  User,
+  XCircle,
+} from 'lucide-react'
+import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { LiveMap, type LiveMapMarker } from '@/shared/components/maps/LiveMap'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { resolveRoutePath } from '@/shared/utils/polyline'
 import { FinancialService, RefundService } from '@/modules/financial-operations'
 import {
-  User,
-  Car,
-  Navigation,
-  Plus,
-  Eye,
-  Ban,
-  MessageSquare,
-  Send,
-  AlertTriangle,
-  Star,
-} from 'lucide-react'
+  ExecutivePageHeader,
+  SectionCard,
+  SpecList,
+  SpecRow,
+  StatusPill,
+  UnderlineTabs,
+  EXECUTIVE_OUTLINE_BTN_CLASS,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+  EXECUTIVE_TEXTAREA_CLASS,
+  formatExecutiveTimestamp,
+  formatStatusLabel,
+  type ExecutiveTabItem,
+  type StatusPillTone,
+} from '@/shared/components/executive'
+import { CreateComplaintModal } from '@/modules/operations/complaints/components'
+import {
+  useAddRideNote,
+  useCancelRide,
+  useRide,
+  useRideAuditLogs,
+  useRideDriverLocation,
+  useRideNotes,
+  useRideRoute,
+} from '../../hooks'
+import { OperationsService } from '../../services'
+import { CancelRideModal, RideStatusBadge, RideTimeline } from '../components'
+
+type RideTab = 'overview' | 'route' | 'payment' | 'safety' | 'timeline' | 'notes' | 'audit'
+
+const VALID_TABS: RideTab[] = [
+  'overview',
+  'route',
+  'payment',
+  'safety',
+  'timeline',
+  'notes',
+  'audit',
+]
+
+const getPaymentTone = (status?: string): StatusPillTone => {
+  if (status === 'completed' || status === 'paid') return 'emerald'
+  if (status === 'failed') return 'rose'
+  return 'amber'
+}
 
 export const RideDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const urlTab = searchParams.get('tab')
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'timeline' | 'fare' | 'payment' | 'sos' | 'complaints' | 'refunds' | 'audit' | 'reviews'
-  >(
-    urlTab &&
-      ['overview', 'timeline', 'fare', 'payment', 'sos', 'complaints', 'refunds', 'audit', 'reviews'].includes(urlTab)
-      ? (urlTab as any)
-      : 'overview'
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const rawTab = searchParams.get('tab') as RideTab | null
+  const activeTab: RideTab = rawTab && VALID_TABS.includes(rawTab) ? rawTab : 'overview'
+  const setActiveTab = (tab: RideTab) => setSearchParams({ tab })
+
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+  const [noteInput, setNoteInput] = useState('')
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false)
+  const [isComplaintModalOpen, setIsComplaintModalOpen] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+    primaryText?: string
+    onPrimary?: () => void
+  } | null>(null)
+
+  const { data: ride, isLoading, isFetching, isError, refetch } = useRide(id || '')
+  const { data: notesData, refetch: refetchNotes } = useRideNotes(id || '')
+  const { data: auditData, refetch: refetchAudits } = useRideAuditLogs(id || '')
+
+  const { mutate: addNote, isPending: isAddingNote } = useAddRideNote()
+  const { mutate: cancelRide, isPending: isCancelling } = useCancelRide()
+
+  const isRideActiveForPolling = Boolean(
+    ride &&
+      !['COMPLETED', 'CANCELLED_BY_RIDER', 'CANCELLED_BY_DRIVER', 'NO_DRIVER_FOUND', 'RIDER_NO_SHOW'].includes(
+        ride.status,
+      ),
   )
 
-  // Create Complaint Modal State
-  const [isComplaintModalOpen, setIsComplaintModalOpen] = useState(false)
-  const [complaintCategory, setComplaintCategory] = useState<any>('Driver Behaviour')
-  const [complaintPriority, setComplaintPriority] = useState<any>('medium')
-  const [complaintDescription, setComplaintDescription] = useState('')
-  const [complaintRaisedBy, setComplaintRaisedBy] = useState<'rider' | 'driver'>('rider')
-
-  // Cancel Ride Modal State
-  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false)
-  const [cancelReasonCode, setCancelReasonCode] = useState('ADMIN_FORCE_CANCEL')
-  const [cancelReasonText, setCancelReasonText] = useState('')
-
-  // Note composer state
-  const [noteContent, setNoteContent] = useState('')
-
-  // React Query Hooks
-  const { data: ride, isLoading, isError, refetch } = useRide(id || '')
-  const { data: notesData, refetch: refetchNotes } = useRideNotes(id || '')
-  const { data: auditData, isLoading: isLoadingAudit } = useRideAuditLogs(id || '')
-
-  const { mutate: createComplaint, isPending: isCreatingComplaint } = useCreateComplaint()
-  const { mutate: addNote, isPending: isAddingNote } = useAddRideNote()
-  const { mutate: cancelRideAction, isPending: isCancellingRide } = useCancelRide()
-
-  const isRideActiveForPolling =
-    !!ride &&
-    !['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_DRIVER', 'CANCELLED_BY_SYSTEM'].includes(
-      ride.rawStatus || '',
-    ) &&
-    !['completed', 'cancelled-by-rider', 'cancelled-by-driver', 'no-driver-found', 'rider-no-show'].includes(
-      ride.status.toLowerCase(),
-    )
-
   const { data: driverLocation } = useRideDriverLocation(id || '', {
-    enabled: isRideActiveForPolling,
-    refetchInterval: 10000,
+    refetchInterval: isRideActiveForPolling ? 10000 : false,
   })
 
-  const hasRouteCoords =
-    ride?.pickupLat != null &&
-    ride?.pickupLng != null &&
-    ride?.dropLat != null &&
-    ride?.dropLng != null
+  const hasRouteCoords = Boolean(ride?.pickupLat && ride?.pickupLng && ride?.dropLat && ride?.dropLng)
+  const { data: routeData } = useRideRoute(hasRouteCoords ? id || '' : '')
+  const routePath = useMemo(() => resolveRoutePath(routeData), [routeData])
 
-  const { data: rideRoute } = useRideRoute(id || '', {
-    enabled: !!id && !!hasRouteCoords,
-  })
-
-  const routePath = useMemo(() => resolveRoutePath(rideRoute), [rideRoute])
-
-  // Fetch linked SOS alerts
-  const { data: sosAlertsRes } = useQuery({
+  const { data: sosRes, refetch: refetchSos } = useQuery({
     queryKey: ['operations', 'ride-sos', id],
-    queryFn: () => OperationsService.getSOSAlerts(),
-    enabled: !!id,
+    queryFn: () => OperationsService.getIncidents({ search: id }),
+    enabled: Boolean(id),
   })
-  const linkedSos = (sosAlertsRes?.data || []).filter((a) => a.rideId === id)
+  const linkedSos = useMemo(
+    () => (sosRes?.data || []).filter((inc) => inc.ride?.id === id),
+    [sosRes, id],
+  )
 
-  // Fetch linked Complaints
-  const { data: complaintsRes } = useQuery({
+  const { data: complaintsRes, refetch: refetchComplaints } = useQuery({
     queryKey: ['operations', 'ride-complaints', id],
-    queryFn: () => OperationsService.getComplaints(),
-    enabled: !!id,
+    queryFn: () => OperationsService.getComplaints({ search: id }),
+    enabled: Boolean(id),
   })
-  const linkedComplaints = (complaintsRes?.data || []).filter((c) => c.rideId === id)
+  const linkedComplaints = useMemo(
+    () => (complaintsRes?.data || []).filter((c) => c.rideId === id),
+    [complaintsRes, id],
+  )
 
-  // Fetch linked Disputes
-  const { data: disputesRes } = useQuery({
-    queryKey: ['financial', 'ride-disputes', id],
-    queryFn: () => FinancialService.getDisputes(),
-    enabled: !!id,
+  const { data: disputesRes, refetch: refetchDisputes } = useQuery({
+    queryKey: ['operations', 'ride-disputes', id],
+    queryFn: () => FinancialService.getDisputes({ search: id }),
+    enabled: Boolean(id),
   })
-  const linkedDisputes = (disputesRes?.data || []).filter((d) => d.rideId === id)
+  const linkedDisputes = useMemo(
+    () => (disputesRes?.data || []).filter((d) => d.rideId === id),
+    [disputesRes, id],
+  )
 
-  // Fetch linked Refunds
-  const { data: refundsRes } = useQuery({
-    queryKey: ['financial', 'ride-refunds', id],
+  const { data: refundsRes, refetch: refetchRefunds } = useQuery({
+    queryKey: ['operations', 'ride-refunds', id],
     queryFn: () => RefundService.getRefunds(),
-    enabled: !!id,
+    enabled: Boolean(id),
   })
-  const linkedRefunds = (refundsRes?.data || []).filter((r) => r.rideId === id)
+  const linkedRefunds = useMemo(
+    () => (refundsRes?.data || []).filter((r) => r.rideId === id),
+    [refundsRes, id],
+  )
+
+  const handleRefreshAll = async () => {
+    await Promise.allSettled([
+      refetch(),
+      refetchNotes(),
+      refetchAudits(),
+      refetchSos(),
+      refetchComplaints(),
+      refetchDisputes(),
+      refetchRefunds(),
+    ])
+    setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const handleAddNote = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!id || !noteInput.trim()) return
+    addNote(
+      { id, note: noteInput.trim() },
+      {
+        onSuccess: () => {
+          setNoteInput('')
+          void refetchNotes()
+          setSuccessNotice({
+            title: 'Operational Note Added',
+            message: `Investigation note was appended to ride #${id}.`,
+          })
+        },
+      },
+    )
+  }
+
+  const handleForceCancel = (payload: { reasonCode: string; reasonText: string }) => {
+    if (!id) return
+    cancelRide(
+      { id, ...payload },
+      {
+        onSuccess: () => {
+          setIsCancelModalOpen(false)
+          void handleRefreshAll()
+          setSuccessNotice({
+            title: 'Ride Force Cancelled',
+            message: `Trip #${id} has been terminated and the cancellation audit event recorded.`,
+          })
+        },
+      },
+    )
+  }
 
   if (isLoading) {
     return (
-      <PageWrapper>
-        <div className="flex items-center justify-center p-12 text-slate-500 font-medium">
-          Fetching ride specifications...
+      <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+        <ExecutivePageHeader
+          title="Ride Telemetry Investigation"
+          backTo="/operations/ride-monitor"
+          backTitle="Back to Ride Monitor"
+        />
+        <div className="p-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center text-xs font-semibold text-slate-500 animate-pulse">
+          Loading ride execution state, fare ledger, and telemetry…
         </div>
       </PageWrapper>
     )
@@ -143,859 +224,684 @@ export const RideDetailsPage: React.FC = () => {
 
   if (isError || !ride) {
     return (
-      <PageWrapper>
-        <div className="flex flex-col items-center justify-center p-12 text-rose-500 font-medium">
-          <p>Failed to find ride details.</p>
-          <button
-            onClick={() => navigate('/operations/ride-monitor')}
-            className="text-xs underline mt-2 text-slate-650"
-          >
-            Back to list
-          </button>
+      <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+        <ExecutivePageHeader
+          title="Ride Telemetry Investigation"
+          backTo="/operations/ride-monitor"
+          backTitle="Back to Ride Monitor"
+        />
+        <div className="p-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center space-y-3">
+          <AlertTriangle className="h-8 w-8 text-rose-500 mx-auto" />
+          <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+            Ride Record Unavailable
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Could not locate telemetry for ride #{id}. Verify the ride identifier and try again.
+          </p>
         </div>
       </PageWrapper>
     )
   }
 
-  const isRideActive =
-    !['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_DRIVER', 'CANCELLED_BY_SYSTEM'].includes(
-      ride.rawStatus || ''
-    ) &&
-    !['completed', 'cancelled-by-rider', 'cancelled-by-driver', 'no-driver-found', 'rider-no-show'].includes(
-      ride.status.toLowerCase()
-    )
+  const notes = notesData || []
+  const audits: any[] = Array.isArray(auditData) ? auditData : auditData?.data || []
+  const computedSubTotal =
+    ride.baseFare + ride.distanceCharge + ride.timeCharge + ride.surgeCharge - ride.discount
 
-  const handleCreateComplaint = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!complaintDescription.trim()) return
+  const isTerminal = [
+    'COMPLETED',
+    'CANCELLED_BY_RIDER',
+    'CANCELLED_BY_DRIVER',
+    'NO_DRIVER_FOUND',
+    'RIDER_NO_SHOW',
+  ].includes(ride.status)
 
-    createComplaint(
-      {
-        rideId: ride.id,
-        raisedBy: complaintRaisedBy,
-        raisedByName: complaintRaisedBy === 'rider' ? ride.riderName : ride.driverName || 'Unknown Driver',
-        category: complaintCategory,
-        priority: complaintPriority,
-        status: 'open',
-        description: complaintDescription,
-      },
-      {
-        onSuccess: () => {
-          setIsComplaintModalOpen(false)
-          setComplaintDescription('')
-          refetch()
-        },
-      }
-    )
+  const liveDriverCoords =
+    driverLocation && typeof driverLocation.lat === 'number' && typeof driverLocation.lng === 'number'
+      ? { lat: driverLocation.lat, lng: driverLocation.lng }
+      : null
+
+  const mapMarkers: LiveMapMarker[] = []
+  if (ride.pickupLat && ride.pickupLng) {
+    mapMarkers.push({
+      id: `pickup-${ride.id}`,
+      lat: ride.pickupLat,
+      lng: ride.pickupLng,
+      kind: 'pickup',
+      label: `Pickup: ${ride.pickupLocation}`,
+    })
+  }
+  if (ride.dropLat && ride.dropLng) {
+    mapMarkers.push({
+      id: `drop-${ride.id}`,
+      lat: ride.dropLat,
+      lng: ride.dropLng,
+      kind: 'drop',
+      label: `Drop: ${ride.dropLocation}`,
+    })
+  }
+  if (liveDriverCoords) {
+    mapMarkers.push({
+      id: `driver-${ride.driverId || ride.id}`,
+      lat: liveDriverCoords.lat,
+      lng: liveDriverCoords.lng,
+      kind: 'driver',
+      label: ride.driverName || 'Assigned Driver',
+    })
   }
 
-  const handleCancelSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!id) return
+  const mapRoutes =
+    hasRouteCoords && ride.pickupLat && ride.pickupLng && ride.dropLat && ride.dropLng
+      ? [
+          {
+            id: ride.id,
+            pickup: { lat: ride.pickupLat, lng: ride.pickupLng, label: ride.pickupLocation },
+            drop: { lat: ride.dropLat, lng: ride.dropLng, label: ride.dropLocation },
+            driverLocation: liveDriverCoords,
+            path: routePath,
+          },
+        ]
+      : []
 
-    cancelRideAction(
-      {
-        id,
-        reasonCode: cancelReasonCode,
-        reasonText: cancelReasonText || undefined,
-      },
-      {
-        onSuccess: () => {
-          setIsCancelModalOpen(false)
-          setCancelReasonText('')
-          refetch()
-        },
-      }
-    )
-  }
+  const safetyCount = linkedSos.length + linkedComplaints.length + linkedDisputes.length
 
-  const handleAddNoteSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!id || !noteContent.trim()) return
-
-    addNote(
-      {
-        id,
-        note: noteContent.trim(),
-      },
-      {
-        onSuccess: () => {
-          setNoteContent('')
-          refetchNotes()
-        },
-      }
-    )
-  }
-
-  const notesList = notesData || ride.opsNotes || []
-  const auditList = auditData?.data || []
-  const ratingsList = ride.ratings || []
-
-  const tabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'timeline', label: 'Timeline' },
-    { id: 'fare', label: 'Fare' },
-    { id: 'payment', label: 'Payment' },
-    { id: 'sos', label: `SOS (${linkedSos.length})` },
-    { id: 'complaints', label: `Complaints (${linkedComplaints.length})` },
-    { id: 'refunds', label: `Refunds (${linkedRefunds.length})` },
-    { id: 'audit', label: `Audit Trail (${auditList.length})` },
-    { id: 'reviews', label: `Reviews (${ratingsList.length})` },
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'overview', label: 'Overview', icon: Car },
+    { id: 'route', label: 'Route & Telemetry', icon: Route },
+    { id: 'payment', label: 'Fare & Ledger', icon: Receipt },
+    { id: 'safety', label: 'Safety & Finance', count: safetyCount, icon: ShieldAlert },
+    { id: 'timeline', label: 'Timeline', count: ride.timeline.length, icon: Clock },
+    { id: 'notes', label: 'Operator Notes', count: notes.length, icon: FileText },
+    { id: 'audit', label: 'Audit Logs', count: audits.length, icon: History },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
-        title={`Investigation Center: Ride #${ride.id}`}
-        description="Core operational telemetry, timelines, financial variables, and linked safety events."
-        onBack={() => navigate('/operations/ride-monitor')}
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title={`Ride Investigation · #${ride.id}`}
+        description={`${ride.pickupLocation} → ${ride.dropLocation}`}
+        backTo="/operations/ride-monitor"
+        backTitle="Back to Ride Monitor"
+        liveIndicator={!isTerminal}
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefreshAll()}
+        isRefreshing={isFetching}
+        badge={
+          <div className="flex items-center gap-2">
+            <RideStatusBadge status={ride.status} />
+            {ride.sosState && ride.sosState !== 'none' && (
+              <StatusPill label={`SOS ${ride.sosState}`} tone="rose" pulse />
+            )}
+          </div>
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {isRideActive && (
-              <Button
-                variant="outline"
-                onClick={() => setIsCancelModalOpen(true)}
-                className="gap-1.5 text-xs font-semibold h-9 rounded-lg border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-              >
-                <Ban className="h-4 w-4" />
-                <span>Cancel Ride (Ops Force)</span>
-              </Button>
-            )}
-            <Button
-              variant="outline"
+            <button
+              type="button"
               onClick={() => setIsComplaintModalOpen(true)}
-              className="gap-2 text-xs font-semibold h-9 rounded-lg border-border"
+              className={EXECUTIVE_OUTLINE_BTN_CLASS}
             >
-              <Plus className="h-4 w-4" />
-              <span>Raise Ticket</span>
-            </Button>
-            {ride.driverId && (
-              <Button
-                variant="outline"
-                onClick={() => navigate(`/driver-management/drivers/${ride.driverId}`)}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg border-border"
+              <LifeBuoy className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>File Complaint</span>
+            </button>
+            {!isTerminal && (
+              <button
+                type="button"
+                onClick={() => setIsCancelModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
               >
-                <Car className="h-4 w-4" />
-                <span>Driver Profile</span>
-              </Button>
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Force Cancel Ride</span>
+              </button>
             )}
-            <Button
-              variant="outline"
-              onClick={() => navigate(`/rider-management/riders/${ride.riderId}`)}
-              className="gap-2 text-xs font-semibold h-9 rounded-lg border-border"
-            >
-              <User className="h-4 w-4" />
-              <span>Rider Profile</span>
-            </Button>
           </div>
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
-        {/* Left Side: Tabs Display */}
-        <div className="lg:col-span-2 space-y-4">
-          <Card className="premium-card">
-            <CardHeader className="pb-2 border-b border-border flex flex-row items-center justify-between">
-              <FormTabs tabs={tabs} activeTab={activeTab} onChange={(id: any) => setActiveTab(id)} />
-              <RideStatusBadge status={ride.status} />
-            </CardHeader>
+      <InfoCardGrid cols={4}>
+        <InfoCard
+          label="Final Fare"
+          value={`₹${ride.finalFare.toFixed(2)}`}
+          icon={DollarSign}
+          variant="blue"
+          subtitle={`Base Fare: ₹${ride.baseFare.toFixed(2)}`}
+        />
+        <InfoCard
+          label="Distance / Duration"
+          value={`${ride.distance.toFixed(1)} km · ${ride.duration} min`}
+          icon={Navigation}
+          variant="indigo"
+          subtitle={`${ride.vehicleType.toUpperCase()} (${ride.vehiclePlate || 'Pending plate'})`}
+        />
+        <InfoCard
+          label="Payment State"
+          value={formatStatusLabel(ride.paymentStatus)}
+          icon={CreditCard}
+          variant={
+            ride.paymentStatus === 'completed'
+              ? 'green'
+              : ride.paymentStatus === 'failed'
+                ? 'red'
+                : 'amber'
+          }
+          subtitle={`Method: ${ride.paymentMethod.toUpperCase()}`}
+        />
+        <InfoCard
+          label="Linked Cases"
+          value={safetyCount + linkedRefunds.length}
+          icon={ShieldAlert}
+          variant={safetyCount > 0 ? 'red' : 'green'}
+          subtitle={`${linkedSos.length} SOS · ${linkedComplaints.length} Tickets · ${linkedDisputes.length} Disputes`}
+        />
+      </InfoCardGrid>
 
-            <CardContent className="p-6">
-              {/* Tab 1: Overview */}
-              {activeTab === 'overview' && (
-                <div className="space-y-6 text-left text-xs">
-                  {/* Live route map */}
-                  <div className="space-y-2">
-                    {ride.pickupLat != null &&
-                    ride.pickupLng != null &&
-                    ride.dropLat != null &&
-                    ride.dropLng != null ? (
-                      <LiveMap
-                        height="220px"
-                        routes={[
-                          {
-                            id: ride.id,
-                            pickup: {
-                              lat: ride.pickupLat,
-                              lng: ride.pickupLng,
-                              label: ride.pickupLocation,
-                            },
-                            drop: {
-                              lat: ride.dropLat,
-                              lng: ride.dropLng,
-                              label: ride.dropLocation,
-                            },
-                            driverLocation: driverLocation?.lat != null && driverLocation?.lng != null
-                              ? { lat: driverLocation.lat, lng: driverLocation.lng }
-                              : null,
-                            path: routePath,
-                          },
-                        ]}
-                      />
-                    ) : (
-                      <div className="rounded-xl overflow-hidden border border-border h-48 bg-slate-100 dark:bg-slate-900 relative flex items-center justify-center">
-                        <Navigation className="h-8 w-8 text-primary" />
-                        <p className="absolute bottom-4 left-4 text-[10px] text-muted-foreground">
-                          GPS coordinates unavailable for this ride.
+      <UnderlineTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as RideTab)}
+      />
+
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <SectionCard
+            title="TRIP & PARTICIPANTS"
+            subtitle="Verified customer and driver assignment metadata."
+            icon={<User className="w-[18px] h-[18px]" strokeWidth={2} />}
+          >
+            <SpecList>
+              <SpecRow
+                icon={<User className="w-4 h-4" />}
+                label="Rider / Passenger"
+                value={
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/rider-management/riders/${ride.riderId}`)}
+                    className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    {ride.riderName}
+                  </button>
+                }
+              />
+              <SpecRow
+                icon={<Phone className="w-4 h-4" />}
+                label="Rider Mobile"
+                value={ride.riderMobile}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                icon={<Car className="w-4 h-4" />}
+                label="Assigned Driver"
+                value={
+                  ride.driverId && ride.driverName ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/driver-management/drivers/${ride.driverId}`)}
+                      className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+                    >
+                      {ride.driverName}
+                    </button>
+                  ) : (
+                    'Unassigned'
+                  )
+                }
+              />
+              <SpecRow
+                icon={<Phone className="w-4 h-4" />}
+                label="Driver Contact / Vehicle"
+                value={
+                  ride.driverMobile
+                    ? `${ride.driverMobile}${ride.vehiclePlate ? ` · ${ride.vehiclePlate}` : ''}`
+                    : ride.vehiclePlate || 'Not assigned'
+                }
+                valueClassName="font-mono"
+              />
+              {ride.vehicleModel && (
+                <SpecRow
+                  icon={<Car className="w-4 h-4" />}
+                  label="Vehicle Model"
+                  value={ride.vehicleModel}
+                />
+              )}
+              <SpecRow
+                icon={<Clock className="w-4 h-4" />}
+                label="Created At"
+                value={new Date(ride.createdAt).toLocaleString('en-IN')}
+                valueClassName="font-mono"
+              />
+            </SpecList>
+          </SectionCard>
+
+          <SectionCard
+            title="LIVE ROUTE PREVIEW"
+            subtitle="Pickup, destination, and real-time GPS trajectory."
+            icon={<MapIcon className="w-[18px] h-[18px]" strokeWidth={2} />}
+            headerRight={
+              <StatusPill
+                label={liveDriverCoords ? 'GPS Live' : 'Static Route'}
+                tone={liveDriverCoords ? 'emerald' : 'slate'}
+                pulse={Boolean(liveDriverCoords)}
+              />
+            }
+          >
+            <div className="space-y-4">
+              <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
+                <LiveMap height="220px" markers={mapMarkers} routes={mapRoutes} />
+              </div>
+              <SpecList>
+                <SpecRow
+                  icon={<MapPin className="w-4 h-4 text-emerald-500" />}
+                  label="Pickup Address"
+                  value={ride.pickupLocation}
+                />
+                <SpecRow
+                  icon={<MapPin className="w-4 h-4 text-rose-500" />}
+                  label="Drop Destination"
+                  value={ride.dropLocation}
+                />
+              </SpecList>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {activeTab === 'route' && (
+        <SectionCard
+          title="FULL ROUTE TELEMETRY & GPS TRACE"
+          subtitle="High-resolution polyline visualization and vehicle coordinate state."
+          icon={<Route className="w-[18px] h-[18px]" strokeWidth={2} />}
+        >
+          <div className="space-y-5">
+            <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
+              <LiveMap height="420px" markers={mapMarkers} routes={mapRoutes} />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <SpecList>
+                <SpecRow
+                  icon={<MapPin className="w-4 h-4 text-emerald-500" />}
+                  label="Pickup Point"
+                  value={ride.pickupLocation}
+                />
+                <SpecRow
+                  icon={<Navigation className="w-4 h-4" />}
+                  label="Pickup Coordinates"
+                  value={
+                    ride.pickupLat && ride.pickupLng
+                      ? `${ride.pickupLat.toFixed(5)}, ${ride.pickupLng.toFixed(5)}`
+                      : 'Unavailable'
+                  }
+                  valueClassName="font-mono"
+                />
+              </SpecList>
+              <SpecList>
+                <SpecRow
+                  icon={<MapPin className="w-4 h-4 text-rose-500" />}
+                  label="Drop Point"
+                  value={ride.dropLocation}
+                />
+                <SpecRow
+                  icon={<Navigation className="w-4 h-4" />}
+                  label="Live Driver Telemetry"
+                  value={
+                    liveDriverCoords
+                      ? `${liveDriverCoords.lat.toFixed(5)}, ${liveDriverCoords.lng.toFixed(5)}`
+                      : 'Offline / Trip Settled'
+                  }
+                  valueClassName="font-mono"
+                />
+              </SpecList>
+            </div>
+          </div>
+        </SectionCard>
+      )}
+
+      {activeTab === 'payment' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <SectionCard
+            title="FARE & SURGE BREAKDOWN"
+            subtitle="Exact ledger breakdown billed to the customer wallet or gateway."
+            icon={<Receipt className="w-[18px] h-[18px]" strokeWidth={2} />}
+          >
+            <SpecList>
+              <SpecRow
+                label="Base Fare"
+                value={`₹${ride.baseFare.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                label="Distance Charge"
+                value={`₹${ride.distanceCharge.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                label="Time / Waiting Charge"
+                value={`₹${ride.timeCharge.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                label="Surge Charge"
+                value={`₹${ride.surgeCharge.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                label="Promo / Discount"
+                value={`-₹${ride.discount.toFixed(2)}`}
+                valueClassName="font-mono text-emerald-600 dark:text-emerald-400"
+              />
+              <SpecRow
+                highlight
+                label="Final Settled Fare"
+                value={`₹${ride.finalFare.toFixed(2)}`}
+                valueClassName="font-mono text-[#1F2B6D] dark:text-white font-bold"
+              />
+            </SpecList>
+          </SectionCard>
+
+          <SectionCard
+            title="SETTLEMENT STATUS"
+            subtitle="Gateway settlement confirmation and transaction method."
+            icon={<CreditCard className="w-[18px] h-[18px]" strokeWidth={2} />}
+            headerRight={
+              <StatusPill
+                label={formatStatusLabel(ride.paymentStatus)}
+                tone={getPaymentTone(ride.paymentStatus)}
+              />
+            }
+          >
+            <SpecList>
+              <SpecRow
+                label="Payment Method"
+                value={ride.paymentMethod.toUpperCase()}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                label="Calculated Components Sum"
+                value={`₹${computedSubTotal.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <SpecRow
+                label="Variance (Final - Components)"
+                value={`₹${(ride.finalFare - computedSubTotal).toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              {ride.otp && (
+                <SpecRow label="Start OTP Verification" value={ride.otp} valueClassName="font-mono" />
+              )}
+            </SpecList>
+          </SectionCard>
+        </div>
+      )}
+
+      {activeTab === 'safety' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <SectionCard
+            title={`LINKED SUPPORT & SAFETY (${linkedSos.length + linkedComplaints.length})`}
+            subtitle="Safety incidents and customer complaints tied to this trip."
+            icon={<ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />}
+            headerRight={
+              <button
+                type="button"
+                onClick={() => setIsComplaintModalOpen(true)}
+                className={EXECUTIVE_OUTLINE_BTN_CLASS}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Log Complaint</span>
+              </button>
+            }
+          >
+            <div className="space-y-3">
+              {linkedSos.length === 0 && linkedComplaints.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
+                  No safety incidents or support complaints recorded for this ride.
+                </p>
+              ) : (
+                <>
+                  {linkedSos.map((inc) => (
+                    <div
+                      key={inc.id}
+                      onClick={() => navigate('/operations/safety-center')}
+                      className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50/40 dark:bg-rose-950/20 flex items-center justify-between gap-3 cursor-pointer hover:bg-rose-50 transition"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate">
+                          Safety Incident {inc.incidentNumber} · {formatStatusLabel(inc.type)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {inc.description || 'Active safety escalation'}
                         </p>
                       </div>
-                    )}
-                    {rideRoute?.routingError && !routePath ? (
-                      <p className="text-[10px] text-amber-700 dark:text-amber-400">
-                        Road route unavailable — showing direct line.
-                        {rideRoute.routingError.includes('configured') ||
-                        rideRoute.routingError.includes('Unavailable')
-                          ? ' Check Platform → Maps provider settings.'
-                          : ` (${rideRoute.routingError})`}
-                      </p>
-                    ) : null}
-                    <p className="text-[9px] text-slate-500 font-mono">
-                      {ride.pickupLocation} ➔ {ride.dropLocation}
-                      {driverLocation?.updatedAt ? (
-                        <span className="ml-2">
-                          • Driver GPS updated {new Date(driverLocation.updatedAt).toLocaleTimeString()}
-                        </span>
-                      ) : null}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    {/* Rider / Passenger */}
-                    <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-450 uppercase tracking-wider border-b pb-1.5 flex items-center gap-1">
-                        <User className="h-3.5 w-3.5 text-primary" />
-                        <span>Passenger / Rider</span>
-                      </h4>
-                      <div className="space-y-1.5 font-medium">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Name:</span>
-                          <strong className="text-slate-850 dark:text-white">{ride.riderName}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Contact:</span>
-                          <strong className="text-slate-850 dark:text-white font-mono">{ride.riderMobile}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">ID:</span>
-                          <strong className="text-slate-800 dark:text-white font-mono">{ride.riderId}</strong>
-                        </div>
+                      <StatusPill label={formatStatusLabel(inc.status)} tone="rose" />
+                    </div>
+                  ))}
+                  {linkedComplaints.map((cmp) => (
+                    <div
+                      key={cmp.id}
+                      onClick={() => navigate(`/operations/complaints/${cmp.id}`)}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate">
+                          Complaint #{cmp.id} · {cmp.category}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">{cmp.description}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <StatusPill label={formatStatusLabel(cmp.status)} tone="amber" />
+                        <Eye className="w-3.5 h-3.5 text-slate-400" />
                       </div>
                     </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </SectionCard>
 
-                    {/* Driver / Partner */}
-                    <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-450 uppercase tracking-wider border-b pb-1.5 flex items-center gap-1">
-                        <Car className="h-3.5 w-3.5 text-primary" />
-                        <span>Driver & Vehicle</span>
-                      </h4>
-                      {ride.driverId ? (
-                        <div className="space-y-1.5 font-medium">
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Name:</span>
-                            <strong className="text-slate-850 dark:text-white">{ride.driverName}</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Plate Number:</span>
-                            <strong className="text-slate-850 dark:text-white font-mono">{ride.vehiclePlate}</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Model:</span>
-                            <strong className="text-slate-850 dark:text-white">{ride.vehicleModel}</strong>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-slate-400 font-medium">Unassigned / Driver matching in progress.</div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Internal Operations Notes Section */}
-                  <div className="border border-border rounded-xl p-4 bg-muted/20 space-y-3">
-                    <div className="flex items-center justify-between border-b border-border pb-2">
-                      <h4 className="text-xs font-bold text-slate-850 dark:text-white flex items-center gap-1.5">
-                        <MessageSquare className="h-4 w-4 text-primary" />
-                        <span>Internal Operations Notes ({notesList.length})</span>
-                      </h4>
-                    </div>
-
-                    <form onSubmit={handleAddNoteSubmit} className="flex gap-2">
-                      <input
-                        type="text"
-                        value={noteContent}
-                        onChange={(e) => setNoteContent(e.target.value)}
-                        placeholder="Add an internal operations note about this ride..."
-                        className="flex-1 px-3 py-1.5 text-xs bg-card border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={isAddingNote || !noteContent.trim()}
-                        className="h-8 text-xs flex items-center gap-1"
-                      >
-                        <Send className="h-3 w-3" />
-                        <span>{isAddingNote ? 'Saving...' : 'Post'}</span>
-                      </Button>
-                    </form>
-
-                    {notesList.length === 0 ? (
-                      <div className="text-slate-400 text-[11px] py-2 text-center">
-                        No internal notes recorded yet for this ride.
+          <SectionCard
+            title={`LINKED DISPUTES & REFUNDS (${linkedDisputes.length + linkedRefunds.length})`}
+            subtitle="Financial dispute tickets and refund authorizations referencing this ride."
+            icon={<DollarSign className="w-[18px] h-[18px]" strokeWidth={2} />}
+          >
+            <div className="space-y-3">
+              {linkedDisputes.length === 0 && linkedRefunds.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
+                  No payment disputes or refund requests associated with this ride.
+                </p>
+              ) : (
+                <>
+                  {linkedDisputes.map((dispute) => (
+                    <div
+                      key={dispute.id}
+                      onClick={() => navigate(`/financial-operations/disputes/${dispute.id}`)}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-bold text-[#1F2B6D] dark:text-white">
+                          Dispute #{dispute.id} · {formatStatusLabel(dispute.type)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 font-mono">
+                          Disputed Amount: ₹{dispute.amount.toFixed(2)}
+                        </p>
                       </div>
-                    ) : (
-                      <div className="space-y-2 max-h-48 overflow-y-auto">
-                        {notesList.map((n: any) => (
-                          <div
-                            key={n.id}
-                            className="bg-card border border-border rounded-lg p-2.5 space-y-1 text-left text-xs"
-                          >
-                            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                              <span className="font-bold text-foreground">{n.author?.fullName || 'Staff Operator'}</span>
-                              <span className="font-mono">{new Date(n.createdAt).toLocaleString()}</span>
-                            </div>
-                            <p className="text-slate-800 dark:text-slate-200">{n.note}</p>
-                          </div>
-                        ))}
+                      <StatusPill label={formatStatusLabel(dispute.status)} tone="amber" />
+                    </div>
+                  ))}
+                  {linkedRefunds.map((refund) => (
+                    <div
+                      key={refund.id}
+                      onClick={() => navigate(`/financial-operations/refunds/${refund.id}`)}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-bold text-[#1F2B6D] dark:text-white">
+                          Refund {refund.refundId || `#${refund.id}`}
+                        </p>
+                        <p className="text-[11px] text-slate-500 font-mono">
+                          Requested: ₹{refund.requestedAmount.toFixed(2)}
+                          {refund.approvedAmount !== undefined &&
+                            ` · Approved: ₹${refund.approvedAmount.toFixed(2)}`}
+                        </p>
                       </div>
-                    )}
-                  </div>
-                </div>
+                      <StatusPill label={formatStatusLabel(refund.status)} tone="emerald" />
+                    </div>
+                  ))}
+                </>
               )}
-
-              {/* Tab 2: Timeline */}
-              {activeTab === 'timeline' && <RideTimeline timeline={ride.timeline} />}
-
-              {/* Tab 3: Fare */}
-              {activeTab === 'fare' && (
-                <div className="space-y-4 text-left text-xs max-w-md">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Fare Breakdown</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Summary of formula metrics and calculations.</p>
-                  </div>
-                  <div className="space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Base Fare:</span>
-                      <strong className="text-slate-850 dark:text-white font-mono">₹{ride.baseFare.toFixed(2)}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Distance Charge ({ride.distance} km):</span>
-                      <strong className="text-slate-850 dark:text-white font-mono">₹{ride.distanceCharge.toFixed(2)}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Time Charge ({ride.duration} mins):</span>
-                      <strong className="text-slate-850 dark:text-white font-mono">₹{ride.timeCharge.toFixed(2)}</strong>
-                    </div>
-                    {ride.surgeCharge > 0 && (
-                      <div className="flex justify-between text-rose-600 font-bold">
-                        <span>Surge Multiplier Surcharge:</span>
-                        <strong className="font-mono">₹{ride.surgeCharge.toFixed(2)}</strong>
-                      </div>
-                    )}
-                    {ride.discount > 0 && (
-                      <div className="flex justify-between text-emerald-600 font-bold">
-                        <span>Discounts / Coupons Applied:</span>
-                        <strong className="font-mono">-₹{ride.discount.toFixed(2)}</strong>
-                      </div>
-                    )}
-                    <hr className="border-border my-2" />
-                    <div className="flex justify-between text-sm font-black">
-                      <span className="text-slate-850 dark:text-white">Estimated Final Fare:</span>
-                      <strong className="text-primary font-mono">₹{ride.finalFare.toFixed(2)}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 4: Payment */}
-              {activeTab === 'payment' && (
-                <div className="space-y-4 text-left text-xs max-w-md">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Payment Details</h3>
-                    <p className="text-[10px] text-muted-foreground.">Audit status of transaction records.</p>
-                  </div>
-                  <div className="space-y-2 font-medium">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Payment Status:</span>
-                      <strong
-                        className={`capitalize font-bold ${
-                          ride.paymentStatus === 'completed'
-                            ? 'text-emerald-600'
-                            : ride.paymentStatus === 'failed'
-                            ? 'text-rose-600'
-                            : 'text-amber-600'
-                        }`}
-                      >
-                        {ride.paymentStatus}
-                      </strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Payment Method:</span>
-                      <strong className="uppercase text-slate-850 dark:text-white font-mono">{ride.paymentMethod}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Total Billed:</span>
-                      <strong className="text-slate-850 dark:text-white font-mono">₹{ride.finalFare.toFixed(2)}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 5: SOS */}
-              {activeTab === 'sos' && (
-                <div className="space-y-4 text-left text-xs">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Linked Safety Alerts</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Emergency triggers logged against this ride.</p>
-                  </div>
-
-                  {linkedSos.length === 0 ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">No safety alarms logged for this ride.</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {linkedSos.map((alert) => (
-                        <div
-                          key={alert.id}
-                          className="flex items-center justify-between p-3 border border-border rounded-xl bg-slate-50/50 dark:bg-slate-900/50"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">{alert.id}</span>
-                            <div className="text-[10px] text-slate-400 font-mono">Raised at {alert.timeRaised}</div>
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                              alert.status === 'open'
-                                ? 'bg-rose-50 text-rose-600 border-rose-100'
-                                : alert.status === 'acknowledged'
-                                ? 'bg-amber-50 text-amber-600 border-amber-100'
-                                : 'bg-emerald-50 text-emerald-600 border-emerald-100'
-                            }`}
-                          >
-                            {alert.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab 6: Complaints */}
-              {activeTab === 'complaints' && (
-                <div className="space-y-4 text-left text-xs">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Linked Complaints</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Disputes logged against this ride.</p>
-                  </div>
-
-                  {linkedComplaints.length === 0 ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">No complaints filed for this ride.</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {linkedComplaints.map((complaint) => (
-                        <div
-                          key={complaint.id}
-                          className="flex items-center justify-between p-3 border border-border rounded-xl bg-slate-50/50 dark:bg-slate-900/50"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">{complaint.category}</span>
-                            <div className="text-[10px] text-slate-400">Raised by {complaint.raisedByName}</div>
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                              complaint.status === 'open'
-                                ? 'bg-rose-50 text-rose-600 border-rose-100'
-                                : complaint.status === 'investigating'
-                                ? 'bg-amber-50 text-amber-600 border-amber-100'
-                                : 'bg-emerald-50 text-emerald-600 border-emerald-100'
-                            }`}
-                          >
-                            {complaint.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab 7: Refunds */}
-              {activeTab === 'refunds' && (
-                <div className="space-y-4 text-left text-xs">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Disputes & Refunds</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Financial adjustments or disputes registered.</p>
-                  </div>
-
-                  {linkedDisputes.length === 0 && linkedRefunds.length === 0 ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">No financial disputes or refunds recorded.</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {linkedDisputes.map((dispute: any) => (
-                        <div
-                          key={dispute.id}
-                          className="flex items-center justify-between p-3 border border-border rounded-xl bg-slate-50/50 dark:bg-slate-900/50"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">{dispute.category}</span>
-                            <div className="text-[10px] text-slate-400">Dispute ID: {dispute.id}</div>
-                          </div>
-                          <Button
-                            variant="outline"
-                            onClick={() => navigate(`/financial-operations/disputes/${dispute.id}`)}
-                            className="gap-1 h-8 text-[10px] font-semibold border-border"
-                          >
-                            <Eye className="h-3.5 w-3.5 mr-0.5" />
-                            <span>View Details</span>
-                          </Button>
-                        </div>
-                      ))}
-                      {linkedRefunds.map((refund: any) => (
-                        <div
-                          key={refund.id}
-                          className="flex items-center justify-between p-3 border border-border rounded-xl bg-slate-50/50 dark:bg-slate-900/50"
-                        >
-                          <div>
-                            <span className="font-bold text-slate-800 dark:text-slate-100">₹{refund.amount}</span>
-                            <div className="text-[10px] text-slate-400">Refund ID: {refund.id}</div>
-                          </div>
-                          <Button
-                            variant="outline"
-                            onClick={() => navigate(`/financial-operations/refunds/${refund.id}`)}
-                            className="gap-1 h-8 text-[10px] font-semibold border-border"
-                          >
-                            <Eye className="h-3.5 w-3.5 mr-0.5" />
-                            <span>View Details</span>
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab 8: Audit Trail */}
-              {activeTab === 'audit' && (
-                <div className="space-y-4 text-left text-xs">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Audit Actions Trace</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      Chronological administrative audit ledger entries matching this ride.
-                    </p>
-                  </div>
-
-                  {isLoadingAudit ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">Loading audit records...</div>
-                  ) : auditList.length === 0 ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">No specific audit logs found for this ride.</div>
-                  ) : (
-                    <div className="border border-border rounded-xl overflow-hidden">
-                      <table className="w-full text-[10px] border-collapse">
-                        <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-900 border-b border-border font-bold text-slate-500 uppercase tracking-wider">
-                            <th className="p-3 text-center w-28">Timestamp</th>
-                            <th className="p-3 text-left w-36">Operator</th>
-                            <th className="p-3 text-left">Action Summary</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border font-medium text-slate-700 dark:text-slate-200">
-                          {auditList.map((log: any) => (
-                            <tr key={log.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/50">
-                              <td className="p-3 text-center font-mono text-[9px] text-slate-400">
-                                {new Date(log.createdAt).toLocaleString()}
-                              </td>
-                              <td className="p-3 font-bold text-slate-800 dark:text-slate-100">
-                                {log.actor?.fullName || 'System / Admin'}
-                              </td>
-                              <td className="p-3">
-                                <span className="font-bold text-primary mr-1">[{log.action}]</span>
-                                {log.summary || 'Administrative action performed'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab 9: Reviews */}
-              {activeTab === 'reviews' && (
-                <div className="space-y-6 text-left text-xs">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Ride Reviews & Star Ratings</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      Feedback logs submitted by rider and driver partner for this specific booking.
-                    </p>
-                  </div>
-
-                  {ratingsList.length === 0 ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">
-                      No ratings submitted yet for this ride.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {ratingsList.map((r: any) => (
-                        <Card key={r.id} className="premium-card p-4 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">
-                              Rated by {r.ratedBy}
-                            </span>
-                            <span className="text-xs font-black text-amber-500 flex items-center gap-0.5">
-                              <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
-                              {r.rating}.0
-                            </span>
-                          </div>
-                          {r.comment && (
-                            <p className="italic text-slate-600 dark:text-slate-350">"{r.comment}"</p>
-                          )}
-                          {r.tags && r.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {r.tags.map((tag: string, idx: number) => (
-                                <span
-                                  key={idx}
-                                  className="text-[9px] px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-slate-600 dark:text-slate-300"
-                                >
-                                  {tag}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          <div className="text-[9px] text-muted-foreground font-mono">
-                            {new Date(r.createdAt).toLocaleString()}
-                          </div>
-                        </Card>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+            </div>
+          </SectionCard>
         </div>
+      )}
 
-        {/* Right Side: Operational summary card info */}
-        <div className="space-y-4">
-          <Card className="premium-card p-5 text-left text-xs space-y-4">
-            <div className="border-b pb-3">
-              <h3 className="font-bold text-slate-800 text-sm">Ride Telemetry Panel</h3>
-              <p className="text-[10px] text-muted-foreground mt-0.5">Summary variables matching active booking.</p>
-            </div>
+      {activeTab === 'timeline' && (
+        <SectionCard
+          title="TRIP EXECUTION TIMELINE"
+          subtitle="Chronological state transitions from passenger request to settlement."
+          icon={<Clock className="w-[18px] h-[18px]" strokeWidth={2} />}
+        >
+          <RideTimeline timeline={ride.timeline} />
+        </SectionCard>
+      )}
 
-            <div className="space-y-2.5 font-medium">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Ride State:</span>
-                <RideStatusBadge status={ride.status} />
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Security OTP:</span>
-                <strong className="font-mono text-slate-850 dark:text-white bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border">
-                  {ride.otp}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Distance Travelled:</span>
-                <strong className="text-slate-800 dark:text-white font-mono">{ride.distance} km</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Duration Elapsed:</span>
-                <strong className="text-slate-800 dark:text-white font-mono">{ride.duration} mins</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Active SOS State:</span>
-                <span
-                  className={`px-2 py-0.5 rounded font-black text-[9px] uppercase border ${
-                    ride.sosState === 'raised'
-                      ? 'bg-rose-50 text-rose-700 border-rose-100 animate-pulse font-bold'
-                      : ride.sosState === 'acknowledged'
-                      ? 'bg-amber-50 text-amber-700 border-amber-100 font-bold'
-                      : ride.sosState === 'resolved'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                      : 'bg-slate-50 text-slate-400 border-slate-100'
-                  }`}
-                >
-                  {ride.sosState}
-                </span>
-              </div>
-            </div>
+      {activeTab === 'notes' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <SectionCard
+            title="ADD OPERATOR NOTE"
+            subtitle="Internal investigation log visible only to dispatch and support teams."
+            icon={<Send className="w-[18px] h-[18px]" strokeWidth={2} />}
+            className="lg:col-span-1"
+          >
+            <form onSubmit={handleAddNote} className="space-y-4">
+              <textarea
+                rows={4}
+                required
+                placeholder="Document call check-ins, telemetry anomalies, or driver follow-up..."
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                className={EXECUTIVE_TEXTAREA_CLASS}
+              />
+              <button
+                type="submit"
+                disabled={isAddingNote || !noteInput.trim()}
+                className={`${EXECUTIVE_PRIMARY_BTN_CLASS} w-full justify-center`}
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isAddingNote ? 'Saving Note…' : 'Append Investigation Note'}</span>
+              </button>
+            </form>
+          </SectionCard>
 
-            <div className="border-t border-border pt-4 text-[10px] text-slate-400 leading-relaxed">
-              Created on: <strong>{new Date(ride.createdAt).toLocaleString('en-IN')}</strong>
-              <br />
-              Last telemetry refresh: <strong>{new Date(ride.updatedAt).toLocaleTimeString('en-IN')}</strong>
-            </div>
-          </Card>
-        </div>
-      </div>
-
-      {/* CANCEL RIDE MODAL */}
-      {isCancelModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <Card className="w-full max-w-lg premium-card bg-white dark:bg-slate-950 text-left">
-            <CardHeader className="border-b border-border pb-3">
-              <h3 className="font-black text-rose-600 text-sm flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4" />
-                <span>Force Cancel Ride #{ride.id}</span>
-              </h3>
-              <p className="text-[10px] text-slate-450 mt-0.5">
-                Administrative emergency cancellation frees up driver partner and cancels customer trip immediately.
+          <SectionCard
+            title={`OPERATOR NOTES HISTORY (${notes.length})`}
+            subtitle="Recorded dispatcher and support remarks for this ride."
+            icon={<FileText className="w-[18px] h-[18px]" strokeWidth={2} />}
+            className="lg:col-span-2"
+          >
+            {notes.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
+                No internal notes added for this trip yet.
               </p>
-            </CardHeader>
-            <form onSubmit={handleCancelSubmit}>
-              <CardContent className="p-5 space-y-4 text-xs">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase">Cancellation Reason Code</label>
-                  <select
-                    value={cancelReasonCode}
-                    onChange={(e) => setCancelReasonCode(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900"
+            ) : (
+              <div className="space-y-3">
+                {notes.map((n, index) => (
+                  <div
+                    key={n.id || index}
+                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-1.5"
                   >
-                    <option value="ADMIN_FORCE_CANCEL">Administrative Force Cancel</option>
-                    <option value="VEHICLE_BREAKDOWN">Vehicle Breakdown / Mechanical Failure</option>
-                    <option value="DRIVER_UNRESPONSIVE">Driver Unresponsive / No Movement</option>
-                    <option value="CUSTOMER_UNREACHABLE">Customer Unreachable</option>
-                    <option value="SAFETY_EMERGENCY">Safety / Security Intervention</option>
-                    <option value="OTHER">Other Operational Reason</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase">Detailed Operational Notes *</label>
-                  <textarea
-                    required
-                    value={cancelReasonText}
-                    onChange={(e) => setCancelReasonText(e.target.value)}
-                    placeholder="Document operator reason, caller details, or emergency telemetry..."
-                    rows={3}
-                    className="w-full p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsCancelModalOpen(false)}
-                    className="h-9 px-4 text-xs font-semibold"
-                  >
-                    Close
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isCancellingRide}
-                    className="h-9 px-4 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
-                  >
-                    {isCancellingRide ? 'Cancelling...' : 'Confirm Force Cancel'}
-                  </Button>
-                </div>
-              </CardContent>
-            </form>
-          </Card>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-[#1F2B6D] dark:text-white">
+                        {n.authorName || n.author || 'Operator'}
+                      </span>
+                      <span className="font-mono text-slate-500">
+                        {n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN') : ''}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {n.content || n.note}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionCard>
         </div>
       )}
 
-      {/* CREATE COMPLAINT MODAL */}
-      {isComplaintModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <Card className="w-full max-w-lg premium-card bg-white dark:bg-slate-950 text-left">
-            <CardHeader className="border-b border-border pb-3">
-              <h3 className="font-black text-slate-800 dark:text-white text-sm">Raise Operational Complaint</h3>
-              <p className="text-[10px] text-slate-450 mt-0.5">Logs a new support ticket linked to Ride ID #{ride.id}.</p>
-            </CardHeader>
-            <form onSubmit={handleCreateComplaint}>
-              <CardContent className="p-5 space-y-4 text-xs">
-                <div className="grid grid-cols-2 gap-4">
+      {activeTab === 'audit' && (
+        <SectionCard
+          title={`AUDIT EVENTS (${audits.length})`}
+          subtitle="Immutable admin actions, state changes, and system interventions."
+          icon={<Activity className="w-[18px] h-[18px]" strokeWidth={2} />}
+        >
+          {audits.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
+              No administrative audit entries recorded for this trip.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {audits.map((log, index) => (
+                <div
+                  key={log.id || index}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex items-start justify-between gap-4"
+                >
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-450 uppercase">Category</label>
-                    <select
-                      value={complaintCategory}
-                      onChange={(e) => setComplaintCategory(e.target.value as any)}
-                      className="w-full px-3 py-1.5 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900"
-                    >
-                      <option value="Driver Behaviour">Driver Behaviour</option>
-                      <option value="Rider Behaviour">Rider Behaviour</option>
-                      <option value="Safety">Safety</option>
-                      <option value="SOS Related">SOS Related</option>
-                      <option value="Payment">Payment</option>
-                      <option value="Fare Dispute">Fare Dispute</option>
-                      <option value="Vehicle Condition">Vehicle Condition</option>
-                      <option value="Lost Item">Lost Item</option>
-                      <option value="App Issue">App Issue</option>
-                      <option value="Other">Other</option>
-                    </select>
+                    <p className="text-xs font-bold text-[#1F2B6D] dark:text-white">
+                      {log.action || 'Event Recorded'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">Actor: {log.actor || 'System'}</p>
+                    {log.notes && (
+                      <p className="text-xs text-slate-600 dark:text-slate-300">{log.notes}</p>
+                    )}
                   </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-450 uppercase">Priority</label>
-                    <select
-                      value={complaintPriority}
-                      onChange={(e) => setComplaintPriority(e.target.value as any)}
-                      className="w-full px-3 py-1.5 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900"
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="critical">Critical</option>
-                    </select>
-                  </div>
+                  <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                    {log.timestamp || log.createdAt
+                      ? new Date(log.timestamp || log.createdAt).toLocaleString('en-IN')
+                      : ''}
+                  </span>
                 </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-450 uppercase">Raised By</label>
-                    <select
-                      value={complaintRaisedBy}
-                      onChange={(e) => setComplaintRaisedBy(e.target.value as any)}
-                      className="w-full px-3 py-1.5 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900"
-                    >
-                      <option value="rider">Rider / Customer</option>
-                      <option value="driver">Driver / Partner</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-450 uppercase">Raised By Name</label>
-                    <input
-                      type="text"
-                      disabled
-                      value={complaintRaisedBy === 'rider' ? ride.riderName : ride.driverName || 'Unknown Driver'}
-                      className="w-full px-3 py-1.5 text-xs border border-border rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase">Description</label>
-                  <textarea
-                    required
-                    value={complaintDescription}
-                    onChange={(e) => setComplaintDescription(e.target.value)}
-                    placeholder="Enter details of the dispute or incident..."
-                    rows={4}
-                    className="w-full p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsComplaintModalOpen(false)}
-                    className="h-9 px-4 text-xs font-semibold"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isCreatingComplaint}
-                    className="h-9 px-4 text-xs font-semibold bg-primary text-white hover:bg-primary/95"
-                  >
-                    {isCreatingComplaint ? 'Creating...' : 'Log Ticket'}
-                  </Button>
-                </div>
-              </CardContent>
-            </form>
-          </Card>
-        </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
       )}
+
+      <CancelRideModal
+        isOpen={isCancelModalOpen}
+        rideId={ride.id}
+        isSubmitting={isCancelling}
+        onClose={() => setIsCancelModalOpen(false)}
+        onConfirm={handleForceCancel}
+      />
+
+      <CreateComplaintModal
+        isOpen={isComplaintModalOpen}
+        initialRideId={ride.id}
+        lockRideId
+        initialRaisedBy="rider"
+        initialRaisedByName={ride.riderName}
+        onClose={() => setIsComplaintModalOpen(false)}
+        onCreated={(created) => {
+          void refetchComplaints()
+          setSuccessNotice({
+            title: 'Support Complaint Logged',
+            message: `Ticket #${created.id} was linked to ride #${ride.id}.`,
+            primaryText: 'Inspect Ticket',
+            onPrimary: () => navigate(`/operations/complaints/${created.id}`),
+          })
+        }}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText={successNotice?.primaryText || 'Continue'}
+        onPrimaryAction={() => {
+          const cb = successNotice?.onPrimary
+          setSuccessNotice(null)
+          cb?.()
+        }}
+        secondaryButtonText={successNotice?.onPrimary ? 'Stay on Ride' : 'Close'}
+        onSecondaryAction={() => setSuccessNotice(null)}
+      />
     </PageWrapper>
   )
 }

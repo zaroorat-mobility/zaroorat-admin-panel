@@ -1,245 +1,439 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useComplaints } from '../../hooks'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Eye,
+  LifeBuoy,
+  Navigation,
+  Plus,
+  ShieldAlert,
+} from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { ComplaintStatusBadge } from '../components'
-import { Button } from '@/shared/components/ui/Button'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
-import { Eye, User, Plus } from 'lucide-react'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  StatusPill,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
+import { useComplaints } from '../../hooks'
+import {
+  ComplaintDetailsModal,
+  ComplaintPriorityPill,
+  ComplaintStatusBadge,
+  CreateComplaintModal,
+  isComplaintSlaBreached,
+} from '../components'
 import type { Complaint } from '../types'
+
+type ComplaintTab = 'all' | 'open' | 'in_progress' | 'resolved' | 'sla_breached'
 
 export const ComplaintsListPage: React.FC = () => {
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
-  const [activeTab, setActiveTab] = useState<'all' | 'open' | 'resolved'>('all')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [priorityFilter, setPriorityFilter] = useState('all')
+  const [activeTab, setActiveTab] = useState<ComplaintTab>('all')
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
-  const { data, isLoading, isError } = useComplaints({ search })
-  const allTickets = data?.data || []
+  const [detailTicket, setDetailTicket] = useState<Complaint | null>(null)
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [createdTicketId, setCreatedTicketId] = useState<string | null>(null)
 
-  // Filter tickets by tab
-  const getFilteredTickets = () => {
-    switch (activeTab) {
-      case 'open':
-        return allTickets.filter(t => t.status === 'open' || t.status === 'assigned' || t.status === 'investigating')
-      case 'resolved':
-        return allTickets.filter(t => t.status === 'resolved' || t.status === 'closed')
-      default:
-        return allTickets
-    }
+  const { data, isLoading, isFetching, isError, refetch } = useComplaints({ search })
+  const allComplaints = data?.data || []
+
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatExecutiveTimestamp())
   }
 
-  const tickets = getFilteredTickets()
+  const openCount = useMemo(
+    () => allComplaints.filter((c) => c.status === 'open').length,
+    [allComplaints],
+  )
+  const investigatingCount = useMemo(
+    () => allComplaints.filter((c) => c.status === 'assigned' || c.status === 'investigating').length,
+    [allComplaints],
+  )
+  const resolvedCount = useMemo(
+    () => allComplaints.filter((c) => c.status === 'resolved' || c.status === 'closed').length,
+    [allComplaints],
+  )
+  const criticalHighCount = useMemo(
+    () =>
+      allComplaints.filter(
+        (c) =>
+          (c.priority === 'critical' || c.priority === 'high') &&
+          c.status !== 'resolved' &&
+          c.status !== 'closed',
+      ).length,
+    [allComplaints],
+  )
+  const breachedCount = useMemo(
+    () =>
+      allComplaints.filter(
+        (c) =>
+          c.status !== 'resolved' &&
+          c.status !== 'closed' &&
+          isComplaintSlaBreached(c.createdAt, c.priority, c.resolvedAt),
+      ).length,
+    [allComplaints],
+  )
 
-  // Calculate SLA Timeline Indicators
-  const getSlaBadge = (createdAt: string, priority: string, resolvedAt?: string) => {
-    const limits: Record<string, number> = {
-      critical: 15 * 60 * 1000,
-      high: 60 * 60 * 1000,
-      medium: 4 * 60 * 60 * 1000,
-      low: 24 * 60 * 60 * 1000
-    }
-    const limit = limits[priority.toLowerCase()] || 24 * 60 * 60 * 1000
-    const createdTime = new Date(createdAt).getTime()
-    const endTime = resolvedAt ? new Date(resolvedAt).getTime() : Date.now()
-    const elapsed = endTime - createdTime
-    const breached = elapsed > limit
-
-    if (breached) {
-      return (
-        <span className="px-1.5 py-0.5 rounded font-black text-[9px] bg-rose-50 border border-rose-100 text-rose-700 dark:bg-rose-950/20">
-          BREACHED SLA
-        </span>
-      )
-    }
-    return (
-      <span className="px-1.5 py-0.5 rounded font-black text-[9px] bg-emerald-50 border border-emerald-100 text-emerald-700 dark:bg-emerald-950/20">
-        WITHIN SLA
-      </span>
-    )
-  }
+  const filteredComplaints = useMemo(() => {
+    return allComplaints.filter((c) => {
+      if (activeTab === 'open' && c.status !== 'open') return false
+      if (activeTab === 'in_progress' && c.status !== 'assigned' && c.status !== 'investigating') {
+        return false
+      }
+      if (activeTab === 'resolved' && c.status !== 'resolved' && c.status !== 'closed') {
+        return false
+      }
+      if (
+        activeTab === 'sla_breached' &&
+        (c.status === 'resolved' ||
+          c.status === 'closed' ||
+          !isComplaintSlaBreached(c.createdAt, c.priority, c.resolvedAt))
+      ) {
+        return false
+      }
+      if (categoryFilter !== 'all' && c.category !== categoryFilter) return false
+      if (priorityFilter !== 'all' && c.priority !== priorityFilter) return false
+      return true
+    })
+  }, [allComplaints, activeTab, categoryFilter, priorityFilter])
 
   const columns: DataTableColumn<Complaint>[] = [
     {
       key: 'id',
       label: 'Ticket ID',
+      sortable: true,
       align: 'left',
-      render: (val: string) => <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{val}</span>
+      render: (val: string) => (
+        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
+          #{val}
+        </span>
+      ),
     },
     {
       key: 'rideId',
       label: 'Ride ID',
       align: 'left',
-      render: (val?: string) => val ? (
-        <button
-          onClick={() => navigate(`/operations/ride-monitor/${val}`)}
-          className="text-primary hover:underline font-mono font-bold"
-        >
-          #{val}
-        </button>
-      ) : <span className="text-slate-400 font-bold">—</span>
+      render: (val: string | undefined) =>
+        val ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/operations/ride-monitor/${val}`)
+            }}
+            className="font-mono font-semibold text-xs text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+          >
+            #{val}
+          </button>
+        ) : (
+          <span className="text-xs text-slate-400">General</span>
+        ),
     },
     {
       key: 'raisedByName',
       label: 'Raised By',
       align: 'left',
       render: (val: string, row) => (
-        <div className="text-left text-xs font-medium">
-          <div className="font-bold text-slate-855 dark:text-white flex items-center gap-1">
-            <User className="h-3.5 w-3.5 text-slate-400" />
-            {val}
-          </div>
-          <span className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wide border bg-slate-50 font-bold text-slate-500">
+        <div className="space-y-0.5 text-left text-xs">
+          <div className="font-semibold text-[#1F2B6D] dark:text-white">{val}</div>
+          <span className="inline-block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             {row.raisedBy}
           </span>
         </div>
-      )
+      ),
     },
     {
-      key: 'driverInfo',
-      label: 'Driver Partner Info',
+      key: 'driverName',
+      label: 'Driver Partner',
       align: 'left',
-      render: (_, row) => {
-        const driverName = row.driverName || (row.raisedBy === 'driver' ? row.raisedByName : 'Unassigned / N/A')
-        return (
-          <div className="text-left text-xs font-medium">
-            <div className="font-bold text-slate-855 dark:text-white flex items-center gap-1">
-              <User className="h-3.5 w-3.5 text-slate-400" />
-              {driverName}
-            </div>
-            {row.driverPhone && (
-              <span className="text-[10px] text-muted-foreground font-mono">
-                {row.driverPhone}
-              </span>
-            )}
+      render: (val: string | undefined, row) => (
+        <div className="space-y-0.5 text-left text-xs">
+          <div className="font-semibold text-slate-700 dark:text-slate-200">
+            {val || 'Unlinked'}
           </div>
-        )
-      }
+          {row.driverPhone && (
+            <div className="text-[11px] font-mono text-slate-500">{row.driverPhone}</div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'category',
       label: 'Category',
       align: 'left',
-      render: (val: string) => <strong className="text-slate-800 dark:text-slate-200 text-xs">{val}</strong>
+      render: (val: string) => (
+        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{val}</span>
+      ),
     },
     {
       key: 'priority',
       label: 'Priority',
       align: 'center',
-      render: (val: string) => (
-        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
-          val === 'critical'
-            ? 'bg-rose-100 text-rose-700 border-rose-200'
-            : val === 'high'
-            ? 'bg-red-50 text-red-650 border-red-100'
-            : val === 'medium'
-            ? 'bg-amber-50 text-amber-700 border-amber-100'
-            : 'bg-slate-50 text-slate-450 border-slate-100'
-        }`}>
-          {val}
-        </span>
-      )
+      render: (val: string) => <ComplaintPriorityPill priority={val} />,
     },
     {
       key: 'status',
       label: 'Status',
       align: 'center',
-      render: (val: any) => <ComplaintStatusBadge status={val} />
+      render: (val: Complaint['status']) => <ComplaintStatusBadge status={val} />,
     },
     {
       key: 'sla',
-      label: 'SLA Status',
+      label: 'SLA Health',
       align: 'center',
-      render: (_, row) => getSlaBadge(row.createdAt, row.priority, row.resolvedAt)
+      render: (_, row) => {
+        const breached = isComplaintSlaBreached(row.createdAt, row.priority, row.resolvedAt)
+        return (
+          <StatusPill
+            label={breached ? 'Breached SLA' : 'Within SLA'}
+            tone={breached ? 'rose' : 'emerald'}
+            showDot={false}
+          />
+        )
+      },
     },
     {
       key: 'createdAt',
-      label: 'Created',
-      align: 'center',
+      label: 'Logged At',
+      sortable: true,
+      align: 'left',
       render: (val: string) => (
-        <span className="font-mono text-[10px] text-slate-500">
-          {new Date(val).toLocaleDateString('en-IN')}
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+          {new Date(val).toLocaleString('en-IN')}
         </span>
-      )
+      ),
     },
     {
       key: 'actions',
       label: 'Actions',
-      align: 'center',
+      align: 'right',
       render: (_, row) => {
         const dropActions: DropdownAction[] = [
           {
             label: 'View Ticket',
-            icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/operations/complaints/${row.id}`)
-          }
+            icon: <Eye className="w-3.5 h-3.5" />,
+            onClick: () => navigate(`/operations/complaints/${row.id}`),
+          },
+          ...(row.rideId
+            ? [
+                {
+                  label: 'Investigate Ride',
+                  icon: <Navigation className="w-3.5 h-3.5" />,
+                  onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`),
+                },
+              ]
+            : []),
         ]
 
-        if (row.rideId) {
-          dropActions.push({
-            label: 'Investigate Ride',
-            icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`)
-          })
-        }
-
-        return <ActionDropdown actions={dropActions} />
-      }
-    }
+        return (
+          <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setDetailTicket(row)}
+              className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+            >
+              View
+            </button>
+            <ActionDropdown actions={dropActions} />
+          </div>
+        )
+      },
+    },
   ]
 
-  const tabs = [
-    { id: 'all', label: 'All Tickets' },
-    { id: 'open', label: 'Active Support Queue' },
-    { id: 'resolved', label: 'Archive / Resolved' }
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Tickets', count: allComplaints.length, icon: LifeBuoy },
+    { id: 'open', label: 'Open Queue', count: openCount, icon: AlertTriangle },
+    { id: 'in_progress', label: 'Investigating', count: investigatingCount, icon: Clock },
+    { id: 'resolved', label: 'Resolved & Closed', count: resolvedCount, icon: CheckCircle2 },
+    { id: 'sla_breached', label: 'SLA Breached', count: breachedCount, icon: ShieldAlert },
   ]
+
+  const hasFilters = Boolean(search.trim() || categoryFilter !== 'all' || priorityFilter !== 'all')
 
   return (
-    <PageWrapper>
-      <PageHeader
-        title="Complaints & Support Tickets"
-        description="Investigate passenger complaints, driver feedback, app bugs, route discrepancies, and wallet disputes."
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Support & Complaints Desk"
+        description="Track rider & driver escalations, enforce response SLAs, and audit dispute handoffs."
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetching}
         actions={
-          <Button
-            onClick={() => navigate('/operations/complaints/new')}
-            className="gap-2 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary/95 text-white"
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className={EXECUTIVE_PRIMARY_BTN_CLASS}
           >
-            <Plus className="h-4 w-4" />
-            <span>Create Complaint</span>
-          </Button>
+            <Plus className="w-4 h-4" />
+            <span>New Complaint</span>
+          </button>
         }
       />
 
-      <div className="space-y-6">
-        {/* Filters and search */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-3">
-          <FormTabs
-            tabs={tabs}
-            activeTab={activeTab}
-            onChange={(id: any) => setActiveTab(id)}
-          />
-          <div className="relative w-full sm:w-72">
-            <input
-              type="text"
-              placeholder="Search by ID, Category, Raiser..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-950 focus:ring-1 focus:ring-primary focus:outline-none h-[34px]"
-            />
-          </div>
-        </div>
+      <InfoCardGrid cols={5}>
+        <InfoCard
+          label="Open Queue"
+          value={openCount}
+          icon={LifeBuoy}
+          variant="blue"
+          subtitle="Awaiting initial triage"
+        />
+        <InfoCard
+          label="Investigating"
+          value={investigatingCount}
+          icon={Clock}
+          variant="indigo"
+          subtitle="Assigned to specialists"
+        />
+        <InfoCard
+          label="Resolved & Closed"
+          value={resolvedCount}
+          icon={CheckCircle2}
+          variant="green"
+          subtitle="Completed tickets"
+        />
+        <InfoCard
+          label="Critical / High"
+          value={criticalHighCount}
+          icon={AlertTriangle}
+          variant={criticalHighCount > 0 ? 'orange' : 'blue'}
+          subtitle="Priority escalations"
+        />
+        <InfoCard
+          label="SLA Breached"
+          value={breachedCount}
+          icon={ShieldAlert}
+          variant={breachedCount > 0 ? 'red' : 'green'}
+          subtitle="Past target window"
+        />
+      </InfoCardGrid>
 
-        {/* Complaints Data Table */}
+      <PillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as ComplaintTab)}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch('')
+          setCategoryFilter('all')
+          setPriorityFilter('all')
+        }}
+      >
+        <ExecutiveFilterSelect
+          label="Category"
+          value={categoryFilter}
+          onChange={setCategoryFilter}
+          options={[
+            { value: 'all', label: 'All Categories' },
+            { value: 'Driver Behaviour', label: 'Driver Behaviour' },
+            { value: 'Rider Behaviour', label: 'Rider Behaviour' },
+            { value: 'Safety', label: 'Safety' },
+            { value: 'SOS Related', label: 'SOS Related' },
+            { value: 'Payment', label: 'Payment' },
+            { value: 'Fare Dispute', label: 'Fare Dispute' },
+            { value: 'Vehicle Condition', label: 'Vehicle Condition' },
+            { value: 'Lost Item', label: 'Lost Item' },
+            { value: 'App Issue', label: 'App Issue' },
+            { value: 'Other', label: 'Other' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="Priority SLA"
+          value={priorityFilter}
+          onChange={setPriorityFilter}
+          options={[
+            { value: 'all', label: 'All Priorities' },
+            { value: 'critical', label: 'Critical (15m)' },
+            { value: 'high', label: 'High (1h)' },
+            { value: 'medium', label: 'Medium (4h)' },
+            { value: 'low', label: 'Low (24h)' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <ExecutiveSearchInput
+          label="Search Tickets"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search Ticket ID, Ride ID, Raiser Name, or Driver Name..."
+          className="lg:col-span-6"
+        />
+      </ExecutiveFilterBar>
+
+      <SectionCard
+        title={`COMPLAINT TICKETS LEDGER (${filteredComplaints.length})`}
+        subtitle="Click any row to open quick SLA preview or launch full case handling."
+        icon={<LifeBuoy className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           columns={columns}
-          data={tickets}
+          data={filteredComplaints}
+          compact={true}
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setDetailTicket(row)}
+          resultLabel="complaints"
+          pageSizeOptions={[5, 10, 25, 50]}
         />
-      </div>
+      </SectionCard>
+
+      <CreateComplaintModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onCreated={(created) => {
+          void handleRefresh()
+          setCreatedTicketId(created.id)
+        }}
+      />
+
+      <ComplaintDetailsModal
+        ticket={detailTicket}
+        onClose={() => setDetailTicket(null)}
+        onViewDetails={(id) => navigate(`/operations/complaints/${id}`)}
+        onViewRide={(rideId) => navigate(`/operations/ride-monitor/${rideId}`)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(createdTicketId)}
+        onClose={() => setCreatedTicketId(null)}
+        title="Complaint Ticket Logged"
+        message={`Support ticket #${createdTicketId} is now queued with SLA timers active.`}
+        primaryButtonText="Inspect Ticket"
+        onPrimaryAction={() => {
+          const id = createdTicketId
+          setCreatedTicketId(null)
+          if (id) navigate(`/operations/complaints/${id}`)
+        }}
+        secondaryButtonText="Stay on Desk"
+        onSecondaryAction={() => setCreatedTicketId(null)}
+      />
     </PageWrapper>
   )
 }

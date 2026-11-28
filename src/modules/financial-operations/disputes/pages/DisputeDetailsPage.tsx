@@ -5,79 +5,107 @@ import {
   useAssignDispute,
   useUpdateDisputeStatus,
   useResolveDispute,
-  useCloseDispute
+  useCloseDispute,
 } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { Card, CardHeader, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { DisputeStatusBadge, DisputeTimeline, FareComparisonCard } from '../components'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  DisputeStatusBadge,
+  DisputeTimeline,
+  FareComparisonCard,
+  ResolveDisputeModal,
+} from '../components'
+import { CreateRefundModal } from '@/modules/financial-operations/refunds/components'
 import { ResolutionModal } from '@/modules/operations/complaints/components/ResolutionModal'
 import { useQuery } from '@tanstack/react-query'
 import { OperationsService } from '@/modules/operations/services'
 import { AuditLogService } from '@/modules/audit-log/services'
 import { RefundService } from '@/modules/financial-operations/refunds'
 import {
-  Clock,
-  Shield,
+  FinancePageHeader,
+  FinanceSectionCard,
+  FinanceSpecList,
+  FinanceSpecRow,
+  FinanceStatusPill,
+  FinanceUnderlineTabs,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatFinanceTimestamp,
+  formatStatusLabel,
+  type FinanceTabItem,
+} from '../../components'
+import {
+  Activity,
+  ArrowLeft,
   CheckCircle,
+  Clock,
+  CreditCard,
   Eye,
+  FileText,
+  History,
+  Plus,
+  Scale,
+  Shield,
+  ShieldAlert,
   UserCheck,
-  Plus
 } from 'lucide-react'
-import type { DisputeResolutionType } from '../types'
+import type { DisputeResolutionType, DisputeStatus } from '../types'
+
+type DisputeTab = 'overview' | 'ride' | 'fare' | 'payment' | 'timeline' | 'audit'
 
 export const DisputeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState<'overview' | 'ride' | 'fare' | 'payment' | 'timeline' | 'audit'>('overview')
+  const [activeTab, setActiveTab] = useState<DisputeTab>('overview')
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
-  // Modals visibility states
   const [isResolveModalOpen, setIsResolveModalOpen] = useState(false)
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false)
+  const [isCreateRefundOpen, setIsCreateRefundOpen] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+  } | null>(null)
 
-  // Resolution Form States
-  const [resolutionType, setResolutionType] = useState<DisputeResolutionType>('Adjust Fare')
-  const [adjustmentAmount, setAdjustmentAmount] = useState<number>(0)
+  const { data: dispute, isLoading, isFetching, isError, refetch } = useDispute(id || '')
 
-  // React Query hooks
-  const { data: dispute, isLoading, isError, refetch } = useDispute(id || '')
-  
   const { mutate: assignDispute, isPending: isAssigning } = useAssignDispute()
   const { mutate: updateStatus, isPending: isUpdatingStatus } = useUpdateDisputeStatus()
   const { mutate: resolveDispute, isPending: isResolving } = useResolveDispute()
   const { mutate: closeDispute, isPending: isClosing } = useCloseDispute()
 
-  // Fetch linked ride details dynamically if rideId exists
   const rideId = dispute?.rideId || ''
   const { data: ride } = useQuery({
     queryKey: ['financial', 'dispute-ride', rideId],
     queryFn: () => OperationsService.getRideById(rideId),
-    enabled: !!rideId
+    enabled: !!rideId,
   })
 
-  // Fetch linked audit logs
-  const { data: auditsRes } = useQuery({
+  const { data: auditsRes, refetch: refetchAudits } = useQuery({
     queryKey: ['financial', 'dispute-audits', id],
     queryFn: () => AuditLogService.getAuditLogs({ search: id }),
-    enabled: !!id
+    enabled: !!id,
   })
   const linkedAudits = auditsRes?.data || []
 
-  // Fetch linked refunds
-  const { data: refundsRes } = useQuery({
+  const { data: refundsRes, refetch: refetchRefunds } = useQuery({
     queryKey: ['financial', 'dispute-refunds', id],
     queryFn: () => RefundService.getRefunds(),
-    enabled: !!id
+    enabled: !!id,
   })
-  const linkedRefund = (refundsRes?.data || []).find(r => r.disputeId === id)
+  const linkedRefund = (refundsRes?.data || []).find((r) => r.disputeId === id)
+
+  const handleRefresh = async () => {
+    await Promise.allSettled([refetch(), refetchAudits()])
+    setLastUpdated(formatFinanceTimestamp())
+  }
 
   if (isLoading) {
     return (
-      <PageWrapper>
-        <div className="flex items-center justify-center p-12 text-slate-500 font-medium">
-          Loading dispute details...
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <div className="flex items-center justify-center p-16 text-xs text-[#1F2B6D] dark:text-slate-300 font-semibold animate-pulse">
+          Loading dispute details…
         </div>
       </PageWrapper>
     )
@@ -85,11 +113,21 @@ export const DisputeDetailsPage: React.FC = () => {
 
   if (isError || !dispute) {
     return (
-      <PageWrapper>
-        <div className="flex flex-col items-center justify-center p-12 text-rose-500 font-medium">
-          <p>Failed to find dispute details.</p>
-          <button onClick={() => navigate('/financial-operations/disputes')} className="text-xs underline mt-2 text-slate-650">Back to list</button>
-        </div>
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <FinanceSectionCard bodyClassName="p-12 text-center space-y-3">
+          <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
+          <h3 className="text-base font-bold text-[#1F2B6D] dark:text-white">
+            Dispute Record Not Found
+          </h3>
+          <button
+            type="button"
+            onClick={() => navigate('/financial-operations/disputes')}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Disputes</span>
+          </button>
+        </FinanceSectionCard>
       </PageWrapper>
     )
   }
@@ -97,35 +135,43 @@ export const DisputeDetailsPage: React.FC = () => {
   const handleAssign = () => {
     assignDispute(
       { id: dispute.id, agentName: 'Support Agent A' },
-      {
-        onSuccess: () => refetch()
-      }
+      { onSuccess: () => void refetch() },
     )
   }
 
-  const handleUpdateStatus = (newStatus: any) => {
+  const handleUpdateStatus = (newStatus: DisputeStatus) => {
     updateStatus(
-      { id: dispute.id, status: newStatus, notes: `Investigating fare telemetry and UPI transaction status.` },
       {
-        onSuccess: () => refetch()
-      }
+        id: dispute.id,
+        status: newStatus,
+        notes: 'Investigating fare telemetry and UPI transaction status.',
+      },
+      { onSuccess: () => void refetch() },
     )
   }
 
-  const handleConfirmResolve = (notes: string) => {
+  const handleConfirmResolve = (payload: {
+    resolutionType: DisputeResolutionType
+    adjustmentAmount?: number
+    notes: string
+  }) => {
     resolveDispute(
       {
         id: dispute.id,
-        resolutionType,
-        notes,
-        adjustmentAmount: adjustmentAmount > 0 ? adjustmentAmount : undefined
+        resolutionType: payload.resolutionType,
+        notes: payload.notes,
+        adjustmentAmount: payload.adjustmentAmount,
       },
       {
         onSuccess: () => {
           setIsResolveModalOpen(false)
-          refetch()
-        }
-      }
+          setSuccessNotice({
+            title: 'Dispute Resolved',
+            message: `Dispute #${dispute.id} has been resolved as "${payload.resolutionType}".`,
+          })
+          void refetch()
+        },
+      },
     )
   }
 
@@ -135,473 +181,431 @@ export const DisputeDetailsPage: React.FC = () => {
       {
         onSuccess: () => {
           setIsCloseModalOpen(false)
-          refetch()
-        }
-      }
+          setSuccessNotice({
+            title: 'Dispute Ticket Closed',
+            message: `Dispute #${dispute.id} has been locked and closed.`,
+          })
+          void refetch()
+        },
+      },
     )
   }
 
-  const tabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'ride', label: 'Ride Details' },
-    { id: 'fare', label: 'Fare Comparison' },
-    { id: 'payment', label: 'Payment Status' },
-    { id: 'timeline', label: 'Timeline' },
-    { id: 'audit', label: 'Audit Trail' }
+  const tabs: FinanceTabItem[] = [
+    { id: 'overview', label: 'Overview', icon: FileText },
+    { id: 'ride', label: 'Ride Details', icon: Activity },
+    { id: 'fare', label: 'Fare Comparison', icon: Scale },
+    { id: 'payment', label: 'Payment Status', icon: CreditCard },
+    { id: 'timeline', label: 'Timeline', icon: Clock, count: dispute.timeline.length },
+    { id: 'audit', label: 'Audit Trail', icon: History, count: linkedAudits.length },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
-        title={`Financial Dispute Details: #${dispute.id}`}
-        description="Investigate fare calculations upfront estimates vs. final costs, review uncollected cash reports, and resolve payments."
-        onBack={() => navigate('/financial-operations/disputes')}
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
+        title={`Dispute #${dispute.id}`}
+        description="Investigate fare estimates vs. final charges, review uncollected cash claims, and resolve payment adjustments."
+        backTo="/financial-operations/disputes"
+        backTitle="Back to Disputes"
+        badge={<DisputeStatusBadge status={dispute.status} />}
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <div className="flex gap-2">
+          <>
             {dispute.status === 'open' && (
-              <Button
+              <button
+                type="button"
                 onClick={handleAssign}
                 disabled={isAssigning}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary/95 text-white"
+                className={FINANCE_PRIMARY_BTN_CLASS}
               >
-                <UserCheck className="h-4 w-4" />
-                <span>Assign to Me</span>
-              </Button>
+                <UserCheck className="w-4 h-4" />
+                <span>{isAssigning ? 'Assigning…' : 'Assign to Me'}</span>
+              </button>
             )}
 
             {dispute.status === 'assigned' && (
-              <Button
+              <button
+                type="button"
                 onClick={() => handleUpdateStatus('investigating')}
                 disabled={isUpdatingStatus}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-amber-600 hover:bg-amber-500 text-white"
+                className="bg-amber-600 hover:bg-amber-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
               >
-                <Clock className="h-4 w-4" />
+                <Clock className="w-4 h-4" />
                 <span>Start Investigation</span>
-              </Button>
+              </button>
             )}
 
             {dispute.status === 'investigating' && (
-              <Button
+              <button
+                type="button"
                 onClick={() => handleUpdateStatus('pending_approval')}
                 disabled={isUpdatingStatus}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-purple-650 hover:bg-purple-600 text-white"
+                className="bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
               >
-                <Shield className="h-4 w-4" />
+                <Shield className="w-4 h-4" />
                 <span>Request Approval</span>
-              </Button>
+              </button>
             )}
 
             {['assigned', 'investigating', 'pending_approval'].includes(dispute.status) && (
-              <Button
+              <button
+                type="button"
                 onClick={() => setIsResolveModalOpen(true)}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"
+                className="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
-                <CheckCircle className="h-4 w-4" />
+                <CheckCircle className="w-4 h-4" />
                 <span>Resolve Dispute</span>
-              </Button>
+              </button>
             )}
 
             {dispute.status === 'resolved' && (
-              <Button
+              <button
+                type="button"
                 onClick={() => setIsCloseModalOpen(true)}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-slate-700 hover:bg-slate-650 text-white"
+                className={FINANCE_PRIMARY_BTN_CLASS}
               >
-                <CheckCircle className="h-4 w-4" />
+                <CheckCircle className="w-4 h-4" />
                 <span>Close Ticket</span>
-              </Button>
+              </button>
             )}
-          </div>
+          </>
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
-        
-        {/* Left Side: Tabs */}
-        <div className="lg:col-span-2 space-y-4">
-          <Card className="premium-card">
-            <CardHeader className="pb-2 border-b border-border flex flex-row items-center justify-between">
-              <FormTabs
-                tabs={tabs}
-                activeTab={activeTab}
-                onChange={(id: any) => setActiveTab(id)}
-              />
-              <DisputeStatusBadge status={dispute.status} />
-            </CardHeader>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Column (8 Cols) */}
+        <div className="lg:col-span-8 space-y-4">
+          <FinanceUnderlineTabs
+            tabs={tabs}
+            activeTab={activeTab}
+            onChange={(next) => setActiveTab(next as DisputeTab)}
+          />
 
-            <CardContent className="p-6">
-              
-              {/* Tab 1: Overview */}
-              {activeTab === 'overview' && (
-                <div className="space-y-6 text-left text-xs">
-                  <div className="space-y-2">
-                    <h3 className="font-bold text-slate-855 text-sm">Dispute Incident Reason</h3>
-                    <p className="p-3 bg-slate-50 dark:bg-slate-900 border rounded-xl leading-relaxed text-slate-700 font-medium font-sans">
-                      "{dispute.reason}"
-                    </p>
-                  </div>
+          {activeTab === 'overview' && (
+            <FinanceSectionCard
+              title="Dispute Overview"
+              subtitle="Incident justification, financial metrics, and submitter details."
+              icon={<FileText className="w-[18px] h-[18px]" />}
+              bodyClassName="p-4 sm:p-5 space-y-5"
+            >
+              <div className="space-y-1.5">
+                <h4 className="text-xs font-bold text-[#1F2B6D] dark:text-white">
+                  Dispute Incident Reason
+                </h4>
+                <p className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl leading-relaxed text-xs text-slate-700 dark:text-slate-200 font-medium">
+                  &ldquo;{dispute.reason}&rdquo;
+                </p>
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-450 uppercase tracking-wider border-b pb-1">Dispute Metrics</h4>
-                      <div className="space-y-2 font-medium">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Dispute Type:</span>
-                          <strong className="text-slate-800 dark:text-white font-bold">{dispute.type.replace(/_/g, ' ')}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Disputed Amount:</span>
-                          <strong className="text-slate-800 dark:text-white font-mono font-bold">₹{dispute.amount.toFixed(2)}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Requested Adjustment:</span>
-                          <strong className="text-slate-800 dark:text-white font-mono font-bold">₹{(dispute.requestedAmount || dispute.amount).toFixed(2)}</strong>
-                        </div>
-                      </div>
-                    </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FinanceSpecList>
+                  <FinanceSpecRow
+                    label="Dispute Type"
+                    value={formatStatusLabel(dispute.type)}
+                  />
+                  <FinanceSpecRow
+                    label="Disputed Amount"
+                    value={`₹${dispute.amount.toFixed(2)}`}
+                    valueClassName="font-mono"
+                  />
+                  <FinanceSpecRow
+                    label="Requested Adjustment"
+                    value={`₹${(dispute.requestedAmount || dispute.amount).toFixed(2)}`}
+                    valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400"
+                  />
+                </FinanceSpecList>
 
-                    <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-slate-450 uppercase tracking-wider border-b pb-1">Submitter Details</h4>
-                      <div className="space-y-2 font-medium">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Rider / Passenger:</span>
-                          <strong className="text-slate-800 dark:text-white">{dispute.riderName}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Driver / Partner:</span>
-                          <strong className="text-slate-800 dark:text-white">{dispute.driverName}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Logged At:</span>
-                          <strong className="text-slate-800 dark:text-white font-mono">{new Date(dispute.createdAt).toLocaleString('en-IN')}</strong>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+                <FinanceSpecList>
+                  <FinanceSpecRow label="Rider / Passenger" value={dispute.riderName} />
+                  <FinanceSpecRow label="Driver / Partner" value={dispute.driverName} />
+                  <FinanceSpecRow
+                    label="Logged At"
+                    value={new Date(dispute.createdAt).toLocaleString('en-IN')}
+                    valueClassName="font-mono"
+                  />
+                </FinanceSpecList>
+              </div>
+            </FinanceSectionCard>
+          )}
 
-              {/* Tab 2: Ride details */}
-              {activeTab === 'ride' && (
-                <div className="space-y-4 text-left text-xs">
-                  <div className="border-b pb-2 flex justify-between items-center">
-                    <div>
-                      <h3 className="font-bold text-slate-855 text-sm">Associated Ride Telemetry</h3>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">Parameters of the booking corresponding to the dispute.</p>
-                    </div>
-                    {ride && (
-                      <Button
-                        variant="outline"
-                        onClick={() => navigate(`/operations/ride-monitor/${ride.id}`)}
-                        className="gap-1 h-8 text-[10px] font-semibold border-border"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>View Master Ride</span>
-                      </Button>
-                    )}
-                  </div>
-
-                  {ride ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      <div className="space-y-2.5 font-medium">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Ride ID:</span>
-                          <strong className="font-mono text-slate-800 dark:text-white">#{ride.id}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Pickup Location:</span>
-                          <span className="text-slate-800 dark:text-slate-200 truncate max-w-[150px]" title={ride.pickupLocation}>{ride.pickupLocation}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Drop Location:</span>
-                          <span className="text-slate-800 dark:text-slate-200 truncate max-w-[150px]" title={ride.dropLocation}>{ride.dropLocation}</span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2.5 font-medium">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Distance Travelled:</span>
-                          <strong className="text-slate-800 dark:text-white font-mono">{ride.distance} km</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Trip Duration:</span>
-                          <strong className="text-slate-800 dark:text-white font-mono">{ride.duration} mins</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Ride Status:</span>
-                          <strong className="uppercase text-slate-800 dark:text-white font-mono">{ride.status}</strong>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-slate-400 font-medium py-4 text-center">No ride is linked to this dispute.</div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab 3: Fare Breakdown Comparison */}
-              {activeTab === 'fare' && (
-                ride ? (
-                  <FareComparisonCard ride={ride} />
-                ) : (
-                  <div className="text-slate-400 font-medium py-4 text-center">Estimate-vs-final breakdown requires an associated ride record.</div>
+          {activeTab === 'ride' && (
+            <FinanceSectionCard
+              title="Associated Ride Telemetry"
+              subtitle="Parameters of the trip booking corresponding to this dispute."
+              icon={<Activity className="w-[18px] h-[18px]" />}
+              headerRight={
+                ride && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/operations/ride-monitor/${ride.id}`)}
+                    className={FINANCE_OUTLINE_BTN_CLASS}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View Master Ride</span>
+                  </button>
                 )
-              )}
-
-              {/* Tab 4: Payment Status */}
-              {activeTab === 'payment' && (
-                <div className="space-y-4 text-left text-xs max-w-md">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-855 text-sm">Transaction Logs</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Audit details for ride transaction settlement.</p>
-                  </div>
-                  {ride ? (
-                    <div className="space-y-2 font-medium">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Collection Status:</span>
-                        <strong className={`capitalize font-bold ${
-                          ride.paymentStatus === 'completed' ? 'text-emerald-600' : 'text-amber-600'
-                        }`}>{ride.paymentStatus}</strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Settlement Status:</span>
-                        <strong className="text-slate-800 dark:text-white">
-                          {dispute.status === 'resolved' ? 'Resolved / Adjusted' : 'Pending Review'}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Method Type:</span>
-                        <strong className="uppercase text-slate-800 dark:text-white font-mono">{ride.paymentMethod}</strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Transferred Transaction Ref:</span>
-                        <strong className="text-slate-800 dark:text-white font-mono">TXN-{ride.id.toUpperCase()}-890</strong>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-slate-400 font-medium py-4 text-center">Payment records require linked ride.</div>
-                  )}
+              }
+              bodyClassName="p-4 sm:p-5"
+            >
+              {ride ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FinanceSpecList>
+                    <FinanceSpecRow
+                      label="Ride ID"
+                      value={`#${ride.id}`}
+                      valueClassName="font-mono"
+                    />
+                    <FinanceSpecRow label="Pickup Location" value={ride.pickupLocation} />
+                    <FinanceSpecRow label="Drop Location" value={ride.dropLocation} />
+                  </FinanceSpecList>
+                  <FinanceSpecList>
+                    <FinanceSpecRow
+                      label="Distance Travelled"
+                      value={`${ride.distance} km`}
+                      valueClassName="font-mono"
+                    />
+                    <FinanceSpecRow
+                      label="Trip Duration"
+                      value={`${ride.duration} mins`}
+                      valueClassName="font-mono"
+                    />
+                    <FinanceSpecRow
+                      label="Ride Status"
+                      value={<FinanceStatusPill label={formatStatusLabel(ride.status)} tone="blue" />}
+                    />
+                  </FinanceSpecList>
+                </div>
+              ) : (
+                <div className="text-slate-400 text-xs py-6 text-center">
+                  No ride is linked to this dispute.
                 </div>
               )}
+            </FinanceSectionCard>
+          )}
 
-              {/* Tab 5: Timeline */}
-              {activeTab === 'timeline' && (
-                <DisputeTimeline timeline={dispute.timeline} />
-              )}
+          {activeTab === 'fare' &&
+            (ride ? (
+              <FareComparisonCard ride={ride} />
+            ) : (
+              <FinanceSectionCard bodyClassName="p-8 text-center text-xs text-slate-400">
+                Estimate-vs-final breakdown requires an associated ride record.
+              </FinanceSectionCard>
+            ))}
 
-              {/* Tab 6: Audit */}
-              {activeTab === 'audit' && (
-                <div className="space-y-4 text-left text-xs">
-                  <div className="border-b pb-2">
-                    <h3 className="font-bold text-slate-850 text-sm">Audit Actions Logs</h3>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">Sensitive events captured for dispute ID #{dispute.id}.</p>
-                  </div>
-
-                  {linkedAudits.length === 0 ? (
-                    <div className="text-slate-400 font-medium py-4 text-center">No specific audit trail entries for this dispute.</div>
-                  ) : (
-                    <div className="border border-border rounded-xl overflow-hidden">
-                      <table className="w-full text-[10px] border-collapse">
-                        <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-900 border-b border-border font-bold text-slate-500 uppercase tracking-wider">
-                            <th className="p-3 text-center w-24">Date</th>
-                            <th className="p-3 text-left w-36">Operator</th>
-                            <th className="p-3 text-left">Action details</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border font-medium text-slate-700">
-                          {linkedAudits.map((log: any) => (
-                            <tr key={log.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/50">
-                              <td className="p-3 text-center font-mono text-[9px] text-slate-400">{new Date(log.timestamp).toLocaleTimeString('en-IN')}</td>
-                              <td className="p-3 font-bold text-slate-800 dark:text-slate-100">{log.actor}</td>
-                              <td className="p-3">{log.action}. <span className="text-slate-400 font-mono text-[9px]">{log.notes}</span></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+          {activeTab === 'payment' && (
+            <FinanceSectionCard
+              title="Transaction Payment Status"
+              subtitle="Audit details for ride transaction collection and settlement."
+              icon={<CreditCard className="w-[18px] h-[18px]" />}
+              bodyClassName="p-4 sm:p-5"
+            >
+              {ride ? (
+                <FinanceSpecList>
+                  <FinanceSpecRow
+                    label="Collection Status"
+                    value={
+                      <FinanceStatusPill
+                        label={formatStatusLabel(ride.paymentStatus)}
+                        tone={ride.paymentStatus === 'completed' ? 'emerald' : 'amber'}
+                      />
+                    }
+                  />
+                  <FinanceSpecRow
+                    label="Settlement Status"
+                    value={dispute.status === 'resolved' ? 'Resolved / Adjusted' : 'Pending Review'}
+                  />
+                  <FinanceSpecRow
+                    label="Payment Method"
+                    value={ride.paymentMethod.toUpperCase()}
+                    valueClassName="font-mono"
+                  />
+                  <FinanceSpecRow
+                    label="Transaction Reference"
+                    value={`TXN-${ride.id.toUpperCase()}-890`}
+                    valueClassName="font-mono"
+                  />
+                </FinanceSpecList>
+              ) : (
+                <div className="text-slate-400 text-xs py-6 text-center">
+                  Payment records require a linked ride.
                 </div>
               )}
+            </FinanceSectionCard>
+          )}
 
-            </CardContent>
-          </Card>
+          {activeTab === 'timeline' && (
+            <FinanceSectionCard
+              title="Dispute Progression Timeline"
+              subtitle="Chronological log of agent assignments, reviews, and resolutions."
+              icon={<Clock className="w-[18px] h-[18px]" />}
+              bodyClassName="p-4 sm:p-5"
+            >
+              <DisputeTimeline timeline={dispute.timeline} />
+            </FinanceSectionCard>
+          )}
+
+          {activeTab === 'audit' && (
+            <FinanceSectionCard
+              title={`Audit Action Logs (${linkedAudits.length})`}
+              subtitle={`Sensitive events captured for dispute #${dispute.id}.`}
+              icon={<History className="w-[18px] h-[18px]" />}
+              bodyClassName="p-4 sm:p-5"
+            >
+              {linkedAudits.length === 0 ? (
+                <div className="text-slate-400 text-xs py-6 text-center">
+                  No specific audit trail entries for this dispute.
+                </div>
+              ) : (
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 font-semibold text-slate-500 dark:text-slate-400">
+                        <th className="p-3 text-center w-28">Time</th>
+                        <th className="p-3 text-left w-36">Operator</th>
+                        <th className="p-3 text-left">Action Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                      {linkedAudits.map((log: any) => (
+                        <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                          <td className="p-3 text-center font-mono text-[11px] text-slate-400">
+                            {new Date(log.timestamp).toLocaleTimeString('en-IN')}
+                          </td>
+                          <td className="p-3 font-bold text-[#1F2B6D] dark:text-white">
+                            {log.actor}
+                          </td>
+                          <td className="p-3">
+                            {log.action}.{' '}
+                            <span className="text-slate-400 font-mono text-[11px]">{log.notes}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </FinanceSectionCard>
+          )}
         </div>
 
-        {/* Right Side: Assignment Panel */}
-        <div className="space-y-4">
-          <Card className="premium-card p-5 text-left text-xs space-y-4">
-            <div className="border-b pb-3">
-              <h3 className="font-bold text-slate-800 text-sm">Dispute Status Tracker</h3>
-              <p className="text-[10px] text-muted-foreground mt-0.5">Assignment status and operational summary.</p>
-            </div>
-
-            <div className="space-y-2.5 font-medium">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Ticket Status:</span>
-                <DisputeStatusBadge status={dispute.status} />
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Assigned Agent:</span>
-                <strong className="text-slate-850 dark:text-white bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border">
-                  {dispute.assignedTo || 'Unassigned'}
-                </strong>
-              </div>
+        {/* Right Column (4 Cols): Status Tracker & Resolution */}
+        <div className="lg:col-span-4 space-y-4">
+          <FinanceSectionCard
+            title="Dispute Status Tracker"
+            subtitle="Assignment status and operational summary."
+            icon={<Shield className="w-[18px] h-[18px]" />}
+            bodyClassName="p-4 sm:p-5 space-y-4"
+          >
+            <FinanceSpecList>
+              <FinanceSpecRow
+                label="Ticket Status"
+                value={<DisputeStatusBadge status={dispute.status} />}
+              />
+              <FinanceSpecRow
+                label="Assigned Agent"
+                value={
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
+                    {dispute.assignedTo || 'Unassigned'}
+                  </span>
+                }
+              />
               {dispute.assignedAt && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Assigned At:</span>
-                  <strong className="text-slate-800 dark:text-white font-mono">{new Date(dispute.assignedAt).toLocaleTimeString('en-IN')}</strong>
-                </div>
+                <FinanceSpecRow
+                  label="Assigned At"
+                  value={new Date(dispute.assignedAt).toLocaleTimeString('en-IN')}
+                  valueClassName="font-mono"
+                />
               )}
-            </div>
+              <FinanceSpecRow
+                label="Last Update"
+                value={new Date(dispute.updatedAt).toLocaleTimeString('en-IN')}
+                valueClassName="font-mono"
+              />
+            </FinanceSpecList>
 
             {dispute.resolutionType && (
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border rounded-xl space-y-2 font-medium">
-                <p className="font-bold text-slate-850">Resolution Details</p>
-                <div className="space-y-1 text-[11px]">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Resolution:</span>
-                    <strong className="text-emerald-600 font-bold">{dispute.resolutionType}</strong>
-                  </div>
-                  {dispute.adjustmentAmount !== undefined && (
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Adjustment:</span>
-                      <strong className="text-slate-800 dark:text-white font-mono">₹{dispute.adjustmentAmount.toFixed(2)}</strong>
-                    </div>
-                  )}
-                  <div className="space-y-0.5">
-                    <span className="text-slate-500">Notes:</span>
-                    <p className="text-slate-600 italic">"{dispute.resolutionNotes}"</p>
-                  </div>
+              <div className="p-3.5 bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900 rounded-xl space-y-2 text-xs">
+                <p className="font-bold text-[#1F2B6D] dark:text-white">Resolution Details</p>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Resolution:</span>
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {dispute.resolutionType}
+                  </strong>
                 </div>
-              </div>
-            )}
-
-             {dispute.status === 'resolved' && (
-              <div className="border-t border-border pt-4 space-y-3 font-medium">
-                <p className="font-bold text-slate-800 text-xs">Linked Refund Request</p>
-                {linkedRefund ? (
-                  <div className="p-3 bg-slate-50 dark:bg-slate-900 border rounded-xl flex items-center justify-between">
-                    <div className="space-y-1 text-[11px]">
-                      <p className="font-bold text-slate-850 font-mono text-[10px]">{linkedRefund.refundId}</p>
-                      <p className="text-[10px] text-slate-500">Status: <span className="font-bold uppercase text-[9px] text-emerald-600">{linkedRefund.status}</span></p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      onClick={() => navigate(`/financial-operations/refunds/${linkedRefund.id}`)}
-                      className="gap-1 h-7 text-[10px] font-bold border-border"
-                    >
-                      <Eye className="h-3 w-3 mr-0.5" />
-                      <span>View</span>
-                    </Button>
+                {dispute.adjustmentAmount !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">Adjustment:</span>
+                    <strong className="font-mono text-[#1F2B6D] dark:text-white">
+                      ₹{dispute.adjustmentAmount.toFixed(2)}
+                    </strong>
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-slate-450 text-[10px] leading-relaxed">This dispute is resolved. If there is a wallet credit or gateway reversal required, you can create a refund request.</p>
-                    <Button
-                      onClick={() => navigate(`/financial-operations/refunds/new?rideId=${dispute.rideId}&disputeId=${dispute.id}&source=dispute&amount=${dispute.amount}&reason=${encodeURIComponent(dispute.reason)}`)}
-                      className="gap-1.5 h-8 text-[10px] font-semibold bg-primary hover:bg-primary/95 text-white w-full"
-                    >
-                      <Plus className="h-3.5 w-3.5 mr-0.5" />
-                      <span>Create Refund Request</span>
-                    </Button>
-                  </div>
+                )}
+                {dispute.resolutionNotes && (
+                  <p className="text-slate-600 dark:text-slate-300 italic pt-1 border-t border-emerald-200/60 dark:border-emerald-900/50">
+                    &ldquo;{dispute.resolutionNotes}&rdquo;
+                  </p>
                 )}
               </div>
             )}
 
-            <div className="border-t border-border pt-4 text-[10px] text-slate-400 leading-relaxed">
-              Dispute ID: <strong>{dispute.id}</strong><br />
-              Logged: <strong>{new Date(dispute.createdAt).toLocaleString('en-IN')}</strong><br />
-              Last Update: <strong>{new Date(dispute.updatedAt).toLocaleTimeString('en-IN')}</strong>
-            </div>
-          </Card>
+            {dispute.status === 'resolved' && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <p className="font-bold text-xs text-[#1F2B6D] dark:text-white">
+                  Linked Refund Request
+                </p>
+                {linkedRefund ? (
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-xl flex items-center justify-between gap-2">
+                    <div className="space-y-0.5 text-xs">
+                      <p className="font-bold text-[#1F2B6D] dark:text-white font-mono">
+                        {linkedRefund.refundId}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Status:{' '}
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 uppercase">
+                          {linkedRefund.status}
+                        </span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/financial-operations/refunds/${linkedRefund.id}`)}
+                      className={FINANCE_OUTLINE_BTN_CLASS}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>View</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Create a refund request if a wallet credit or gateway reversal is required.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreateRefundOpen(true)}
+                      className={`${FINANCE_PRIMARY_BTN_CLASS} w-full`}
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Create Refund Request</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </FinanceSectionCard>
         </div>
-
       </div>
 
-      {/* RESOLVE DISPUTE MODAL */}
-      {isResolveModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <Card className="w-full max-w-lg premium-card bg-white dark:bg-slate-950 text-left">
-            <CardHeader className="border-b border-border pb-3 flex justify-between items-center">
-              <h3 className="font-black text-slate-800 dark:text-white text-sm">Resolve Financial Dispute</h3>
-              <button onClick={() => setIsResolveModalOpen(false)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">
-                <X className="h-4 w-4 text-slate-500" />
-              </button>
-            </CardHeader>
-            <form onSubmit={(e) => {
-              e.preventDefault()
-              const target = e.target as any
-              const notes = target.resolutionNotes.value
-              handleConfirmResolve(notes)
-            }}>
-              <CardContent className="p-5 space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-450 uppercase">Resolution Option</label>
-                    <select
-                      value={resolutionType}
-                      onChange={(e) => setResolutionType(e.target.value as DisputeResolutionType)}
-                      className="w-full p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none h-[34px]"
-                    >
-                      <option value="Approve Refund">Approve Refund</option>
-                      <option value="Reject Claim">Reject Claim</option>
-                      <option value="Reverse Driver Due">Reverse Driver Due</option>
-                      <option value="Adjust Fare">Adjust Fare</option>
-                      <option value="Mark Paid">Mark Paid</option>
-                      <option value="Write Off">Write Off</option>
-                    </select>
-                  </div>
+      <ResolveDisputeModal
+        isOpen={isResolveModalOpen}
+        isSubmitting={isResolving}
+        defaultAmount={dispute.requestedAmount || dispute.amount}
+        onClose={() => setIsResolveModalOpen(false)}
+        onConfirm={handleConfirmResolve}
+      />
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-450 uppercase">Adjustment Amount (₹, Optional)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="e.g. 70.00"
-                      value={adjustmentAmount}
-                      onChange={(e) => setAdjustmentAmount(parseFloat(e.target.value) || 0)}
-                      className="w-full p-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-900 text-xs focus:outline-none h-[34px]"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase">Resolution Notes / Explanation</label>
-                  <textarea
-                    required
-                    name="resolutionNotes"
-                    rows={3}
-                    placeholder="Enter final review explanation..."
-                    className="w-full p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsResolveModalOpen(false)}
-                    className="h-9 px-4 text-xs font-semibold"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isResolving}
-                    className="h-9 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white"
-                  >
-                    {isResolving ? 'Resolving...' : 'Confirm Resolution'}
-                  </Button>
-                </div>
-              </CardContent>
-            </form>
-          </Card>
-        </div>
-      )}
-
-      {/* CLOSE DISPUTE MODAL */}
       <ResolutionModal
         isOpen={isCloseModalOpen}
         onCancel={() => setIsCloseModalOpen(false)}
@@ -611,11 +615,34 @@ export const DisputeDetailsPage: React.FC = () => {
         confirmText="Close Dispute"
         loading={isClosing}
       />
+
+      <CreateRefundModal
+        isOpen={isCreateRefundOpen}
+        initialRideId={dispute.rideId}
+        initialDisputeId={dispute.id}
+        initialSource="dispute"
+        initialAmount={dispute.amount}
+        initialReason={dispute.reason}
+        onClose={() => setIsCreateRefundOpen(false)}
+        onCreated={(created) => {
+          setSuccessNotice({
+            title: 'Refund Request Created',
+            message: `Refund${created?.refundId ? ` #${created.refundId}` : ''} linked to Dispute #${dispute.id} has been submitted.`,
+          })
+          void Promise.allSettled([refetch(), refetchRefunds()])
+        }}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Continue"
+        onPrimaryAction={() => setSuccessNotice(null)}
+      />
     </PageWrapper>
   )
 }
-
-// Re-import missing X icon inside file to prevent compile error
-import { X } from 'lucide-react'
 
 export default DisputeDetailsPage

@@ -2,18 +2,44 @@ import React, { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSettlement, useUpdateSettlementStatus } from '../hooks'
 import {
-  SettlementStatusBadge, SettlementSummaryCard,
-  DriverPayoutCard, SettlementTimeline
+  SettlementStatusBadge,
+  SettlementSummaryCard,
+  DriverPayoutCard,
+  SettlementTimeline,
 } from '../components'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { Card, CardHeader, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { PageLoader } from '@/shared/components/loaders'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import {
-  ArrowLeft, CreditCard, SlidersHorizontal,
-  FileText, ChevronRight, Play, CheckCircle2
+  FinancePageHeader,
+  FinanceSectionCard,
+  FinanceSpecList,
+  FinanceSpecRow,
+  FinanceStatusPill,
+  FinanceUnderlineTabs,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatFinanceTimestamp,
+  type FinanceTabItem,
+} from '../../components'
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  DollarSign,
+  FileText,
+  History,
+  Landmark,
+  Play,
+  SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+  Users,
 } from 'lucide-react'
 
 type Tab = 'overview' | 'drivers' | 'transactions' | 'adjustments' | 'timeline' | 'audit'
@@ -22,212 +48,391 @@ export const SettlementDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<Tab>('overview')
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+  const [pendingStatus, setPendingStatus] = useState<'pending' | 'processing' | 'completed' | null>(
+    null,
+  )
+  const [completedStatus, setCompletedStatus] = useState<string | null>(null)
 
-  const { data: batch, isLoading } = useSettlement(id!)
+  const { data: batch, isLoading, isFetching, refetch } = useSettlement(id!)
   const updateStatus = useUpdateSettlementStatus()
 
-  if (isLoading) return <div className="flex justify-center py-32"><PageLoader /></div>
-  if (!batch) return <div className="p-8 text-center text-slate-500">Settlement batch not found.</div>
-
-  const handleStatusChange = (status: 'pending' | 'processing' | 'completed' | 'failed') => {
-    updateStatus.mutate({ id: batch.id, status })
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatFinanceTimestamp())
   }
 
-  const tabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'drivers', label: `Drivers (${batch.totalDrivers})` },
-    { id: 'transactions', label: 'Transactions' },
-    { id: 'adjustments', label: `Adjustments (${batch.adjustments.length})` },
-    { id: 'timeline', label: 'Timeline' },
-    { id: 'audit', label: 'Audit Trail' }
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-32">
+        <PageLoader />
+      </div>
+    )
+  }
+
+  if (!batch) {
+    return (
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <FinanceSectionCard bodyClassName="p-12 text-center space-y-3">
+          <Landmark className="w-10 h-10 text-amber-500 mx-auto" />
+          <h3 className="text-base font-bold text-[#1F2B6D] dark:text-white">
+            Settlement Batch Not Found
+          </h3>
+          <button
+            type="button"
+            onClick={() => navigate('/financial-operations/settlements')}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Settlements</span>
+          </button>
+        </FinanceSectionCard>
+      </PageWrapper>
+    )
+  }
+
+  const handleConfirmStatusChange = () => {
+    if (!pendingStatus) return
+    const next = pendingStatus
+    updateStatus.mutate(
+      { id: batch.id, status: next },
+      {
+        onSuccess: () => {
+          setPendingStatus(null)
+          setCompletedStatus(next)
+          void refetch()
+        },
+      },
+    )
+  }
+
+  const tabs: FinanceTabItem[] = [
+    { id: 'overview', label: 'Overview', icon: FileText },
+    { id: 'drivers', label: 'Drivers', icon: Users, count: batch.totalDrivers },
+    { id: 'transactions', label: 'Transactions', icon: CreditCard },
+    { id: 'adjustments', label: 'Adjustments', icon: SlidersHorizontal, count: batch.adjustments.length },
+    { id: 'timeline', label: 'Timeline', icon: Clock, count: batch.timeline.length },
+    { id: 'audit', label: 'Audit Trail', icon: History },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
         title={batch.batchNumber}
         description={`Settlement period: ${batch.periodStart} → ${batch.periodEnd}`}
+        backTo="/financial-operations/settlements"
+        backTitle="Back to Settlements"
+        badge={<SettlementStatusBadge status={batch.status} />}
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <div className="flex gap-2">
-            <Button
+          <>
+            <button
+              type="button"
               onClick={() => navigate('/financial-operations/settlements')}
-              className="btn-secondary flex items-center gap-2 text-xs font-semibold h-9 rounded-lg"
+              className={FINANCE_OUTLINE_BTN_CLASS}
             >
-              <ArrowLeft className="h-4 w-4" /> Back
-            </Button>
+              <ArrowLeft className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>Back</span>
+            </button>
             {batch.status === 'draft' && (
-              <Button
-                onClick={() => handleStatusChange('pending')}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary/95 text-white"
+              <button
+                type="button"
+                onClick={() => setPendingStatus('pending')}
+                disabled={updateStatus.isPending}
+                className={FINANCE_PRIMARY_BTN_CLASS}
               >
-                <ChevronRight className="h-4 w-4" /> Submit for Approval
-              </Button>
+                <ChevronRight className="w-4 h-4" />
+                <span>Submit for Approval</span>
+              </button>
             )}
             {batch.status === 'pending' && (
-              <Button
-                onClick={() => handleStatusChange('processing')}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
+              <button
+                type="button"
+                onClick={() => setPendingStatus('processing')}
+                disabled={updateStatus.isPending}
+                className={FINANCE_PRIMARY_BTN_CLASS}
               >
-                <Play className="h-4 w-4" /> Start Processing
-              </Button>
+                <Play className="w-4 h-4" />
+                <span>Start Processing</span>
+              </button>
             )}
             {batch.status === 'processing' && (
-              <Button
-                onClick={() => handleStatusChange('completed')}
-                className="gap-2 text-xs font-semibold h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
+              <button
+                type="button"
+                onClick={() => setPendingStatus('completed')}
+                disabled={updateStatus.isPending}
+                className="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
               >
-                <CheckCircle2 className="h-4 w-4" /> Mark Completed
-              </Button>
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Mark Completed</span>
+              </button>
             )}
-          </div>
+          </>
         }
       />
 
-      <div className="space-y-6">
-        {/* Status Strip Card */}
-        <Card className="premium-card text-left">
-          <CardContent className="p-4 flex flex-wrap gap-6 items-center">
-            <SettlementStatusBadge status={batch.status} />
-            {[
-              { label: 'Gross Amount', value: `₹${batch.totalGrossAmount.toLocaleString('en-IN')}`, color: 'text-slate-700 dark:text-slate-350' },
-              { label: 'Commission', value: `-₹${batch.totalCommission.toLocaleString('en-IN')}`, color: 'text-rose-600' },
-              { label: 'Refund Adj.', value: `-₹${batch.totalRefundAdjustments.toLocaleString('en-IN')}`, color: 'text-orange-600' },
-              { label: 'Bonuses & Incentives', value: `+₹${batch.totalBonuses.toLocaleString('en-IN')}`, color: 'text-emerald-600' },
-              { label: 'Net Payable', value: `₹${batch.totalNetPayable.toLocaleString('en-IN')}`, color: 'text-primary font-black text-sm' },
-            ].map(({ label, value, color }) => (
-              <div key={label} className="text-xs">
-                <p className="text-slate-400 font-bold uppercase tracking-wider text-[9px]">{label}</p>
-                <p className={`font-mono font-black ${color}`}>{value}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Gross Earnings"
+          value={`₹${batch.totalGrossAmount.toLocaleString('en-IN')}`}
+          icon={DollarSign}
+          variant="blue"
+          subtitle={`${batch.totalDrivers} driver partners`}
+        />
+        <InfoCard
+          label="Commission Deducted"
+          value={`-₹${batch.totalCommission.toLocaleString('en-IN')}`}
+          icon={TrendingDown}
+          variant="red"
+          subtitle="Platform fee recovery"
+        />
+        <InfoCard
+          label="Refund Adjustments"
+          value={`-₹${batch.totalRefundAdjustments.toLocaleString('en-IN')}`}
+          icon={SlidersHorizontal}
+          variant="amber"
+          subtitle="Reversal deductions"
+        />
+        <InfoCard
+          label="Bonuses & Incentives"
+          value={`+₹${batch.totalBonuses.toLocaleString('en-IN')}`}
+          icon={TrendingUp}
+          variant="green"
+          subtitle="Driver reward credits"
+        />
+        <InfoCard
+          label="Net Driver Payable"
+          value={`₹${batch.totalNetPayable.toLocaleString('en-IN')}`}
+          icon={Landmark}
+          variant="blue"
+          subtitle="Total batch payout"
+        />
+      </InfoCardGrid>
 
-        {/* Tab Filters */}
-        <div className="border-b border-border pb-3 flex justify-start">
-          <FormTabs
-            tabs={tabs}
-            activeTab={activeTab}
-            onChange={(id: any) => setActiveTab(id)}
-          />
-        </div>
+      <FinanceUnderlineTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(next) => setActiveTab(next as Tab)}
+      />
 
-        {/* Tab Content */}
-        {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-1">
-              <SettlementSummaryCard batch={batch} />
-            </div>
-            <div className="lg:col-span-2 space-y-4">
-              <Card className="premium-card text-left">
-                <CardHeader className="pb-3 border-b border-border">
-                  <h3 className="font-black text-sm text-slate-800 dark:text-white">Financial Reconciliation Summary</h3>
-                </CardHeader>
-                <CardContent className="p-4 space-y-3 text-xs">
-                  {[
-                    { label: 'Total Gross Earnings', value: `₹${batch.totalGrossAmount.toLocaleString('en-IN')}`, cls: 'text-slate-800 dark:text-slate-100 font-bold' },
-                    { label: 'Platform Commission Deducted', value: `-₹${batch.totalCommission.toLocaleString('en-IN')}`, cls: 'text-rose-600 font-bold' },
-                    { label: 'Refund Adjustments', value: `-₹${batch.totalRefundAdjustments.toLocaleString('en-IN')}`, cls: 'text-orange-600 font-bold' },
-                    { label: 'Penalties Applied', value: `-₹${batch.totalPenalties.toLocaleString('en-IN')}`, cls: 'text-rose-600 font-bold' },
-                    { label: 'Bonuses & Incentives', value: `+₹${batch.totalBonuses.toLocaleString('en-IN')}`, cls: 'text-emerald-600 font-bold' },
-                  ].map(({ label, value, cls }) => (
-                    <div key={label} className="flex justify-between items-center py-1 border-b border-dashed border-border last:border-0">
-                      <span className="text-slate-500 font-medium">{label}</span>
-                      <span className={`font-mono ${cls}`}>{value}</span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between items-center pt-2 border-t-2 border-border">
-                    <span className="font-black text-slate-800 dark:text-white">Net Driver Payable</span>
-                    <span className="font-mono font-black text-primary text-base">₹{batch.totalNetPayable.toLocaleString('en-IN')}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-4">
+            <SettlementSummaryCard batch={batch} />
           </div>
-        )}
-
-        {activeTab === 'drivers' && (
-          <div className="space-y-4 text-left">
-            <p className="text-xs text-slate-400 font-bold uppercase tracking-wider">{batch.totalDrivers} drivers in batch</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {batch.drivers.map(d => (
-                <DriverPayoutCard
-                  key={d.driverId}
-                  driver={d}
-                  onViewLedger={dId => navigate(`/financial-operations/settlements/drivers/${dId}`)}
+          <div className="lg:col-span-8">
+            <FinanceSectionCard
+              title="Financial Reconciliation Summary"
+              subtitle="Consolidated earnings, deductions, bonuses, and net disbursement."
+              icon={<Landmark className="w-[18px] h-[18px]" />}
+              bodyClassName="p-4 sm:p-5"
+            >
+              <FinanceSpecList>
+                <FinanceSpecRow
+                  label="Total Gross Earnings"
+                  value={`₹${batch.totalGrossAmount.toLocaleString('en-IN')}`}
+                  valueClassName="font-mono"
                 />
-              ))}
-            </div>
+                <FinanceSpecRow
+                  label="Platform Commission Deducted"
+                  value={`-₹${batch.totalCommission.toLocaleString('en-IN')}`}
+                  valueClassName="font-mono text-rose-600 dark:text-rose-400"
+                />
+                <FinanceSpecRow
+                  label="Refund Adjustments"
+                  value={`-₹${batch.totalRefundAdjustments.toLocaleString('en-IN')}`}
+                  valueClassName="font-mono text-amber-600 dark:text-amber-400"
+                />
+                <FinanceSpecRow
+                  label="Penalties Applied"
+                  value={`-₹${batch.totalPenalties.toLocaleString('en-IN')}`}
+                  valueClassName="font-mono text-rose-600 dark:text-rose-400"
+                />
+                <FinanceSpecRow
+                  label="Bonuses & Incentives"
+                  value={`+₹${batch.totalBonuses.toLocaleString('en-IN')}`}
+                  valueClassName="font-mono text-emerald-600 dark:text-emerald-400"
+                />
+                <FinanceSpecRow
+                  highlight
+                  label="Net Driver Payable"
+                  value={`₹${batch.totalNetPayable.toLocaleString('en-IN')}`}
+                  valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400 text-sm"
+                />
+              </FinanceSpecList>
+            </FinanceSectionCard>
           </div>
-        )}
+        </div>
+      )}
 
-        {activeTab === 'transactions' && (
-          <Card className="premium-card">
-            <CardContent className="p-8 text-center text-slate-400">
-              <CreditCard className="h-10 w-10 mx-auto mb-3 opacity-40 text-slate-500" />
-              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">Reconciled Ride Transactions</p>
-              <p className="text-xs mt-1 text-slate-450">Ride-level payouts and direct collection reports are processed in Phase 2.</p>
-            </CardContent>
-          </Card>
-        )}
+      {activeTab === 'drivers' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {batch.drivers.map((d) => (
+              <DriverPayoutCard
+                key={d.driverId}
+                driver={d}
+                onViewLedger={(dId) => navigate(`/financial-operations/settlements/drivers/${dId}`)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
-        {activeTab === 'adjustments' && (
-          <Card className="premium-card text-left">
-            <CardContent className="p-4">
-              {batch.adjustments.length === 0 ? (
-                <div className="text-center py-10 text-slate-400">
-                  <SlidersHorizontal className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No Manual Adjustments</p>
-                  <p className="text-xs text-slate-450 mt-0.5">No supplementary manual additions or deductions have been applied to this batch.</p>
-                </div>
-              ) : (
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-border text-left">
-                      {['Driver', 'Type', 'Reason', 'Amount', 'Applied At'].map(h => (
-                        <th key={h} className="px-3 py-2 font-black text-slate-500 uppercase tracking-wide text-[10px]">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {batch.adjustments.map(adj => (
-                      <tr key={adj.id} className="border-b border-border hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="px-3 py-2 font-medium">{adj.driverName}</td>
-                        <td className="px-3 py-2">
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${adj.type === 'addition' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                            {adj.type}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-slate-500">{adj.reason}</td>
-                        <td className="px-3 py-2 font-mono font-bold">₹{adj.amount.toLocaleString('en-IN')}</td>
-                        <td className="px-3 py-2 text-slate-400 font-mono">{new Date(adj.appliedAt).toLocaleString('en-IN')}</td>
-                      </tr>
+      {activeTab === 'transactions' && (
+        <FinanceSectionCard
+          title="Reconciled Ride Transactions"
+          subtitle="Ride-level payouts and direct collection reports."
+          icon={<CreditCard className="w-[18px] h-[18px]" />}
+          bodyClassName="p-8 text-center text-xs text-slate-400"
+        >
+          <CreditCard className="h-9 w-9 mx-auto mb-2.5 opacity-40 text-slate-500" />
+          <p className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+            Reconciled Ride Transactions
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Inspect individual ride ledger captures in the{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/transactions')}
+              className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              Transaction Ledger
+            </button>
+            .
+          </p>
+        </FinanceSectionCard>
+      )}
+
+      {activeTab === 'adjustments' && (
+        <FinanceSectionCard
+          title={`Manual Adjustments (${batch.adjustments.length})`}
+          subtitle="Supplementary additions or deductions applied to this batch."
+          icon={<SlidersHorizontal className="w-[18px] h-[18px]" />}
+          bodyClassName="p-4 sm:p-5"
+        >
+          {batch.adjustments.length === 0 ? (
+            <div className="text-center py-8 text-slate-400 text-xs">
+              <SlidersHorizontal className="h-9 w-9 mx-auto mb-2.5 opacity-40" />
+              <p className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+                No Manual Adjustments
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                No supplementary additions or deductions have been applied to this batch.
+              </p>
+            </div>
+          ) : (
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-left">
+                    {['Driver', 'Type', 'Reason', 'Amount', 'Applied At'].map((h) => (
+                      <th
+                        key={h}
+                        className="px-4 py-2.5 font-semibold text-slate-500 dark:text-slate-400"
+                      >
+                        {h}
+                      </th>
                     ))}
-                  </tbody>
-                </table>
-              )}
-            </CardContent>
-          </Card>
-        )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {batch.adjustments.map((adj) => (
+                    <tr key={adj.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                        {adj.driverName}
+                      </td>
+                      <td className="px-4 py-3">
+                        <FinanceStatusPill
+                          label={adj.type === 'addition' ? 'Addition' : 'Deduction'}
+                          tone={adj.type === 'addition' ? 'emerald' : 'rose'}
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{adj.reason}</td>
+                      <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-white">
+                        ₹{adj.amount.toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-4 py-3 text-slate-500 font-mono text-[11px]">
+                        {new Date(adj.appliedAt).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </FinanceSectionCard>
+      )}
 
-        {activeTab === 'timeline' && (
-          <Card className="premium-card text-left">
-            <CardContent className="p-6">
-              <SettlementTimeline events={batch.timeline} />
-            </CardContent>
-          </Card>
-        )}
+      {activeTab === 'timeline' && (
+        <FinanceSectionCard
+          title="Settlement Batch Timeline"
+          subtitle="Chronological log of batch creation, approvals, and payouts."
+          icon={<Clock className="w-[18px] h-[18px]" />}
+          bodyClassName="p-4 sm:p-5"
+        >
+          <SettlementTimeline events={batch.timeline} />
+        </FinanceSectionCard>
+      )}
 
-        {activeTab === 'audit' && (
-          <Card className="premium-card">
-            <CardContent className="p-8 text-center text-slate-400">
-              <FileText className="h-10 w-10 mx-auto mb-3 opacity-40 text-slate-500" />
-              <p className="text-sm font-bold text-slate-700 dark:text-slate-200 font-sans">Audit Logs Reconciled</p>
-              <p className="text-xs mt-1 text-slate-450">Every state change has been logged into the main platform Audit Trail.</p>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+      {activeTab === 'audit' && (
+        <FinanceSectionCard
+          title="Settlement Audit Logs"
+          subtitle="Compliance trail for batch state changes."
+          icon={<History className="w-[18px] h-[18px]" />}
+          bodyClassName="p-8 text-center text-xs text-slate-400"
+        >
+          <FileText className="h-9 w-9 mx-auto mb-2.5 opacity-40 text-slate-500" />
+          <p className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+            Audit Logs Reconciled
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Every state change is logged in the{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/audit-logs')}
+              className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              Finance Audit Trail
+            </button>
+            .
+          </p>
+        </FinanceSectionCard>
+      )}
+
+      <ConfirmationModal
+        isOpen={Boolean(pendingStatus)}
+        onCancel={() => setPendingStatus(null)}
+        onConfirm={handleConfirmStatusChange}
+        loading={updateStatus.isPending}
+        title={
+          pendingStatus === 'completed'
+            ? 'Complete Settlement Batch'
+            : pendingStatus === 'processing'
+              ? 'Start Batch Processing'
+              : 'Submit Batch for Approval'
+        }
+        itemName={batch.batchNumber}
+        description={
+          <span>
+            Confirm transitioning this settlement batch to{' '}
+            <strong className="uppercase">{pendingStatus}</strong> status.
+          </span>
+        }
+        confirmText="Confirm Transition"
+        variant={pendingStatus === 'completed' ? 'warning' : 'info'}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(completedStatus)}
+        onClose={() => setCompletedStatus(null)}
+        title="Settlement Status Updated"
+        message={`Batch ${batch.batchNumber} has been updated to ${completedStatus?.toUpperCase()} status.`}
+        primaryButtonText="Continue"
+        onPrimaryAction={() => setCompletedStatus(null)}
+      />
     </PageWrapper>
   )
 }

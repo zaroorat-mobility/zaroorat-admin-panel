@@ -1,10 +1,21 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { AlertTriangle, CheckCircle2, Clock, MapPin, ShieldAlert } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
-import { DataTable } from '@/shared/components/DataTable'
-import { Button } from '@/shared/components/ui/Button'
-import { AlertTriangle, ShieldAlert, CheckCircle2, Clock, MapPin } from 'lucide-react'
+import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  ExecutivePageHeader,
+  PillTabs,
+  SectionCard,
+  StatusPill,
+  EXECUTIVE_OUTLINE_BTN_CLASS,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatStatusLabel,
+  type ExecutiveTabItem,
+  type StatusPillTone,
+} from '@/shared/components/executive'
 
 interface MishapEvent {
   id: string
@@ -16,195 +27,269 @@ interface MishapEvent {
   description: string
 }
 
+const INITIAL_MISHAPS: MishapEvent[] = [
+  {
+    id: 'MSH-101',
+    rideId: 'R-7702',
+    reportedAt: '2026-07-24 16:15',
+    type: 'accident',
+    severity: 'critical',
+    status: 'first_responder_dispatched',
+    description: 'Minor collision at outer ring road junction. Police contacted.',
+  },
+  {
+    id: 'MSH-102',
+    rideId: 'R-7705',
+    reportedAt: '2026-07-24 15:40',
+    type: 'vehicle_breakdown',
+    severity: 'medium',
+    status: 'reported',
+    description: 'Flat tire near highway toll. Dispatching towing service.',
+  },
+  {
+    id: 'MSH-103',
+    rideId: 'R-7690',
+    reportedAt: '2026-07-24 12:10',
+    type: 'medical',
+    severity: 'high',
+    status: 'resolved',
+    description:
+      'Passenger complained of extreme dizziness. Ambulance dispatched; passenger stabilized.',
+  },
+  {
+    id: 'MSH-104',
+    rideId: 'R-7685',
+    reportedAt: '2026-07-23 18:20',
+    type: 'harassment',
+    severity: 'high',
+    status: 'resolved',
+    description: 'Verbal dispute reported. Safety call center intervened and closed dispute.',
+  },
+]
+
+const getSeverityTone = (severity: MishapEvent['severity']): StatusPillTone => {
+  if (severity === 'critical') return 'rose'
+  if (severity === 'high' || severity === 'medium') return 'amber'
+  return 'slate'
+}
+
+const getStatusTone = (status: MishapEvent['status']): StatusPillTone => {
+  if (status === 'resolved') return 'emerald'
+  if (status === 'first_responder_dispatched') return 'rose'
+  return 'indigo'
+}
+
 export const MishapReportingPage: React.FC = () => {
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<'active' | 'resolved'>('active')
+  const [mishaps, setMishaps] = useState<MishapEvent[]>(INITIAL_MISHAPS)
+  const [notice, setNotice] = useState<{ title: string; message: string } | null>(null)
 
-  const mishaps: MishapEvent[] = [
-    { id: 'MSH-101', rideId: 'R-7702', reportedAt: '2026-07-24 16:15', type: 'accident', severity: 'critical', status: 'first_responder_dispatched', description: 'Minor collision at outer ring road junction. Police contacted.' },
-    { id: 'MSH-102', rideId: 'R-7705', reportedAt: '2026-07-24 15:40', type: 'vehicle_breakdown', severity: 'medium', status: 'reported', description: 'Flat tire near highway toll. Dispatching towing service.' },
-    { id: 'MSH-103', rideId: 'R-7690', reportedAt: '2026-07-24 12:10', type: 'medical', severity: 'high', status: 'resolved', description: 'Passenger complained of extreme dizziness. Ambulance dispatched; passenger stabilized.' },
-    { id: 'MSH-104', rideId: 'R-7685', reportedAt: '2026-07-23 18:20', type: 'harassment', severity: 'high', status: 'resolved', description: 'Verbal dispute reported. Safety call center intervened and closed dispute.' }
-  ]
+  const activeList = useMemo(() => mishaps.filter((m) => m.status !== 'resolved'), [mishaps])
+  const resolvedList = useMemo(() => mishaps.filter((m) => m.status === 'resolved'), [mishaps])
+  const filteredMishaps = activeTab === 'active' ? activeList : resolvedList
 
-  const filteredMishaps = mishaps.filter(m => 
-    activeTab === 'active' ? m.status !== 'resolved' : m.status === 'resolved'
-  )
+  const handleEscalate = (mishap: MishapEvent) => {
+    setMishaps((prev) =>
+      prev.map((m) =>
+        m.id === mishap.id
+          ? { ...m, severity: 'critical', status: 'first_responder_dispatched' }
+          : m,
+      ),
+    )
+    setNotice({
+      title: 'Level-3 Emergency Dispatched',
+      message: `Mishap ${mishap.id} (Ride #${mishap.rideId}) escalated to critical emergency dispatch.`,
+    })
+  }
 
-  const columns = [
+  const handleResolve = (mishap: MishapEvent) => {
+    setMishaps((prev) =>
+      prev.map((m) => (m.id === mishap.id ? { ...m, status: 'resolved' } : m)),
+    )
+    setNotice({
+      title: 'Mishap Marked Resolved',
+      message: `Mishap ${mishap.id} has been archived cleanly.`,
+    })
+  }
+
+  const columns: DataTableColumn<MishapEvent>[] = [
     {
       key: 'id',
       label: 'Mishap ID',
-      render: (val: string) => <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{val}</span>
+      align: 'left',
+      render: (val: string) => (
+        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">{val}</span>
+      ),
     },
     {
       key: 'rideId',
       label: 'Ride ID',
+      align: 'left',
       render: (val: string) => (
-        <span className="font-mono text-primary font-bold">#{val}</span>
-      )
+        <span className="font-mono font-semibold text-xs text-[#1F2B6D] dark:text-blue-400">
+          #{val}
+        </span>
+      ),
     },
     {
       key: 'type',
       label: 'Incident Type',
+      align: 'left',
       render: (val: string) => (
-        <span className="capitalize font-semibold text-slate-800 dark:text-slate-200">
-          {val.replace('_', ' ')}
+        <span className="text-xs font-semibold text-[#1F2B6D] dark:text-white">
+          {formatStatusLabel(val)}
         </span>
-      )
+      ),
     },
     {
       key: 'severity',
       label: 'Severity',
-      render: (val: string) => {
-        const colors: Record<string, string> = {
-          low: 'bg-slate-50 border-slate-150 text-slate-500',
-          medium: 'bg-amber-50 border-amber-150 text-amber-700',
-          high: 'bg-orange-50 border-orange-150 text-orange-700',
-          critical: 'bg-rose-50 border-rose-150 text-rose-700 font-bold animate-pulse'
-        }
-        return (
-          <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase border tracking-wider ${colors[val]}`}>
-            {val}
-          </span>
-        )
-      }
+      align: 'center',
+      render: (val: MishapEvent['severity']) => (
+        <StatusPill
+          label={formatStatusLabel(val)}
+          tone={getSeverityTone(val)}
+          pulse={val === 'critical'}
+        />
+      ),
     },
     {
       key: 'reportedAt',
-      label: 'Reported Time',
-      render: (val: string) => (
-        <span className="font-mono text-slate-500 text-[10px]">
-          {val}
-        </span>
-      )
+      label: 'Reported At',
+      align: 'left',
+      render: (val: string) => <span className="font-mono text-[11px] text-slate-500">{val}</span>,
     },
     {
       key: 'description',
-      label: 'Mishap Details',
+      label: 'Mishap Summary',
+      align: 'left',
       render: (val: string) => (
-        <span className="text-[10px] font-medium text-slate-600 dark:text-slate-400 block max-w-xs truncate" title={val}>
+        <span
+          className="text-xs text-slate-600 dark:text-slate-400 block max-w-xs truncate"
+          title={val}
+        >
           {val}
         </span>
-      )
+      ),
     },
     {
       key: 'status',
-      label: 'Incident Status',
-      render: (val: string) => {
-        const colors: Record<string, string> = {
-          reported: 'bg-indigo-50 border-indigo-150 text-indigo-750 dark:bg-indigo-950/20 dark:text-indigo-400',
-          first_responder_dispatched: 'bg-rose-50 border-rose-200 text-rose-800 font-bold dark:bg-rose-950/20 dark:text-rose-450 animate-pulse',
-          resolved: 'bg-emerald-50 border-emerald-150 text-emerald-700'
-        }
-        return (
-          <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase border tracking-wider ${colors[val]}`}>
-            {val.replace(/_/g, ' ')}
-          </span>
-        )
-      }
+      label: 'Status',
+      align: 'center',
+      render: (val: MishapEvent['status']) => (
+        <StatusPill
+          label={formatStatusLabel(val)}
+          tone={getStatusTone(val)}
+          pulse={val === 'first_responder_dispatched'}
+        />
+      ),
     },
     {
       key: 'actions',
-      label: 'Escalate / Action',
-      align: 'center' as const,
-      render: (_, row: MishapEvent) => (
-        <div className="flex justify-center gap-1.5">
-          {row.status !== 'resolved' ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 text-[10px] h-7 bg-rose-600 hover:bg-rose-700 text-white border-transparent font-bold"
-                onClick={() => alert(`Escalated mishap ${row.id} to level-3 emergency response!`)}
-              >
-                <ShieldAlert className="h-3 w-3" />
-                <span>Level-3 Escalate</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 text-[10px] h-7 border-border font-bold text-slate-700"
-                onClick={() => alert(`Marking mishap ${row.id} as resolved`)}
-              >
-                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                <span>Resolve</span>
-              </Button>
-            </>
-          ) : (
-            <span className="text-[10px] text-slate-400 font-bold">Resolved & Archived</span>
-          )}
-        </div>
-      )
-    }
+      label: 'Actions',
+      align: 'right',
+      render: (_, row) =>
+        row.status !== 'resolved' ? (
+          <div className="flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleEscalate(row)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer"
+            >
+              <ShieldAlert className="h-3 w-3" />
+              <span>Escalate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleResolve(row)}
+              className={EXECUTIVE_OUTLINE_BTN_CLASS}
+            >
+              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+              <span>Resolve</span>
+            </button>
+          </div>
+        ) : (
+          <span className="text-[11px] text-slate-400 font-semibold">Archived</span>
+        ),
+    },
+  ]
+
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'active', label: 'Active Incidents', count: activeList.length, icon: AlertTriangle },
+    { id: 'resolved', label: 'Resolved / Archived', count: resolvedList.length, icon: CheckCircle2 },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title="Mishap Reporting Console"
-        description="Monitor road mishaps, medical emergencies, accident alerts, and coordinate level-3 critical response escalation."
+        description="Monitor road mishaps, medical emergencies, and coordinate critical response escalation."
+        actions={
+          <button
+            type="button"
+            onClick={() => navigate('/operations/safety-center')}
+            className={EXECUTIVE_OUTLINE_BTN_CLASS}
+          >
+            Open Safety Center
+          </button>
+        }
       />
 
-      <div className="space-y-6 text-left">
-        {/* KPI Row */}
-        <InfoCardGrid cols={3}>
-          <InfoCard
-            label="Active Road Mishaps"
-            value="2 Emergency Alerts"
-            icon={<AlertTriangle className="w-5 h-5" />}
-            variant="red"
-            subtitle="Critical dispatch: 1 responder en-route"
-          />
-          <InfoCard
-            label="Average Dispatch SLA"
-            value="4.8 Minutes"
-            icon={<Clock className="w-5 h-5" />}
-            variant="blue"
-            subtitle="Within standard 5-minute limit"
-          />
-          <InfoCard
-            label="Active Responders"
-            value="12 Hotspots"
-            icon={<MapPin className="w-5 h-5" />}
-            variant="blue"
-            subtitle="Coordinated with trauma services"
-          />
-        </InfoCardGrid>
+      <InfoCardGrid cols={3}>
+        <InfoCard
+          label="Active Road Mishaps"
+          value={activeList.length}
+          icon={AlertTriangle}
+          variant={activeList.length > 0 ? 'red' : 'blue'}
+          subtitle="Critical emergency dispatches"
+        />
+        <InfoCard
+          label="Average Dispatch SLA"
+          value="4.8 Minutes"
+          icon={Clock}
+          variant="blue"
+          subtitle="Within 5-minute threshold"
+        />
+        <InfoCard
+          label="Active Responders"
+          value="12 Hotspots"
+          icon={MapPin}
+          variant="indigo"
+          subtitle="Trauma network connected"
+        />
+      </InfoCardGrid>
 
-        {/* Tab filters */}
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-border">
-            <button
-              onClick={() => setActiveTab('active')}
-              className={`px-3 py-1.5 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                activeTab === 'active' 
-                  ? 'bg-primary text-white shadow-sm' 
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Active Incidents ({mishaps.filter(m => m.status !== 'resolved').length})
-            </button>
-            <button
-              onClick={() => setActiveTab('resolved')}
-              className={`px-3 py-1.5 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                activeTab === 'resolved' 
-                  ? 'bg-primary text-white shadow-sm' 
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              Resolved / Archived ({mishaps.filter(m => m.status === 'resolved').length})
-            </button>
-          </div>
-        </div>
+      <PillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as 'active' | 'resolved')}
+      />
 
-        {/* Sync Data Table */}
+      <SectionCard
+        title={`ROAD MISHAP LOGS (${filteredMishaps.length})`}
+        subtitle="Track emergency dispatches and confirm resolution closures."
+        icon={<AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           columns={columns}
           data={filteredMishaps}
+          compact={true}
           selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
           resultLabel="mishap incidents"
         />
-      </div>
+      </SectionCard>
+
+      <SuccessModal
+        isOpen={Boolean(notice)}
+        onClose={() => setNotice(null)}
+        title={notice?.title}
+        message={notice?.message}
+        primaryButtonText="Done"
+        onPrimaryAction={() => setNotice(null)}
+      />
     </PageWrapper>
   )
 }

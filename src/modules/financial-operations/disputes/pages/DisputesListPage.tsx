@@ -1,61 +1,111 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useDisputes } from '../../hooks'
+import { useDisputes, useResolveDispute } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { DisputeStatusBadge } from '../components'
-import { Button } from '@/shared/components/ui/Button'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  CreateDisputeModal,
+  DisputeDetailsModal,
+  DisputeStatusBadge,
+  ResolveDisputeModal,
+} from '../components'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
-import { Eye, User, Plus, Clock, DollarSign, ShieldAlert, CreditCard, CheckCircle } from 'lucide-react'
-import type { PaymentDispute } from '../types'
+import {
+  FinanceFilterBar,
+  FinancePageHeader,
+  FinancePillTabs,
+  FinanceSearchInput,
+  FinanceSectionCard,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatFinanceTimestamp,
+  type FinanceTabItem,
+} from '../../components'
+import {
+  CheckCircle,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Eye,
+  Plus,
+  ShieldAlert,
+  User,
+} from 'lucide-react'
+import type { DisputeResolutionType, PaymentDispute } from '../types'
 
 export const DisputesListPage: React.FC = () => {
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'resolved'>('all')
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
-  const { data, isLoading, isError } = useDisputes({ search })
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [detailDispute, setDetailDispute] = useState<PaymentDispute | null>(null)
+  const [resolveTarget, setResolveTarget] = useState<PaymentDispute | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+    targetId?: string
+  } | null>(null)
+
+  const { data, isLoading, isFetching, isError, refetch } = useDisputes({ search })
+  const { mutate: resolveDispute, isPending: isResolving } = useResolveDispute()
   const allDisputes = data?.data || []
 
-  // Filter disputes by tab
-  const getFilteredDisputes = () => {
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatFinanceTimestamp())
+  }
+
+  const activeDisputes = useMemo(
+    () =>
+      allDisputes.filter((d) =>
+        ['open', 'assigned', 'investigating', 'pending_approval'].includes(d.status),
+      ),
+    [allDisputes],
+  )
+
+  const resolvedToday = useMemo(() => {
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
+    return allDisputes.filter(
+      (d) =>
+        (d.status === 'resolved' || d.status === 'closed') &&
+        new Date(d.updatedAt).getTime() >= startOfToday.getTime(),
+    )
+  }, [allDisputes])
+
+  const disputes = useMemo(() => {
     switch (activeTab) {
       case 'active':
-        return allDisputes.filter(d => ['open', 'assigned', 'investigating', 'pending_approval'].includes(d.status))
+        return activeDisputes
       case 'resolved':
-        return allDisputes.filter(d => d.status === 'resolved' || d.status === 'closed')
+        return allDisputes.filter((d) => d.status === 'resolved' || d.status === 'closed')
       default:
         return allDisputes
     }
-  }
+  }, [activeTab, activeDisputes, allDisputes])
 
-  const disputes = getFilteredDisputes()
-
-  // KPI Calculations
-  const openCount = allDisputes.filter(d => d.status === 'open').length
-  const investigatingCount = allDisputes.filter(d => d.status === 'investigating' || d.status === 'assigned').length
-  const pendingApprovalCount = allDisputes.filter(d => d.status === 'pending_approval').length
-  
-  const startOfToday = new Date()
-  startOfToday.setHours(0, 0, 0, 0)
-  const resolvedToday = allDisputes.filter(d => 
-    d.status === 'resolved' && 
-    new Date(d.updatedAt).getTime() >= startOfToday.getTime()
+  const openCount = allDisputes.filter((d) => d.status === 'open').length
+  const investigatingCount = allDisputes.filter(
+    (d) => d.status === 'investigating' || d.status === 'assigned',
   ).length
-
-  const totalAmountInDispute = allDisputes
-    .filter(d => ['open', 'assigned', 'investigating', 'pending_approval'].includes(d.status))
-    .reduce((sum, d) => sum + d.amount, 0)
+  const pendingApprovalCount = allDisputes.filter((d) => d.status === 'pending_approval').length
+  const totalAmountInDispute = activeDisputes.reduce((sum, d) => sum + d.amount, 0)
 
   const columns: DataTableColumn<PaymentDispute>[] = [
     {
       key: 'id',
       label: 'Dispute ID',
+      sortable: true,
       align: 'left',
-      render: (val: string) => <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{val}</span>
+      render: (val: string) => (
+        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
+          {val}
+        </span>
+      ),
     },
     {
       key: 'rideId',
@@ -63,80 +113,91 @@ export const DisputesListPage: React.FC = () => {
       align: 'left',
       render: (val: string) => (
         <button
-          onClick={() => navigate(`/operations/ride-monitor/${val}`)}
-          className="text-primary hover:underline font-mono font-bold"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            navigate(`/operations/ride-monitor/${val}`)
+          }}
+          className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-mono font-bold text-xs cursor-pointer"
         >
           #{val}
         </button>
-      )
+      ),
     },
     {
       key: 'type',
       label: 'Dispute Type',
+      sortable: true,
       align: 'left',
       render: (val: string) => (
-        <span className="font-bold text-slate-800 dark:text-white text-xs">
+        <span className="font-semibold text-slate-800 dark:text-slate-200 text-xs whitespace-nowrap">
           {val.replace(/_/g, ' ')}
         </span>
-      )
+      ),
     },
     {
       key: 'riderName',
       label: 'Rider / Passenger',
       align: 'left',
       render: (val: string) => (
-        <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-          <User className="h-3.5 w-3.5 text-slate-400" />
+        <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+          <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           {val}
         </span>
-      )
+      ),
     },
     {
       key: 'driverName',
       label: 'Driver / Partner',
       align: 'left',
       render: (val: string) => (
-        <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-          <User className="h-3.5 w-3.5 text-slate-400" />
+        <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+          <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           {val}
         </span>
-      )
+      ),
     },
     {
       key: 'amount',
       label: 'Disputed Amount',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <strong className="text-slate-850 dark:text-white font-mono text-xs">
+        <span className="font-mono font-bold text-slate-900 dark:text-white text-xs whitespace-nowrap">
           ₹{val.toFixed(2)}
-        </strong>
-      )
+        </span>
+      ),
     },
     {
       key: 'status',
       label: 'Status',
       align: 'center',
-      render: (val: any) => <DisputeStatusBadge status={val} />
+      render: (val) => <DisputeStatusBadge status={val} />,
     },
     {
       key: 'assignedTo',
       label: 'Assigned To',
       align: 'center',
       render: (val?: string) => (
-        <span className="font-semibold text-slate-650 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 text-[10px]">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] whitespace-nowrap">
           {val || 'Unassigned'}
         </span>
-      )
+      ),
     },
     {
       key: 'createdAt',
       label: 'Created',
+      sortable: true,
       align: 'center',
       render: (val: string) => (
-        <span className="font-mono text-[10px] text-slate-500">
-          {new Date(val).toLocaleDateString('en-IN')}
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          {new Date(val).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}
         </span>
-      )
+      ),
     },
     {
       key: 'actions',
@@ -147,91 +208,221 @@ export const DisputesListPage: React.FC = () => {
           {
             label: 'Investigate Dispute',
             icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/disputes/${row.id}`)
+            onClick: () => navigate(`/financial-operations/disputes/${row.id}`),
           },
           {
             label: 'View Linked Ride',
             icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`)
-          }
+            onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`),
+          },
         ]
-        return <ActionDropdown actions={dropActions} />
-      }
-    }
+        if (['assigned', 'investigating', 'pending_approval'].includes(row.status)) {
+          dropActions.push({
+            label: 'Resolve Dispute',
+            icon: <CheckCircle className="h-3.5 w-3.5" />,
+            onClick: () => setResolveTarget(row),
+          })
+        }
+        return (
+          <div
+            className="flex items-center justify-center gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setDetailDispute(row)}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+            >
+              View
+            </button>
+            <ActionDropdown actions={dropActions} />
+          </div>
+        )
+      },
+    },
   ]
 
-  const tabs = [
-    { id: 'all', label: 'All Disputes' },
-    { id: 'active', label: `Active Queue (${allDisputes.filter(d => ['open', 'assigned', 'investigating', 'pending_approval'].includes(d.status)).length})` },
-    { id: 'resolved', label: `Resolved Today (${resolvedToday})` }
-  ]
+  const handleConfirmResolve = (payload: {
+    resolutionType: DisputeResolutionType
+    adjustmentAmount?: number
+    notes: string
+  }) => {
+    if (!resolveTarget) return
+    const targetId = resolveTarget.id
+    resolveDispute(
+      {
+        id: targetId,
+        resolutionType: payload.resolutionType,
+        notes: payload.notes,
+        adjustmentAmount: payload.adjustmentAmount,
+      },
+      {
+        onSuccess: () => {
+          setResolveTarget(null)
+          setSuccessNotice({
+            title: 'Dispute Resolved',
+            message: `Dispute #${targetId} has been resolved as "${payload.resolutionType}".`,
+            targetId,
+          })
+          void refetch()
+        },
+      },
+    )
+  }
 
-  const kpis = [
-    { label: 'Open Disputes', value: openCount, icon: <ShieldAlert className="w-5 h-5" />, variant: 'red' as const, sub: 'Needs investigation' },
-    { label: 'Investigating', value: investigatingCount, icon: <Clock className="w-5 h-5" />, variant: 'blue' as const, sub: 'Under review' },
-    { label: 'Pending Approval', value: pendingApprovalCount, icon: <CreditCard className="w-5 h-5" />, variant: 'blue' as const, sub: 'Waiting for sign-off' },
-    { label: 'Resolved Today', value: resolvedToday, icon: <CheckCircle className="w-5 h-5" />, variant: 'blue' as const, sub: 'Successfully settled' },
-    { label: 'Total In Dispute', value: `₹${totalAmountInDispute.toFixed(2)}`, icon: <DollarSign className="w-5 h-5" />, variant: 'blue' as const, sub: 'Cumulative dispute value' }
+  const tabs: FinanceTabItem[] = [
+    { id: 'all', label: 'All Disputes', count: allDisputes.length },
+    { id: 'active', label: 'Active Queue', count: activeDisputes.length },
+    { id: 'resolved', label: 'Resolved Today', count: resolvedToday.length },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
         title="Payment Disputes Center"
         description="Investigate upfront estimate vs. final fare mismatches, uncollected driver cash reports, double debits, and cancel fee disputes."
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <Button
-            onClick={() => navigate('/financial-operations/disputes/new')}
-            className="gap-2 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary/95 text-white"
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className={FINANCE_PRIMARY_BTN_CLASS}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="w-4 h-4" />
             <span>Log Dispute</span>
-          </Button>
+          </button>
         }
       />
 
-      <div className="space-y-6">
-        {/* KPI Summaries */}
-        <InfoCardGrid cols={5}>
-          {kpis.map((k, idx) => (
-            <InfoCard
-              key={idx}
-              label={k.label}
-              value={k.value}
-              icon={k.icon}
-              variant={k.variant}
-              subtitle={k.sub}
-            />
-          ))}
-        </InfoCardGrid>
+      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Open Disputes"
+          value={openCount}
+          icon={ShieldAlert}
+          variant="red"
+          loading={isLoading}
+          subtitle="Needs investigation"
+        />
+        <InfoCard
+          label="Investigating"
+          value={investigatingCount}
+          icon={Clock}
+          variant="amber"
+          loading={isLoading}
+          subtitle="Assigned & in review"
+        />
+        <InfoCard
+          label="Pending Approval"
+          value={pendingApprovalCount}
+          icon={CreditCard}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Waiting for sign-off"
+        />
+        <InfoCard
+          label="Resolved Today"
+          value={resolvedToday.length}
+          icon={CheckCircle}
+          variant="green"
+          loading={isLoading}
+          subtitle="Successfully settled"
+        />
+        <InfoCard
+          label="Total In Dispute"
+          value={`₹${totalAmountInDispute.toFixed(2)}`}
+          icon={DollarSign}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Cumulative open dispute value"
+        />
+      </InfoCardGrid>
 
-        {/* Tab Filters and Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-3">
-          <FormTabs
-            tabs={tabs}
-            activeTab={activeTab}
-            onChange={(id: any) => setActiveTab(id)}
-          />
-          <div className="relative w-full sm:w-72">
-            <input
-              type="text"
-              placeholder="Search Dispute, Ride, Rider, Type..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-950 focus:ring-1 focus:ring-primary focus:outline-none h-[34px]"
-            />
-          </div>
-        </div>
+      <FinancePillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as 'all' | 'active' | 'resolved')}
+      />
 
-        {/* Disputes Data Table */}
+      <FinanceFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+        <FinanceSearchInput
+          label="Search Disputes"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search Dispute ID, Ride ID, Rider, Driver or Type..."
+          className="lg:col-span-12"
+        />
+      </FinanceFilterBar>
+
+      <FinanceSectionCard
+        title={`PAYMENT DISPUTES (${disputes.length})`}
+        subtitle="Click any row to review fare comparison telemetry, linked rides, and resolution options."
+        icon={<ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           columns={columns}
           data={disputes}
+          compact={true}
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setDetailDispute(row)}
+          resultLabel="disputes"
+          pageSizeOptions={[5, 10, 25, 50]}
         />
-      </div>
+      </FinanceSectionCard>
+
+      <CreateDisputeModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onCreated={(created) => {
+          setSuccessNotice({
+            title: 'Dispute Ticket Logged',
+            message: `Dispute${created?.id ? ` #${created.id}` : ''} has been logged and queued for financial review.`,
+            targetId: created?.id,
+          })
+          void refetch()
+        }}
+      />
+
+      <DisputeDetailsModal
+        dispute={detailDispute}
+        onClose={() => setDetailDispute(null)}
+        onInvestigate={(id) => navigate(`/financial-operations/disputes/${id}`)}
+        onViewRide={(rideId) => navigate(`/operations/ride-monitor/${rideId}`)}
+        onResolve={(d) => setResolveTarget(d)}
+      />
+
+      <ResolveDisputeModal
+        isOpen={Boolean(resolveTarget)}
+        isSubmitting={isResolving}
+        defaultAmount={resolveTarget?.requestedAmount || resolveTarget?.amount || 0}
+        onClose={() => setResolveTarget(null)}
+        onConfirm={handleConfirmResolve}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Disputes"
+        onPrimaryAction={() => setSuccessNotice(null)}
+        secondaryButtonText={successNotice?.targetId ? 'Inspect Dispute' : undefined}
+        onSecondaryAction={
+          successNotice?.targetId
+            ? () => {
+                const targetId = successNotice.targetId!
+                setSuccessNotice(null)
+                navigate(`/financial-operations/disputes/${targetId}`)
+              }
+            : undefined
+        }
+      />
     </PageWrapper>
   )
 }

@@ -1,174 +1,758 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useDashboardStats, useFinanceAuditLogs } from '../../transactions/hooks'
+import { useDashboardStats, useFinanceAuditLogs, useTransactions } from '../../transactions/hooks'
+import { useSettlements } from '../../settlements/hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
-import { Card, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { PageLoader, InfinityLoader } from '@/shared/components/loaders'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import {
-  DollarSign, Activity, AlertTriangle,
-  TrendingUp, TrendingDown, Clock, ShieldAlert, FileText, Landmark
+  CardTable,
+  CardThead,
+  CardTh,
+  CardTbody,
+  CardTr,
+  CardTd,
+  CardTableButton,
+} from '@/shared/components/ui/CardTable'
+import {
+  FinancePageHeader,
+  FinanceSectionCard,
+  FinanceStatusPill,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatFinanceTimestamp,
+} from '../../components'
+import {
+  TransactionStatusBadge,
+  PaymentMethodBadge,
+  TransactionDetailsModal,
+} from '../../transactions/components'
+import {
+  GenerateSettlementModal,
+  SettlementDetailsModal,
+  SettlementStatusBadge,
+} from '../../settlements/components'
+import type { Transaction } from '../../transactions/types'
+import type { SettlementBatch } from '../../settlements/types'
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Eye,
+  FileText,
+  Landmark,
+  RefreshCw,
+  Scale,
+  ShieldAlert,
+  TrendingUp,
 } from 'lucide-react'
 
 export const FinancialDashboardPage: React.FC = () => {
   const navigate = useNavigate()
-  const { data: stats, isLoading: isStatsLoading } = useDashboardStats()
-  const { data: auditLogsRes, isLoading: isLogsLoading } = useFinanceAuditLogs()
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+  const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null)
+  const [selectedBatch, setSelectedBatch] = useState<SettlementBatch | null>(null)
+  const [isGenerateSettlementOpen, setIsGenerateSettlementOpen] = useState(false)
+  const [createdBatch, setCreatedBatch] = useState<{ batch: SettlementBatch; count: number } | null>(
+    null,
+  )
 
-  if (isStatsLoading) return <PageLoader />
+  const {
+    data: stats,
+    isLoading: isStatsLoading,
+    isFetching: isStatsFetching,
+    refetch: refetchStats,
+  } = useDashboardStats()
+  const {
+    data: auditLogsRes,
+    isFetching: isLogsFetching,
+    refetch: refetchLogs,
+  } = useFinanceAuditLogs({ limit: 6 })
+  const {
+    data: transactionsRes,
+    isLoading: isTxnsLoading,
+    isFetching: isTxnsFetching,
+    refetch: refetchTxns,
+  } = useTransactions({ limit: 5, page: 1 })
+  const {
+    data: settlementsRes,
+    isLoading: isSettlementsLoading,
+    isFetching: isSettlementsFetching,
+    refetch: refetchSettlements,
+  } = useSettlements({ limit: 5, page: 1 })
 
-  const recentLogs = auditLogsRes?.data?.slice(0, 20) || []
+  const isRefreshing =
+    isStatsFetching || isLogsFetching || isTxnsFetching || isSettlementsFetching
+
+  const handleRefresh = async () => {
+    await Promise.allSettled([
+      refetchStats(),
+      refetchLogs(),
+      refetchTxns(),
+      refetchSettlements(),
+    ])
+    setLastUpdated(formatFinanceTimestamp())
+  }
+
   const rev = stats?.revenue
   const act = stats?.actions
   const hlth = stats?.health
 
-  const revenueKpis = [
-    { label: 'Gross Transaction Value (GTV)', value: `₹${rev?.gtv.toLocaleString('en-IN')}`, icon: <DollarSign className="w-5 h-5" />, variant: 'blue' as const, sub: 'All completed PG captures' },
-    { label: 'Net Revenue', value: `₹${rev?.netRevenue.toLocaleString('en-IN')}`, icon: <TrendingUp className="w-5 h-5" />, variant: 'blue' as const, sub: 'GTV minus refunds resolved' },
-    { label: "Today's Collection", value: `₹${rev?.todayCollection.toLocaleString('en-IN')}`, icon: <Clock className="w-5 h-5" />, variant: 'blue' as const, sub: 'Captured today' },
-    { label: 'Weekly Collection', value: `₹${rev?.weeklyCollection.toLocaleString('en-IN')}`, icon: <Clock className="w-5 h-5" />, variant: 'blue' as const, sub: 'Past 7 days' },
-    { label: 'Outstanding Settlements Liability', value: `₹${rev?.outstandingSettlements.toLocaleString('en-IN')}`, icon: <Landmark className="w-5 h-5" />, variant: 'red' as const, sub: 'Pending batch payouts' },
-    { label: 'Outstanding Refunds Liability', value: `₹${rev?.outstandingRefunds.toLocaleString('en-IN')}`, icon: <TrendingDown className="w-5 h-5" />, variant: 'red' as const, sub: 'Approved in-review refunds' },
-    { label: 'Open Disputes Asset Value', value: `₹${rev?.openDisputesValue.toLocaleString('en-IN')}`, icon: <ShieldAlert className="w-5 h-5" />, variant: 'red' as const, sub: 'Value locked in disputes' }
-  ]
+  const recentTxns = (transactionsRes?.data ?? []).slice(0, 5)
+  const recentBatches = (settlementsRes?.data ?? []).slice(0, 5)
+  const recentLogs = (auditLogsRes?.data ?? []).slice(0, 5)
 
-  const healthKpis = [
-    { label: 'PG Success Rate', value: `${hlth?.successRate}%`, icon: <Activity className="w-5 h-5" />, variant: 'blue' as const, sub: 'Successful captured vs total' },
-    { label: 'Dispute Ratio', value: `${hlth?.disputeRatio}%`, icon: <ShieldAlert className="w-5 h-5" />, variant: 'red' as const, sub: 'Disputes raised vs total transactions' },
-    { label: 'Refund Ratio', value: `${hlth?.refundRatio}%`, icon: <TrendingDown className="w-5 h-5" />, variant: 'red' as const, sub: 'Refund requests count vs total' },
-    { label: 'Settlement Success Rate', value: `${hlth?.settlementSuccessRate}%`, icon: <Landmark className="w-5 h-5" />, variant: 'blue' as const, sub: 'Settlement processing success rate' }
-  ]
+  const totalLiability = (rev?.outstandingRefunds ?? 0) + (rev?.openDisputesValue ?? 0)
 
-  const severityColor = (sev: string) => {
-    if (sev === 'critical') return 'bg-rose-50 text-rose-700 border-rose-100 font-bold'
-    if (sev === 'warning') return 'bg-amber-50 text-amber-700 border-amber-100 font-bold'
-    return 'bg-blue-50 text-blue-700 border-blue-100'
-  }
+  const exceptionItems = useMemo(
+    () => [
+      {
+        key: 'failed',
+        label: 'Failed Transactions',
+        subtitle: 'PG timeouts, declines & errors',
+        count: act?.failedTransactions ?? 0,
+        path: '/financial-operations/failed-transactions',
+        icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'disputes',
+        label: 'Open Disputes',
+        subtitle: 'Estimate & chargeback claims',
+        count: act?.openDisputes ?? 0,
+        path: '/financial-operations/disputes',
+        icon: <ShieldAlert className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'refunds',
+        label: 'Refunds Pending Review',
+        subtitle: 'Awaiting support/finance review',
+        count: act?.refundsPendingReview ?? 0,
+        path: '/financial-operations/refunds',
+        icon: <RefreshCw className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'settlement-variances',
+        label: 'Settlement Variances',
+        subtitle: 'Batch payout discrepancies',
+        count: act?.settlementVariances ?? 0,
+        path: '/financial-operations/reconciliation?variance=true',
+        icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'unreconciled',
+        label: 'Unreconciled Variances',
+        subtitle: 'Transactions pending audit',
+        count: act?.unreconciledTransactions ?? 0,
+        path: '/financial-operations/reconciliation',
+        icon: <Scale className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+    ],
+    [act],
+  )
+
+  const activeAlerts = useMemo(
+    () => exceptionItems.filter((item) => item.count > 0),
+    [exceptionItems],
+  )
+
+  const healthMetrics = [
+    {
+      label: 'PG Capture Success Rate',
+      value: hlth?.successRate ?? 0,
+      barClass: 'bg-[#1F2B6D] dark:bg-blue-500',
+      description: 'Successful captured vs total attempts',
+    },
+    {
+      label: 'Settlement Success Rate',
+      value: hlth?.settlementSuccessRate ?? 0,
+      barClass: 'bg-emerald-500',
+      description: 'Completed driver batch payouts',
+    },
+    {
+      label: 'Refund Ratio',
+      value: hlth?.refundRatio ?? 0,
+      barClass: 'bg-amber-500',
+      description: 'Refund claims vs captured transactions',
+    },
+    {
+      label: 'Dispute Ratio',
+      value: hlth?.disputeRatio ?? 0,
+      barClass: 'bg-rose-500',
+      description: 'Payment disputes vs total transactions',
+    },
+  ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      {/* ─── 1. Executive Header ───────────────────────────────────────────── */}
+      <FinancePageHeader
         title="Financial Operations Dashboard"
-        description="Monitor revenue velocity, liability pipelines, gateway health performance, and critical variance exception queues."
+        description="Monitor revenue velocity, liability pipelines, gateway health, and critical variance exception queues."
+        liveIndicator={true}
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isRefreshing}
         actions={
-          <Button
-            variant="primary"
-            onClick={() => navigate('/financial-operations/audit-logs')}
-            className="gap-2 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary-hover text-white shadow-sm"
-          >
-            <FileText className="h-4 w-4" />
-            <span>View Finance Audit Trail</span>
-          </Button>
+          <>
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/reconciliation')}
+              className={FINANCE_OUTLINE_BTN_CLASS}
+            >
+              <Scale className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>Reconciliation</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/audit-logs')}
+              className={FINANCE_PRIMARY_BTN_CLASS}
+            >
+              <FileText className="w-4 h-4" />
+              <span>Finance Audit Trail</span>
+            </button>
+          </>
         }
-
       />
 
-      <div className="space-y-6">
-        {/* Section 1: Revenue & Liabilities Overview */}
-        <div className="space-y-3">
-          <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider text-left flex items-center gap-1">
-            <DollarSign className="h-4 w-4" /> Revenue & Liability Overview
-          </h3>
-          <InfoCardGrid cols={4}>
-            {revenueKpis.map((k, idx) => (
-              <InfoCard
-                key={idx}
-                label={k.label}
-                value={k.value}
-                icon={k.icon}
-                variant={k.variant}
-                subtitle={k.sub}
-              />
-            ))}
-          </InfoCardGrid>
-        </div>
+      {/* ─── 2. Top 5 Executive KPI Cards ──────────────────────────────────── */}
+      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Gross Transaction Value"
+          value={`₹${(rev?.gtv ?? 0).toLocaleString('en-IN')}`}
+          icon={DollarSign}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`Today ₹${(rev?.todayCollection ?? 0).toLocaleString('en-IN')} · 7d ₹${(rev?.weeklyCollection ?? 0).toLocaleString('en-IN')}`}
+        />
+        <InfoCard
+          label="Net Revenue"
+          value={`₹${(rev?.netRevenue ?? 0).toLocaleString('en-IN')}`}
+          icon={TrendingUp}
+          variant="green"
+          loading={isStatsLoading}
+          subtitle="GTV minus resolved refunds"
+        />
+        <InfoCard
+          label="Pending Settlements"
+          value={`₹${(rev?.outstandingSettlements ?? 0).toLocaleString('en-IN')}`}
+          icon={Landmark}
+          variant="amber"
+          loading={isStatsLoading}
+          subtitle="Outstanding driver batch payouts"
+          onClick={() => navigate('/financial-operations/settlements')}
+        />
+        <InfoCard
+          label="Refund & Dispute Liability"
+          value={`₹${totalLiability.toLocaleString('en-IN')}`}
+          icon={ShieldAlert}
+          variant="red"
+          loading={isStatsLoading}
+          subtitle={`Refunds ₹${(rev?.outstandingRefunds ?? 0).toLocaleString('en-IN')} · Disputes ₹${(rev?.openDisputesValue ?? 0).toLocaleString('en-IN')}`}
+          onClick={() => navigate('/financial-operations/disputes')}
+        />
+        <InfoCard
+          label="PG Success Rate"
+          value={`${hlth?.successRate ?? 0}%`}
+          icon={Activity}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`Settlement ${hlth?.settlementSuccessRate ?? 0}% · Dispute ${hlth?.disputeRatio ?? 0}%`}
+        />
+      </InfoCardGrid>
 
-        {/* Section 2: Action Required / Exception Queues */}
-        <div className="space-y-3">
-          <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider text-left flex items-center gap-1">
-            <AlertTriangle className="h-4 w-4" /> Exception Action Items
-          </h3>
-          <InfoCardGrid cols={5}>
-            {[
-              { label: 'Failed Transactions', count: act?.failedTransactions || 0, path: '/financial-operations/failed-transactions', icon: <AlertTriangle className="w-5 h-5" /> },
-              { label: 'Open Disputes', count: act?.openDisputes || 0, path: '/financial-operations/disputes', icon: <ShieldAlert className="w-5 h-5" /> },
-              { label: 'Refunds Pending Review', count: act?.refundsPendingReview || 0, path: '/financial-operations/refunds', icon: <Clock className="w-5 h-5" /> },
-              { label: 'Settlement Variances', count: act?.settlementVariances || 0, path: '/financial-operations/reconciliation?variance=true', icon: <Landmark className="w-5 h-5" /> },
-              { label: 'Unreconciled Variances', count: act?.unreconciledTransactions || 0, path: '/financial-operations/reconciliation', icon: <Activity className="w-5 h-5" /> }
-            ].map((a, idx) => (
-              <InfoCard
-                key={idx}
-                label={a.label}
-                value={a.count}
-                icon={a.icon}
-                variant="red"
-                subtitle="Click to view queue →"
-                onClick={() => navigate(a.path)}
-              />
+      {/* ─── 3. Live Exception Readiness Strip ─────────────────────────────── */}
+      {activeAlerts.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-2.5 flex items-center flex-wrap gap-x-5 gap-y-2 text-xs w-full min-w-0">
+          <div className="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300 shrink-0">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>Action Required ({activeAlerts.length})</span>
+          </div>
+          <div className="flex items-center flex-wrap gap-x-4 gap-y-1.5 text-amber-800 dark:text-amber-200 font-medium">
+            {activeAlerts.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigate(item.path)}
+                className="flex items-center gap-1.5 hover:underline cursor-pointer"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
+                <span>
+                  {item.count} {item.label}
+                </span>
+              </button>
             ))}
-          </InfoCardGrid>
+          </div>
         </div>
+      )}
 
-        {/* Section 3: Health Metrics */}
-        <div className="space-y-3">
-          <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider text-left flex items-center gap-1">
-            <Activity className="h-4 w-4" /> Transaction Health Rates
-          </h3>
-          <InfoCardGrid cols={4}>
-            {healthKpis.map((k, idx) => (
-              <InfoCard
-                key={idx}
-                label={k.label}
-                value={k.value}
-                icon={k.icon}
-                variant={k.variant}
-                subtitle={k.sub}
-              />
-            ))}
-          </InfoCardGrid>
-        </div>
-
-        {/* Recent Activity */}
-        <div className="grid grid-cols-1 gap-6 text-left">
-          {/* Finance Activity Feed */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Clock className="h-4 w-4" /> Recent Financial Activities (Finance Audit Logs)
-            </h3>
-            <Card className="premium-card">
-              <CardContent className="p-4 space-y-4 max-h-[310px] overflow-y-auto">
-                {isLogsLoading ? (
-                  <div className="flex justify-center py-10"><InfinityLoader size={32} /></div>
-                ) : recentLogs.length === 0 ? (
-                  <div className="text-center py-10 text-slate-400">No finance activity recorded.</div>
-                ) : (
-                  <div className="space-y-3">
-                    {recentLogs.map((log, idx) => (
-                      <div key={idx} className="flex gap-3 text-xs justify-between items-start border-b border-border pb-3 last:border-0 last:pb-0">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className={`px-1.5 py-0.5 rounded text-[8px] border uppercase font-black tracking-wider ${severityColor(log.severity)}`}>
-                              {log.severity}
-                            </span>
-                            <span className="font-black text-slate-850 dark:text-slate-100">{log.action.replace(/_/g, ' ')}</span>
-                          </div>
-                          <p className="text-[10px] text-slate-450 mt-1 leading-relaxed">{log.notes}</p>
-                          <p className="text-[9px] text-slate-400 mt-0.5 font-mono">By {log.user} · Correlation: {log.correlationId}</p>
-                        </div>
-                        <span className="text-[9px] text-slate-400 font-mono whitespace-nowrap">
-                          {new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+      {/* ─── 4. Main Two-Column Executive Layout ───────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start w-full min-w-0">
+        {/* LEFT COLUMN (8 Cols): Preview Tables + Gateway Health */}
+        <div className="lg:col-span-8 space-y-5 min-w-0 w-full">
+          {/* Table 1: Recent Transactions */}
+          <FinanceSectionCard
+            title={`RECENT TRANSACTIONS (${transactionsRes?.meta?.totalCount ?? recentTxns.length})`}
+            subtitle="Latest payment captures, gateway authorizations, and variance flags."
+            icon={<CreditCard className="w-[18px] h-[18px]" strokeWidth={2} />}
+            headerRight={
+              <CardTableButton
+                variant="outline"
+                onClick={() => navigate('/financial-operations/transactions')}
+                className="text-xs flex items-center gap-1 font-semibold"
+              >
+                <span>Manage</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </CardTableButton>
+            }
+            footer={
+              <>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {recentTxns.length > 0
+                    ? `Showing 1–${recentTxns.length} of ${transactionsRes?.meta?.totalCount ?? recentTxns.length} transactions`
+                    : 'No transactions recorded yet'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/financial-operations/transactions')}
+                  className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <span>View All Transactions</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </>
+            }
+          >
+            {isTxnsLoading ? (
+              <div className="py-10 text-center text-xs text-slate-400">Loading recent transactions…</div>
+            ) : recentTxns.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">No transaction records found.</div>
+            ) : (
+              <CardTable containerClassName="w-full overflow-x-auto no-scrollbar">
+                <CardThead>
+                  <tr>
+                    <CardTh className="w-8 px-2 text-center">#</CardTh>
+                    <CardTh className="px-3">Transaction ID</CardTh>
+                    <CardTh className="px-2.5 text-center">Method</CardTh>
+                    <CardTh className="px-2.5 text-center">Gateway</CardTh>
+                    <CardTh className="px-2.5 text-right">Captured</CardTh>
+                    <CardTh className="px-2.5 text-right">Variance</CardTh>
+                    <CardTh className="px-2.5 text-center">Status</CardTh>
+                    <CardTh className="px-2 text-center">Actions</CardTh>
+                  </tr>
+                </CardThead>
+                <CardTbody>
+                  {recentTxns.map((txn, idx) => (
+                    <CardTr
+                      key={txn.id}
+                      onClick={() => setSelectedTxn(txn)}
+                    >
+                      <CardTd className="px-2 text-center font-semibold text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </CardTd>
+                      <CardTd className="px-3">
+                        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs whitespace-nowrap">
+                          {txn.transactionId}
                         </span>
-                      </div>
-                    ))}
+                      </CardTd>
+                      <CardTd className="px-2.5 text-center">
+                        <PaymentMethodBadge method={txn.paymentMethod} />
+                      </CardTd>
+                      <CardTd className="px-2.5 text-center">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 capitalize">
+                          {txn.paymentGateway || '—'}
+                        </span>
+                      </CardTd>
+                      <CardTd className="px-2.5 text-right font-mono font-bold text-slate-900 dark:text-white text-xs whitespace-nowrap">
+                        ₹{txn.amountCaptured.toFixed(2)}
+                      </CardTd>
+                      <CardTd className="px-2.5 text-right font-mono font-semibold text-xs whitespace-nowrap">
+                        <span className={txn.variance !== 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}>
+                          ₹{txn.variance.toFixed(2)}
+                        </span>
+                      </CardTd>
+                      <CardTd className="px-2.5 text-center">
+                        <TransactionStatusBadge status={txn.status} />
+                      </CardTd>
+                      <CardTd className="px-2 text-center" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/financial-operations/transactions/${txn.id}`)}
+                          title="Inspect Ledger"
+                          className="p-1.5 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </CardTd>
+                    </CardTr>
+                  ))}
+                </CardTbody>
+              </CardTable>
+            )}
+          </FinanceSectionCard>
+
+          {/* Table 2: Recent Settlement Batches */}
+          <FinanceSectionCard
+            title={`SETTLEMENT BATCHES (${settlementsRes?.meta?.totalCount ?? recentBatches.length})`}
+            subtitle="Driver payout cycles, platform commissions, and net disbursement totals."
+            icon={<Landmark className="w-[18px] h-[18px]" strokeWidth={2} />}
+            headerRight={
+              <CardTableButton
+                variant="outline"
+                onClick={() => navigate('/financial-operations/settlements')}
+                className="text-xs flex items-center gap-1 font-semibold"
+              >
+                <span>Manage</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </CardTableButton>
+            }
+            footer={
+              <>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {recentBatches.length > 0
+                    ? `Showing 1–${recentBatches.length} of ${settlementsRes?.meta?.totalCount ?? recentBatches.length} settlement batches`
+                    : 'No settlement batches generated yet'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/financial-operations/settlements')}
+                  className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <span>View All Settlements</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </>
+            }
+          >
+            {isSettlementsLoading ? (
+              <div className="py-10 text-center text-xs text-slate-400">Loading settlement batches…</div>
+            ) : recentBatches.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">No settlement batches found.</div>
+            ) : (
+              <CardTable containerClassName="w-full overflow-x-auto no-scrollbar">
+                <CardThead>
+                  <tr>
+                    <CardTh className="w-8 px-2 text-center">#</CardTh>
+                    <CardTh className="px-3">Batch Reference</CardTh>
+                    <CardTh className="px-3">Period</CardTh>
+                    <CardTh className="px-2 text-center">Drivers</CardTh>
+                    <CardTh className="px-2.5 text-right">Net Payable</CardTh>
+                    <CardTh className="px-2.5 text-center">Status</CardTh>
+                    <CardTh className="px-2 text-center">Actions</CardTh>
+                  </tr>
+                </CardThead>
+                <CardTbody>
+                  {recentBatches.map((batch, idx) => (
+                    <CardTr
+                      key={batch.id}
+                      onClick={() => setSelectedBatch(batch)}
+                    >
+                      <CardTd className="px-2 text-center font-semibold text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </CardTd>
+                      <CardTd className="px-3">
+                        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs whitespace-nowrap">
+                          {batch.batchNumber}
+                        </span>
+                      </CardTd>
+                      <CardTd className="px-3 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {batch.periodStart} → {batch.periodEnd}
+                      </CardTd>
+                      <CardTd className="px-2 text-center font-bold text-slate-700 dark:text-slate-200 text-xs">
+                        {batch.totalDrivers}
+                      </CardTd>
+                      <CardTd className="px-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs whitespace-nowrap">
+                        ₹{batch.totalNetPayable.toLocaleString('en-IN')}
+                      </CardTd>
+                      <CardTd className="px-2.5 text-center">
+                        <SettlementStatusBadge status={batch.status} />
+                      </CardTd>
+                      <CardTd className="px-2 text-center" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/financial-operations/settlements/${batch.id}`)}
+                          title="Inspect Settlement Batch"
+                          className="p-1.5 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </CardTd>
+                    </CardTr>
+                  ))}
+                </CardTbody>
+              </CardTable>
+            )}
+          </FinanceSectionCard>
+
+          {/* Card 3: Gateway & Transaction Health Rates */}
+          <FinanceSectionCard
+            title="TRANSACTION HEALTH & RATIO RATES"
+            subtitle="Live payment gateway reliability, settlement completion, and claim ratios."
+            icon={<Activity className="w-[18px] h-[18px]" strokeWidth={2} />}
+            bodyClassName="p-4 sm:p-5"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {healthMetrics.map((metric) => (
+                <div
+                  key={metric.label}
+                  className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#1F2B6D] dark:text-white">
+                      {metric.label}
+                    </span>
+                    <span className="font-mono text-sm font-extrabold text-[#1F2B6D] dark:text-blue-400">
+                      {metric.value}%
+                    </span>
                   </div>
-                )}
-              </CardContent>
-            </Card>
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${metric.barClass}`}
+                      style={{ width: `${Math.min(100, Math.max(0, metric.value))}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {metric.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </FinanceSectionCard>
+        </div>
+
+        {/* RIGHT COLUMN (4 Cols): Quick Actions, Exception Queues & Activity Timeline */}
+        <div className="lg:col-span-4 space-y-4 min-w-0 w-full">
+          {/* Card 1: Quick Actions (2x2 Grid matching Geographic & GST pages) */}
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-sm space-y-3">
+            <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white leading-none">
+              Quick Actions
+            </h3>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/transactions')}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                  <CreditCard className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                    Transactions
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-tight truncate">
+                    Inspect ledger
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/disputes')}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                  <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                    Disputes
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-tight truncate">
+                    Resolve claims
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/refunds')}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                  <RefreshCw className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                    Refunds
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-tight truncate">
+                    Approve payouts
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsGenerateSettlementOpen(true)}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                  <Landmark className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                    Run Settlement
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-tight truncate">
+                    Generate batch
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Card 2: Exception Action Queues */}
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white leading-none">
+                Exception Action Queues
+              </h3>
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/reconciliation')}
+                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                Reconcile →
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {exceptionItems.map((item) => (
+                <div
+                  key={item.key}
+                  onClick={() => navigate(item.path)}
+                  className="flex items-center justify-between py-2.5 px-1.5 -mx-1.5 rounded-lg hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition cursor-pointer gap-2 min-w-0"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                      {item.icon}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-bold text-[#1F2B6D] dark:text-white truncate">
+                        {item.label}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <FinanceStatusPill
+                    label={String(item.count)}
+                    tone={item.count > 0 ? 'rose' : 'emerald'}
+                    showDot={false}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Card 3: Recent Financial Activity Timeline */}
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3 min-w-0 w-full overflow-hidden">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white leading-none">
+                Financial Changes Log
+              </h3>
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/audit-logs')}
+                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                View All →
+              </button>
+            </div>
+
+            {recentLogs.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400 flex flex-col items-center gap-1.5">
+                <Clock className="w-5 h-5 text-slate-300" />
+                <span>No finance activity recorded yet.</span>
+              </div>
+            ) : (
+              <div className="relative pl-5 space-y-3.5 pt-1 before:absolute before:left-2 before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800 min-w-0">
+                {recentLogs.map((log, idx) => (
+                  <div
+                    key={log.id || idx}
+                    onClick={() => navigate('/financial-operations/audit-logs')}
+                    className="relative space-y-0.5 min-w-0 p-1.5 -m-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                  >
+                    <div
+                      className={`absolute -left-[13px] top-2.5 w-2 h-2 rounded-full ring-4 ring-white dark:ring-slate-900 ${
+                        log.severity === 'critical'
+                          ? 'bg-rose-500'
+                          : log.severity === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-[#1F2B6D] dark:bg-blue-500'
+                      }`}
+                    />
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-white leading-snug truncate">
+                        {log.action.replace(/_/g, ' ')}
+                      </p>
+                      <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0">
+                        {new Date(log.createdAt).toLocaleTimeString('en-IN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    {log.notes && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal line-clamp-2 break-words">
+                        {log.notes}
+                      </p>
+                    )}
+                    <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate">
+                      By: {log.user} · {log.correlationId}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      <TransactionDetailsModal
+        txn={selectedTxn}
+        onClose={() => setSelectedTxn(null)}
+        onViewDetails={(id) => navigate(`/financial-operations/transactions/${id}`)}
+      />
+
+      <SettlementDetailsModal
+        batch={selectedBatch}
+        onClose={() => setSelectedBatch(null)}
+        onViewDetails={(id) => navigate(`/financial-operations/settlements/${id}`)}
+      />
+
+      <GenerateSettlementModal
+        isOpen={isGenerateSettlementOpen}
+        onClose={() => setIsGenerateSettlementOpen(false)}
+        onCreated={(batch, count) => {
+          setCreatedBatch({ batch, count })
+          void handleRefresh()
+        }}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(createdBatch)}
+        onClose={() => setCreatedBatch(null)}
+        title="Settlement Run Successful"
+        message={`Settlement batch${createdBatch?.batch.batchNumber ? ` ${createdBatch.batch.batchNumber}` : ''} with ${createdBatch?.count ?? 0} drivers has been created in Draft status.`}
+        primaryButtonText="Back to Overview"
+        onPrimaryAction={() => setCreatedBatch(null)}
+        secondaryButtonText={createdBatch?.batch.id ? 'Inspect Batch' : undefined}
+        onSecondaryAction={
+          createdBatch?.batch.id
+            ? () => {
+                const targetId = createdBatch.batch.id
+                setCreatedBatch(null)
+                navigate(`/financial-operations/settlements/${targetId}`)
+              }
+            : undefined
+        }
+      />
     </PageWrapper>
   )
 }

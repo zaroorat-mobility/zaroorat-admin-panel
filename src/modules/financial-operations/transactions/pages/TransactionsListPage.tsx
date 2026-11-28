@@ -1,70 +1,119 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTransactions } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { Button } from '@/shared/components/ui/Button'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
-import { TransactionStatusBadge, PaymentMethodBadge, TransactionSummaryDrawer } from '../components'
+import {
+  PaymentMethodBadge,
+  TransactionDetailsModal,
+  TransactionStatusBadge,
+} from '../components'
+import { CreateDisputeModal } from '../../disputes/components'
+import { CreateRefundModal } from '../../refunds/components'
+import {
+  FinanceFilterBar,
+  FinanceFilterSelect,
+  FinancePageHeader,
+  FinancePillTabs,
+  FinanceSearchInput,
+  FinanceSectionCard,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatFinanceTimestamp,
+  type FinanceTabItem,
+} from '../../components'
 import { ExportService } from '../../services'
 import {
-  DollarSign, Activity, Download, Eye, ShieldAlert, CreditCard, Clock, Landmark
+  Activity,
+  Clock,
+  CreditCard,
+  DollarSign,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  Scale,
+  ShieldAlert,
 } from 'lucide-react'
 import type { Transaction, TransactionStatus } from '../types'
 
-type TabKey = TransactionStatus | 'all'
+type TabKey = TransactionStatus | 'all' | 'refunded'
 
 export const TransactionsListPage: React.FC = () => {
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<TabKey>('all')
   const [search, setSearch] = useState('')
   const [gatewayFilter, setGatewayFilter] = useState('all')
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
-  // Drawer states
   const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null)
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [refundRideId, setRefundRideId] = useState<string | null>(null)
+  const [disputeRideId, setDisputeRideId] = useState<string | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+    targetPath?: string
+    targetLabel?: string
+  } | null>(null)
 
-  // Query transactions list
-  const { data: res, isLoading, isError } = useTransactions({
+  const { data: res, isLoading, isFetching, isError, refetch } = useTransactions({
     search,
-    status: activeTab,
-    gateway: gatewayFilter
+    status: activeTab === 'refunded' ? 'all' : activeTab,
+    gateway: gatewayFilter,
   })
   const allTxns = res?.data || []
 
-  // Filter calculations for lists
-  const capturedCount = allTxns.filter(t => t.status === 'captured').length
-  const processingCount = allTxns.filter(t => t.status === 'processing').length
-  const failedCount = allTxns.filter(t => t.status === 'failed').length
-  const refundedCount = allTxns.filter(t => t.status === 'fully_refunded' || t.status === 'partially_refunded').length
-  const reversedCount = allTxns.filter(t => t.status === 'reversed').length
+  const filteredTxns = useMemo(() => {
+    if (activeTab === 'refunded') {
+      return allTxns.filter(
+        (t) => t.status === 'fully_refunded' || t.status === 'partially_refunded',
+      )
+    }
+    return allTxns
+  }, [allTxns, activeTab])
 
-  // Calculate top KPI statistics dynamically from the seed list
-  const gtv = allTxns.filter(t => t.status === 'captured').reduce((sum, t) => sum + t.amount, 0)
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatFinanceTimestamp())
+  }
+
+  const capturedCount = allTxns.filter((t) => t.status === 'captured').length
+  const processingCount = allTxns.filter((t) => t.status === 'processing').length
+  const failedCount = allTxns.filter((t) => t.status === 'failed').length
+  const refundedCount = allTxns.filter(
+    (t) => t.status === 'fully_refunded' || t.status === 'partially_refunded',
+  ).length
+  const reversedCount = allTxns.filter((t) => t.status === 'reversed').length
+
+  const gtv = allTxns.filter((t) => t.status === 'captured').reduce((sum, t) => sum + t.amount, 0)
   const refundTotal = allTxns.reduce((sum, t) => sum + t.refundAmount, 0)
   const netCollection = gtv - refundTotal
-  const failedTotalAmount = allTxns.filter(t => t.status === 'failed').reduce((sum, t) => sum + t.rideFare, 0)
-  const averageValue = gtv / (allTxns.filter(t => t.status === 'captured').length || 1)
-  const successRate = allTxns.length > 0 ? Math.round((allTxns.filter(t => t.status === 'captured').length / allTxns.length) * 100) : 100
+  const failedTotalAmount = allTxns
+    .filter((t) => t.status === 'failed')
+    .reduce((sum, t) => sum + t.rideFare, 0)
+  const averageValue = gtv / (capturedCount || 1)
+  const successRate =
+    allTxns.length > 0 ? Math.round((capturedCount / allTxns.length) * 100) : 100
 
   const handleExport = (format: 'csv' | 'xlsx') => {
-    const reportData = allTxns.map(t => ({
+    const reportData = filteredTxns.map((t) => ({
       'Transaction ID': t.transactionId,
       'Gateway Reference': t.gatewayReference || 'N/A',
       'Transaction Type': t.type,
       'Payment Method': t.paymentMethod,
       'Linked Entity ID': t.entityId,
       'Linked Entity Type': t.entityType,
-      'Gateway': t.paymentGateway || 'N/A',
+      Gateway: t.paymentGateway || 'N/A',
       'Charged Amount (INR)': t.amountCharged,
       'Captured Amount (INR)': t.amountCaptured,
       'Refunded Amount (INR)': t.refundAmount,
       'Variance (INR)': t.variance,
-      'Status': t.status,
-      'Created At': t.createdAt
+      Status: t.status,
+      'Created At': t.createdAt,
     }))
     if (format === 'csv') {
       ExportService.exportToCSV('transactions_ledger_report', reportData)
@@ -73,105 +122,133 @@ export const TransactionsListPage: React.FC = () => {
     }
   }
 
-  const handleOpenDrawer = (txn: Transaction) => {
+  const handleOpenDetails = (txn: Transaction) => {
     setSelectedTxn(txn)
-    setIsDrawerOpen(true)
+  }
+
+  const hasFilters = Boolean(search.trim() || gatewayFilter !== 'all')
+  const handleResetFilters = () => {
+    setSearch('')
+    setGatewayFilter('all')
   }
 
   const columns: DataTableColumn<Transaction>[] = [
     {
       key: 'transactionId',
       label: 'Transaction ID',
+      sortable: true,
       align: 'left',
       render: (val: string, row) => (
         <button
-          onClick={() => handleOpenDrawer(row)}
-          className="font-mono font-black text-primary hover:underline hover:text-primary/90 text-xs"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            handleOpenDetails(row)
+          }}
+          className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline text-xs cursor-pointer"
         >
           {val}
         </button>
-      )
+      ),
     },
     {
       key: 'gatewayReference',
       label: 'Gateway Ref',
       align: 'left',
       render: (val?: string) => (
-        <span className="font-mono text-slate-500 font-semibold">{val || '—'}</span>
-      )
+        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+          {val || '—'}
+        </span>
+      ),
     },
     {
       key: 'type',
       label: 'Type',
+      sortable: true,
       align: 'left',
       render: (val: string) => (
-        <span className="font-bold text-slate-800 dark:text-white uppercase text-[10px]">
+        <span className="font-semibold text-slate-800 dark:text-slate-200 capitalize text-xs whitespace-nowrap">
           {val.replace(/_/g, ' ')}
         </span>
-      )
+      ),
     },
     {
       key: 'paymentMethod',
       label: 'Method',
       align: 'center',
-      render: (val: any) => <PaymentMethodBadge method={val} />
+      render: (val) => <PaymentMethodBadge method={val} />,
     },
     {
       key: 'entityId',
       label: 'Linked Entity',
       align: 'left',
       render: (val: string, row) => (
-        <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-          {row.entityType === 'ride' ? <Activity className="h-3.5 w-3.5 text-slate-400" /> : <Landmark className="h-3.5 w-3.5 text-slate-400" />}
-          {val}
+        <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs">
+          {row.entityType === 'ride' ? (
+            <Activity className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          ) : (
+            <Landmark className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          )}
+          <span className="font-mono">{val}</span>
         </span>
-      )
+      ),
     },
     {
       key: 'paymentGateway',
       label: 'Gateway',
       align: 'center',
       render: (val?: string) => (
-        <span className="uppercase font-black text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-dark-700 text-slate-650">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 capitalize">
           {val || '—'}
         </span>
-      )
+      ),
     },
     {
       key: 'amountCaptured',
       label: 'Amount',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <strong className="text-slate-850 dark:text-white font-mono text-xs">
+        <span className="font-mono font-bold text-slate-900 dark:text-white text-xs whitespace-nowrap">
           ₹{val.toFixed(2)}
-        </strong>
-      )
+        </span>
+      ),
     },
     {
       key: 'status',
       label: 'Status',
       align: 'center',
-      render: (val: any) => <TransactionStatusBadge status={val} />
+      render: (val) => <TransactionStatusBadge status={val} />,
     },
     {
       key: 'variance',
       label: 'Variance',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <span className={`font-mono text-xs font-bold ${val !== 0 ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>
+        <span
+          className={`font-mono text-xs font-bold whitespace-nowrap ${
+            val !== 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'
+          }`}
+        >
           ₹{val.toFixed(2)}
         </span>
-      )
+      ),
     },
     {
       key: 'createdAt',
       label: 'Created At',
+      sortable: true,
       align: 'center',
       render: (val: string) => (
-        <span className="font-mono text-[10px] text-slate-500">
-          {new Date(val).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          {new Date(val).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}
         </span>
-      )
+      ),
     },
     {
       key: 'actions',
@@ -180,33 +257,36 @@ export const TransactionsListPage: React.FC = () => {
       render: (_, row) => {
         const dropActions: DropdownAction[] = [
           {
-            label: 'View Detailed Ledger',
+            label: 'Quick Summary',
             icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/transactions/${row.id}`)
-          }
+            onClick: () => handleOpenDetails(row),
+          },
+          {
+            label: 'View Detailed Ledger',
+            icon: <FileText className="h-3.5 w-3.5" />,
+            onClick: () => navigate(`/financial-operations/transactions/${row.id}`),
+          },
         ]
-        
-        // Link conditionally to Ride Details
+
         if (row.rideId) {
           dropActions.push({
             label: 'View Linked Ride',
             icon: <Activity className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`)
+            onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`),
           })
         }
 
-        // Deep link redirection shortcuts
         if (row.entityType === 'refund' && row.entityId) {
           dropActions.push({
-            label: 'View Linked Refund Ticket',
+            label: 'View Linked Refund',
             icon: <Landmark className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/refunds/${row.entityId}`)
+            onClick: () => navigate(`/financial-operations/refunds/${row.entityId}`),
           })
         } else if (row.status === 'captured') {
           dropActions.push({
             label: 'Create Refund Request',
             icon: <Landmark className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/refunds/new?rideId=${row.rideId || ''}`)
+            onClick: () => setRefundRideId(row.rideId || ''),
           })
         }
 
@@ -214,130 +294,242 @@ export const TransactionsListPage: React.FC = () => {
           dropActions.push({
             label: 'View Dispute Ticket',
             icon: <ShieldAlert className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/disputes/${row.entityId}`)
+            onClick: () => navigate(`/financial-operations/disputes/${row.entityId}`),
           })
         } else if (row.status === 'captured') {
           dropActions.push({
             label: 'Create Dispute',
             icon: <ShieldAlert className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/disputes/new?rideId=${row.rideId || ''}`)
+            onClick: () => setDisputeRideId(row.rideId || ''),
           })
         }
 
-        return <ActionDropdown actions={dropActions} />
-      }
-    }
+        return (
+          <div
+            className="flex items-center justify-center gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => handleOpenDetails(row)}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+            >
+              View
+            </button>
+            <ActionDropdown actions={dropActions} />
+          </div>
+        )
+      },
+    },
   ]
 
-  const tabs = [
-    { id: 'all', label: 'All Transactions' },
-    { id: 'captured', label: `Captured (${capturedCount})` },
-    { id: 'processing', label: `Processing (${processingCount})` },
-    { id: 'failed', label: `Failed (${failedCount})` },
-    { id: 'refunded', label: `Refunded (${refundedCount})` },
-    { id: 'reversed', label: `Reversed (${reversedCount})` }
-  ]
-
-  const kpis = [
-    { label: 'Gross GTV Vol', value: `₹${gtv.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, icon: <DollarSign className="w-5 h-5" />, variant: 'blue' as const, sub: 'Total transaction volume' },
-    { label: 'Net Collection', value: `₹${netCollection.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, icon: <Landmark className="w-5 h-5" />, variant: 'blue' as const, sub: 'GTV minus refunds' },
-    { label: 'Total Refunded', value: `₹${refundTotal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, icon: <Clock className="w-5 h-5" />, variant: 'red' as const, sub: 'Processed refunds' },
-    { label: 'Failed Attempts', value: `₹${failedTotalAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, icon: <ShieldAlert className="w-5 h-5" />, variant: 'red' as const, sub: 'Declined or timed out' },
-    { label: 'Average Ticket Value', value: `₹${averageValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, icon: <CreditCard className="w-5 h-5" />, variant: 'blue' as const, sub: 'Per transaction avg' },
-    { label: 'PG Success Rate', value: `${successRate}%`, icon: <Activity className="w-5 h-5" />, variant: 'blue' as const, sub: 'Successful captured' }
+  const tabs: FinanceTabItem[] = [
+    { id: 'all', label: 'All Transactions', count: allTxns.length },
+    { id: 'captured', label: 'Captured', count: capturedCount },
+    { id: 'processing', label: 'Processing', count: processingCount },
+    { id: 'failed', label: 'Failed', count: failedCount },
+    { id: 'refunded', label: 'Refunded', count: refundedCount },
+    { id: 'reversed', label: 'Reversed', count: reversedCount },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
         title="Transaction Ledger"
-        description="Immutable financial ledger log containing all transaction details, payment methods, PG status codes, and reconciliation variances."
+        description="Immutable financial ledger log containing payment captures, gateway references, and reconciliation variances."
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <div className="flex gap-2">
-            <Button
-              variant="primary"
+          <>
+            <button
+              type="button"
               onClick={() => handleExport('csv')}
-              className="gap-1.5 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary-hover text-white shadow-sm"
+              className={FINANCE_OUTLINE_BTN_CLASS}
             >
-              <Download className="h-4 w-4" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Export CSV</span>
-            </Button>
-            <Button
-              variant="primary"
+            </button>
+            <button
+              type="button"
               onClick={() => handleExport('xlsx')}
-              className="gap-1.5 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary-hover text-white shadow-sm"
+              className={FINANCE_OUTLINE_BTN_CLASS}
             >
-              <Download className="h-4 w-4" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
               <span>Export Excel</span>
-            </Button>
-          </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/reconciliation')}
+              className={FINANCE_PRIMARY_BTN_CLASS}
+            >
+              <Scale className="w-4 h-4" />
+              <span>Reconciliation</span>
+            </button>
+          </>
         }
       />
 
-      <div className="space-y-6">
-        {/* KPI Strip */}
-        <InfoCardGrid cols={3} className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 mb-6">
-          {kpis.map((k, idx) => (
-            <InfoCard
-              key={idx}
-              label={k.label}
-              value={k.value}
-              icon={k.icon}
-              variant={k.variant}
-              subtitle={k.sub}
-            />
-          ))}
-        </InfoCardGrid>
+      {/* KPI Strip */}
+      <InfoCardGrid cols={6} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Gross GTV Vol"
+          value={`₹${gtv.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+          icon={DollarSign}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Total captured volume"
+        />
+        <InfoCard
+          label="Net Collection"
+          value={`₹${netCollection.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+          icon={Landmark}
+          variant="green"
+          loading={isLoading}
+          subtitle="GTV minus refunds"
+        />
+        <InfoCard
+          label="Total Refunded"
+          value={`₹${refundTotal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+          icon={Clock}
+          variant="amber"
+          loading={isLoading}
+          subtitle="Processed refunds"
+        />
+        <InfoCard
+          label="Failed Attempts"
+          value={`₹${failedTotalAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+          icon={ShieldAlert}
+          variant="red"
+          loading={isLoading}
+          subtitle="Declined or timed out"
+        />
+        <InfoCard
+          label="Avg Ticket Value"
+          value={`₹${averageValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+          icon={CreditCard}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Per captured txn"
+        />
+        <InfoCard
+          label="PG Success Rate"
+          value={`${successRate}%`}
+          icon={Activity}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Successful captures"
+        />
+      </InfoCardGrid>
 
-        {/* Tab Filters and Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-3">
-          <FormTabs
-            tabs={tabs}
-            activeTab={activeTab}
-            onChange={(id: any) => setActiveTab(id)}
-          />
-          <div className="flex items-center gap-2">
-            <select
-              value={gatewayFilter}
-              onChange={e => setGatewayFilter(e.target.value)}
-              className="px-2 py-1.5 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-primary h-[34px] font-semibold text-slate-650"
-            >
-              <option value="all">All Gateways</option>
-              <option value="razorpay">Razorpay</option>
-              <option value="stripe">Stripe</option>
-            </select>
-            <div className="relative w-full sm:w-60">
-              <input
-                type="text"
-                placeholder="Search Txn ID, Gate Ref, Ride ID..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-950 focus:ring-1 focus:ring-primary focus:outline-none h-[34px]"
-              />
-            </div>
-          </div>
-        </div>
+      {/* Segmented Status Tabs */}
+      <FinancePillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as TabKey)}
+      />
 
-        {/* Transactions Data Table */}
+      {/* Filter Bar */}
+      <FinanceFilterBar hasActiveFilters={hasFilters} onReset={handleResetFilters}>
+        <FinanceFilterSelect
+          label="Payment Gateway"
+          value={gatewayFilter}
+          onChange={setGatewayFilter}
+          options={[
+            { value: 'all', label: 'All Gateways' },
+            { value: 'razorpay', label: 'Razorpay' },
+            { value: 'stripe', label: 'Stripe' },
+          ]}
+          className="lg:col-span-4"
+        />
+        <FinanceSearchInput
+          label="Search Ledger"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search Transaction ID, Gateway Ref, Ride ID..."
+          className="lg:col-span-8"
+        />
+      </FinanceFilterBar>
+
+      {/* Card-Wrapped DataTable */}
+      <FinanceSectionCard
+        title={`TRANSACTIONS LEDGER (${filteredTxns.length})`}
+        subtitle="Click any row to open quick details popup or inspect the full ledger."
+        icon={<CreditCard className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           columns={columns}
-          data={allTxns}
+          data={filteredTxns}
+          compact={true}
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={handleOpenDetails}
+          resultLabel="transactions"
+          pageSizeOptions={[5, 10, 25, 50]}
         />
+      </FinanceSectionCard>
 
-        {/* Transaction Summary Drawer overlay component */}
-        <TransactionSummaryDrawer
-          isOpen={isDrawerOpen}
-          onClose={() => setIsDrawerOpen(false)}
-          txn={selectedTxn}
-          onViewDetails={id => {
-            setIsDrawerOpen(false)
-            navigate(`/financial-operations/transactions/${id}`)
-          }}
-        />
-      </div>
+      <TransactionDetailsModal
+        txn={selectedTxn}
+        onClose={() => setSelectedTxn(null)}
+        onViewDetails={(id) => navigate(`/financial-operations/transactions/${id}`)}
+        onCreateRefund={(txn) => setRefundRideId(txn.rideId || '')}
+        onCreateDispute={(txn) => setDisputeRideId(txn.rideId || '')}
+      />
+
+      <CreateRefundModal
+        isOpen={refundRideId !== null}
+        initialRideId={refundRideId || ''}
+        initialSource="manual"
+        onClose={() => setRefundRideId(null)}
+        onCreated={(created) => {
+          setSuccessNotice({
+            title: 'Refund Request Created',
+            message: `Refund${created?.refundId ? ` #${created.refundId}` : ''} has been logged from transaction ledger.`,
+            targetPath: created?.id ? `/financial-operations/refunds/${created.id}` : undefined,
+            targetLabel: 'Inspect Refund',
+          })
+          void refetch()
+        }}
+      />
+
+      <CreateDisputeModal
+        isOpen={disputeRideId !== null}
+        initialRideId={disputeRideId || ''}
+        onClose={() => setDisputeRideId(null)}
+        onCreated={(created) => {
+          setSuccessNotice({
+            title: 'Dispute Ticket Logged',
+            message: `Dispute${created?.id ? ` #${created.id}` : ''} has been logged for review.`,
+            targetPath: created?.id ? `/financial-operations/disputes/${created.id}` : undefined,
+            targetLabel: 'Inspect Dispute',
+          })
+          void refetch()
+        }}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+        onPrimaryAction={() => setSuccessNotice(null)}
+        secondaryButtonText={successNotice?.targetLabel}
+        onSecondaryAction={
+          successNotice?.targetPath
+            ? () => {
+                const path = successNotice.targetPath!
+                setSuccessNotice(null)
+                navigate(path)
+              }
+            : undefined
+        }
+      />
     </PageWrapper>
   )
 }

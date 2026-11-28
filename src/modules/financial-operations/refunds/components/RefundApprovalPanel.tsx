@@ -1,7 +1,11 @@
 import React from 'react'
-import type { RefundRequest } from '../types'
-import { Card, CardHeader, CardContent } from '@/shared/components/ui/Card'
 import { ShieldCheck, User, Calendar, CheckSquare } from 'lucide-react'
+import type { RefundRequest } from '../types'
+import {
+  FinanceSectionCard,
+  FinanceSpecList,
+  FinanceSpecRow,
+} from '@/modules/financial-operations/components'
 
 interface RefundApprovalPanelProps {
   request: RefundRequest
@@ -9,95 +13,87 @@ interface RefundApprovalPanelProps {
 
 export const RefundApprovalPanel: React.FC<RefundApprovalPanelProps> = ({ request }) => {
   return (
-    <Card className="premium-card text-left text-xs space-y-4">
-      <CardHeader className="pb-3 border-b border-border">
-        <h3 className="font-black text-slate-800 dark:text-white text-sm flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-emerald-500" />
-          <span>Approval & Settlement Trail</span>
-        </h3>
-      </CardHeader>
-      
-      <CardContent className="p-4 space-y-4">
-        
-        {/* Tier criteria warning */}
-        <div className="p-3 bg-slate-50 dark:bg-slate-900 border rounded-xl leading-normal text-[10px] text-slate-500">
-          <p>
-            <strong className="font-bold text-slate-700">Approval Tier Rules:</strong><br />
-            - Amounts <strong className="font-bold">≤ ₹500.00</strong> require basic Support Agent clearance.<br />
-            - Amounts <strong className="font-bold">&gt; ₹500.00</strong> require Finance Manager escalation.
-          </p>
-        </div>
+    <FinanceSectionCard
+      title="Approval & Settlement Trail"
+      subtitle="Tier criteria and verified operator review timestamps"
+      icon={<ShieldCheck className="w-4 h-4" />}
+      bodyClassName="p-4 sm:p-5 space-y-4"
+    >
+      {/* Tier criteria notice */}
+      <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-xl leading-relaxed text-xs text-slate-600 dark:text-slate-300">
+        <p className="font-bold text-[#1F2B6D] dark:text-white mb-1">Approval Tier Rules</p>
+        <p>• Amounts ≤ ₹500.00 require basic Support Agent clearance.</p>
+        <p>• Amounts &gt; ₹500.00 require Finance Manager escalation.</p>
+      </div>
 
-        {/* Review Stage */}
-        <div className="space-y-2 border-b pb-3 border-border">
-          <p className="font-bold text-slate-800 dark:text-slate-150 flex items-center gap-1.5 uppercase tracking-wider text-[10px]">
-            <CheckSquare className="h-3.5 w-3.5 text-indigo-500" />
-            <span>1. Review Stage</span>
-          </p>
-          {request.reviewedAt ? (
-            <div className="space-y-1.5 font-medium pl-5 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Reviewer:</span>
-                <span className="text-slate-800 dark:text-white flex items-center gap-1 font-bold">
-                  <User className="h-3 w-3 text-slate-400" />
-                  {request.reviewedBy}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Reviewed Date:</span>
-                <span className="text-slate-800 dark:text-white font-mono flex items-center gap-1">
-                  <Calendar className="h-3 w-3 text-slate-400" />
-                  {new Date(request.reviewedAt).toLocaleDateString('en-IN')}
-                </span>
-              </div>
-              {request.approvedAmount !== undefined && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Approved Value:</span>
-                  <strong className="text-primary font-mono">₹{request.approvedAmount.toFixed(2)}</strong>
-                </div>
-              )}
-              {request.notes && (
-                <div className="space-y-0.5">
-                  <span className="text-slate-500">Reviewer Notes:</span>
-                  <p className="text-slate-600 italic">"{request.notes}"</p>
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-slate-400 italic pl-5 font-semibold text-[10px]">Pending operator review logs.</p>
-          )}
-        </div>
+      {/* Review Stage */}
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#1F2B6D] dark:text-slate-300 flex items-center gap-1.5 px-1">
+          <CheckSquare className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>1. Review Stage</span>
+        </p>
+        {request.reviewedAt ? (
+          <FinanceSpecList>
+            <FinanceSpecRow
+              icon={<User className="w-3.5 h-3.5" />}
+              label="Reviewer"
+              value={request.reviewedBy || 'N/A'}
+            />
+            <FinanceSpecRow
+              icon={<Calendar className="w-3.5 h-3.5" />}
+              label="Reviewed Date"
+              value={new Date(request.reviewedAt).toLocaleDateString('en-IN')}
+              valueClassName="font-mono"
+            />
+            {request.approvedAmount !== undefined && (
+              <FinanceSpecRow
+                highlight
+                label="Approved Value"
+                value={`₹${request.approvedAmount.toFixed(2)}`}
+                valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400"
+              />
+            )}
+            {request.notes && (
+              <FinanceSpecRow
+                label="Reviewer Notes"
+                value={<span className="italic font-medium text-slate-600 dark:text-slate-300">&ldquo;{request.notes}&rdquo;</span>}
+              />
+            )}
+          </FinanceSpecList>
+        ) : (
+          <div className="px-4 py-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-400 dark:text-slate-500">
+            Pending operator review logs.
+          </div>
+        )}
+      </div>
 
-        {/* Payout Stage */}
-        <div className="space-y-2">
-          <p className="font-bold text-slate-800 dark:text-slate-150 flex items-center gap-1.5 uppercase tracking-wider text-[10px]">
-            <CheckSquare className="h-3.5 w-3.5 text-indigo-500" />
-            <span>2. Payout Stage</span>
-          </p>
-          {request.processedAt ? (
-            <div className="space-y-1.5 font-medium pl-5 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Processor:</span>
-                <span className="text-slate-800 dark:text-white flex items-center gap-1 font-bold">
-                  <User className="h-3 w-3 text-slate-400" />
-                  {request.processedBy}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Processing Date:</span>
-                <span className="text-slate-800 dark:text-white font-mono flex items-center gap-1">
-                  <Calendar className="h-3 w-3 text-slate-400" />
-                  {new Date(request.processedAt).toLocaleDateString('en-IN')}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <p className="text-slate-400 italic pl-5 font-semibold text-[10px]">Pending payout settlement logs.</p>
-          )}
-        </div>
-
-      </CardContent>
-    </Card>
+      {/* Payout Stage */}
+      <div className="space-y-2.5">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#1F2B6D] dark:text-slate-300 flex items-center gap-1.5 px-1">
+          <CheckSquare className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>2. Payout Stage</span>
+        </p>
+        {request.processedAt ? (
+          <FinanceSpecList>
+            <FinanceSpecRow
+              icon={<User className="w-3.5 h-3.5" />}
+              label="Processor"
+              value={request.processedBy || 'N/A'}
+            />
+            <FinanceSpecRow
+              icon={<Calendar className="w-3.5 h-3.5" />}
+              label="Processing Date"
+              value={new Date(request.processedAt).toLocaleDateString('en-IN')}
+              valueClassName="font-mono"
+            />
+          </FinanceSpecList>
+        ) : (
+          <div className="px-4 py-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-400 dark:text-slate-500">
+            Pending payout settlement logs.
+          </div>
+        )}
+      </div>
+    </FinanceSectionCard>
   )
 }
 

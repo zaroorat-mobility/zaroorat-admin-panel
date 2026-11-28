@@ -1,7 +1,6 @@
-import React, { useState } from 'react'
-import { Card, CardHeader, CardContent } from '@/shared/components/ui/Card'
-import { Button } from '@/shared/components/ui/Button'
-import { X, CheckCircle } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import { CheckCircle } from 'lucide-react'
+import { FormModal, EXECUTIVE_TEXTAREA_CLASS } from '@/shared/components/executive'
 
 interface ResolutionModalProps {
   isOpen: boolean
@@ -20,70 +19,49 @@ export const ResolutionModal: React.FC<ResolutionModalProps> = ({
   title,
   description,
   confirmText = 'Confirm Resolution',
-  loading
+  loading = false,
 }) => {
   const [notes, setNotes] = useState('')
 
-  if (!isOpen) return null
+  useEffect(() => {
+    if (!isOpen) return
+    setNotes('')
+  }, [isOpen])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!notes.trim()) return
-    onConfirm(notes)
-    setNotes('')
+    onConfirm(notes.trim())
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <Card className="w-full max-w-md premium-card bg-white dark:bg-slate-950 text-left">
-        <CardHeader className="border-b border-border pb-3 flex justify-between items-center">
-          <div className="flex items-center gap-2">
-            <span className="p-1 rounded bg-emerald-500/10 text-emerald-500">
-              <CheckCircle className="h-4 w-4" />
-            </span>
-            <h3 className="font-black text-slate-800 dark:text-white text-sm">{title}</h3>
-          </div>
-          <button onClick={onCancel} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">
-            <X className="h-4 w-4 text-slate-500" />
-          </button>
-        </CardHeader>
-        <form onSubmit={handleSubmit}>
-          <CardContent className="p-5 space-y-4 text-xs">
-            <p className="text-slate-500 font-medium">{description}</p>
-            
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-450 uppercase">Resolution / Closure Summary</label>
-              <textarea
-                required
-                rows={3}
-                placeholder="Explain the final action taken to resolve this ticket..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full p-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-900 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onCancel}
-                className="h-9 px-4 text-xs font-semibold"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={loading || !notes.trim()}
-                className="h-9 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white"
-              >
-                {loading ? 'Processing...' : confirmText}
-              </Button>
-            </div>
-          </CardContent>
-        </form>
-      </Card>
-    </div>
+    <FormModal
+      isOpen={isOpen}
+      onClose={onCancel}
+      icon={<CheckCircle className="w-5 h-5" />}
+      title={title}
+      subtitle={description}
+      maxWidthClass="max-w-lg"
+      onSubmit={handleSubmit}
+      submitLabel={loading ? 'Processing…' : confirmText}
+      submitTone="emerald"
+      isSubmitting={loading}
+      submitDisabled={!notes.trim()}
+    >
+      <div className="space-y-1.5">
+        <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+          Resolution / Closure Summary <span className="text-rose-500">*</span>
+        </label>
+        <textarea
+          required
+          rows={3}
+          placeholder="Explain the final action taken to resolve this ticket..."
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className={EXECUTIVE_TEXTAREA_CLASS}
+        />
+      </div>
+    </FormModal>
   )
 }
 
