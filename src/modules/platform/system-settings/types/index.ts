@@ -61,6 +61,7 @@ export interface RideSettings {
   arrivalRequiredFixes?: SettingField<number>
   dispatchMaxRounds?: SettingField<number>
   dispatchMaxAttemptedDrivers?: SettingField<number>
+  commissionMinOnlineBalance?: SettingField<number>
 }
 
 export interface UpdateRideSettingsBody {
@@ -77,6 +78,7 @@ export interface UpdateRideSettingsBody {
   arrivalRequiredFixes?: number
   dispatchMaxRounds?: number
   dispatchMaxAttemptedDrivers?: number
+  commissionMinOnlineBalance?: number
 }
 
 export interface OtpSettings {

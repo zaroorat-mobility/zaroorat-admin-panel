@@ -29,31 +29,31 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   const [phoneNumber, setPhoneNumber] = useState('')
   const [email, setEmail] = useState('')
   const [dateOfBirth, setDateOfBirth] = useState('')
-  const [gender, setGender] = useState('Male')
-  const [bloodGroup, setBloodGroup] = useState('A+')
-  const [drivingExperience, setDrivingExperience] = useState('3 yrs')
-  const [language, setLanguage] = useState('KS')
-  const [cityLocation, setCityLocation] = useState('banglora, sringge, j and k')
+  const [gender, setGender] = useState('')
+  const [bloodGroup, setBloodGroup] = useState('')
+  const [drivingExperience, setDrivingExperience] = useState('')
+  const [language, setLanguage] = useState('')
+  const [cityLocation, setCityLocation] = useState('')
   const [address, setAddress] = useState('')
 
   // Emergency contact states
   const [emergencyName, setEmergencyName] = useState('')
   const [emergencyContact, setEmergencyContact] = useState('')
-  const [emergencyRelationship, setEmergencyRelationship] = useState('Father')
+  const [emergencyRelationship, setEmergencyRelationship] = useState('')
 
   // Vehicle info states
   const [vehicleMake, setVehicleMake] = useState('')
   const [vehicleModel, setVehicleModel] = useState('')
   const [registrationPlate, setRegistrationPlate] = useState('')
-  const [vehicleType, setVehicleType] = useState('bike')
-  const [vehicleColor, setVehicleColor] = useState('White')
-  const [manufacturingYear, setManufacturingYear] = useState('2011')
-  const [fuelType, setFuelType] = useState('Petrol')
-  const [permitType, setPermitType] = useState('Commercial')
+  const [vehicleType, setVehicleType] = useState('')
+  const [vehicleColor, setVehicleColor] = useState('')
+  const [manufacturingYear, setManufacturingYear] = useState('')
+  const [fuelType, setFuelType] = useState('')
+  const [permitType, setPermitType] = useState('')
 
   // Status & Access & Bank states
   const [driverStatus, setDriverStatus] = useState('active')
-  const [billingMode, setBillingMode] = useState('commission')
+  const [billingMode, setBillingMode] = useState('')
   const [bankName, setBankName] = useState('')
   const [accountHolderName, setAccountHolderName] = useState('')
   const [accountNumber, setAccountNumber] = useState('')
@@ -73,13 +73,13 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
       setPhoneNumber(d.mobileNumber || d.phone || '')
       setEmail(d.email || '')
       setDateOfBirth(d.dateOfBirth ? d.dateOfBirth.slice(0, 10) : '')
-      setGender(d.gender || 'Male')
-      setBloodGroup(d.bloodGroup || 'O+')
+      setGender(d.gender || '')
+      setBloodGroup(d.bloodGroup || '')
       setDrivingExperience(
         d.drivingExperience ||
           (d.drivingExperienceYears != null ? `${d.drivingExperienceYears} yrs` : ''),
       )
-      setLanguage(d.preferredLanguage || 'EN')
+      setLanguage(d.preferredLanguage || '')
       setCityLocation(d.city ? (d.state ? `${d.city}, ${d.state}` : d.city) : '')
       setAddress(
         [d.addressLine1, d.addressLine2, d.city, d.state, d.postcode]
@@ -101,7 +101,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
       setEmergencyRelationship(
         d.emergencyContactRelationship ||
           d.emergencyContacts?.[0]?.relationship ||
-          'Family',
+          '',
       )
 
       setVehicleMake(d.vehicle?.brand || d.vehicle?.make || d.vehicleMake || '')
@@ -112,7 +112,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
           d.registrationPlate ||
           '',
       )
-      setVehicleType(d.vehicle?.vehicleType || d.vehicle?.category || d.vehicleType || 'bike')
+      setVehicleType(d.vehicle?.vehicleType || d.vehicle?.category || d.vehicleType || '')
       setVehicleColor(d.vehicle?.color || '')
       setManufacturingYear(
         d.vehicle?.manufacturingYear
@@ -121,11 +121,11 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
             ? String(d.vehicle.yearOfManufacture)
             : '',
       )
-      setFuelType(d.vehicle?.fuelType || 'Petrol')
-      setPermitType(d.vehicle?.permitNo || 'Commercial')
+      setFuelType(d.vehicle?.fuelType || '')
+      setPermitType(d.vehicle?.permitNo || '')
 
       setDriverStatus(d.driverStatus || (d.applicationStatus === 'approved' ? 'active' : 'pending'))
-      setBillingMode(d.paymentModel?.toLowerCase() || 'commission')
+      setBillingMode(d.paymentModel?.toLowerCase() || '')
       const rawBankName =
         d.bankAccounts?.[0]?.bankName || d.bankAccount?.bankName || d.bankName || ''
       setBankName(rawBankName.toLowerCase() === 'bank' ? '' : rawBankName)
@@ -191,7 +191,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
         registrationPlate,
         vehicleType,
         driverStatus,
-        paymentModel: billingMode.toUpperCase(),
+        ...(billingMode ? { paymentModel: billingMode.toUpperCase() } : {}),
         ...(bankName.trim() ||
         accountHolderName.trim() ||
         ifscCode.trim() ||
@@ -383,6 +383,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
                       onChange={(e) => setGender(e.target.value)}
                       className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
                     >
+                      <option value="">Select gender</option>
                       <option value="Male">Male</option>
                       <option value="Female">Female</option>
                       <option value="Other">Other</option>
@@ -402,6 +403,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
                       onChange={(e) => setBloodGroup(e.target.value)}
                       className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
                     >
+                      <option value="">Select blood group</option>
                       <option value="A+">A+</option>
                       <option value="B+">B+</option>
                       <option value="O+">O+</option>
@@ -440,6 +442,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
                       onChange={(e) => setLanguage(e.target.value)}
                       className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
                     >
+                      <option value="">Select language</option>
                       <option value="KS">Kashmiri (KS)</option>
                       <option value="English, Hindi, Urdu">English, Hindi, Urdu</option>
                       <option value="English, Kashmiri">English, Kashmiri</option>
@@ -536,6 +539,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
                       onChange={(e) => setVehicleType(e.target.value)}
                       className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
                     >
+                      <option value="">Select vehicle type</option>
                       <option value="bike">Bike / Motorcycle</option>
                       <option value="auto">Auto Rickshaw</option>
                       <option value="cab">Cab / Car</option>
@@ -619,6 +623,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
                       onChange={(e) => setFuelType(e.target.value)}
                       className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
                     >
+                      <option value="">Select fuel type</option>
                       <option value="Petrol">Petrol</option>
                       <option value="Diesel">Diesel</option>
                       <option value="CNG">CNG</option>

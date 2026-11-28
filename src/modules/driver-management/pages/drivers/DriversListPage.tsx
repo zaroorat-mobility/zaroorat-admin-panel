@@ -115,10 +115,12 @@ export const DriversListPage: React.FC = () => {
   }
 
   const getCategoryText = (type?: string) => {
-    const t = (type || '').toLowerCase()
+    const t = (type || '').trim().toLowerCase()
+    if (!t) return '-'
     if (t === 'auto') return 'Auto'
     if (t === 'bike') return 'Bike'
-    return 'Cab'
+    if (t === 'cab') return 'Cab'
+    return t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
   }
 
   const formatPhoneNumber = (phone?: string) => {

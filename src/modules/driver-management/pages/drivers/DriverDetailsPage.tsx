@@ -27,20 +27,13 @@ import {
   SuspendDriverModal,
 } from '../../components'
 import { getFileReadUrl } from '@/shared/services/file-upload.service'
+import { FileImage } from '@/shared/components/FileImage'
 import { isFileId, resolveFileRef } from '@/shared/utils/file-ref'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
-import carMainShowcase from '@/assets/images/vehicle-showcase/car-main.png'
-import photoFrontShowcase from '@/assets/images/vehicle-showcase/photo-front.png'
-import photoRearShowcase from '@/assets/images/vehicle-showcase/photo-rear.png'
-import photoSideShowcase from '@/assets/images/vehicle-showcase/photo-side.png'
-import photoInteriorShowcase from '@/assets/images/vehicle-showcase/photo-interior.png'
-import docRcShowcase from '@/assets/images/vehicle-showcase/doc-rc.png'
-import docInsShowcase from '@/assets/images/vehicle-showcase/doc-insurance.png'
-import docPucShowcase from '@/assets/images/vehicle-showcase/doc-puc.png'
-import docPermitShowcase from '@/assets/images/vehicle-showcase/doc-permit.png'
+import { formatRemainingValidity, resolveVehicleGallery } from '../../utils/vehicle-media'
 import {
   Car,
   FileText,
@@ -65,7 +58,6 @@ import {
   MoreVertical,
   Download,
   Smartphone,
-  Key,
   MessageSquare,
   Power,
   Pause,
@@ -75,9 +67,6 @@ import {
   Eye,
   RefreshCw,
   Crown,
-  Send,
-  PauseCircle,
-  X,
   Zap,
   Receipt,
 } from 'lucide-react'
@@ -291,7 +280,10 @@ export const DriverDetailsPage: React.FC = () => {
       ? new Date(driver.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
       : '—'
   const driverCode = driver.driverCode || '—'
-  const driverRating = driver.ratingAvg != null ? Number(driver.ratingAvg).toFixed(1) : '5.0'
+  const driverRating =
+    driver.ratingAvg != null && Number(driver.ratingAvg) > 0
+      ? Number(driver.ratingAvg).toFixed(1)
+      : '—'
   const driverRides = driver.totalTrips != null ? driver.totalTrips : 0
   const commissionWalletBalance =
     driver.commissionWallet?.balance != null
@@ -302,6 +294,17 @@ export const DriverDetailsPage: React.FC = () => {
           ? Number(driver.walletBalance)
           : 0
   const driverWallet = commissionWalletBalance
+  const walletLedgerEntries =
+    driver.commissionLedger && driver.commissionLedger.length > 0
+      ? driver.commissionLedger
+      : driver.ledger || []
+  const totalAddedBalance = walletLedgerEntries
+    .filter((entry) => Number(entry.amount) > 0)
+    .reduce((sum, entry) => sum + Number(entry.amount), 0)
+  const totalDeductedBalance = walletLedgerEntries
+    .filter((entry) => Number(entry.amount) < 0)
+    .reduce((sum, entry) => sum + Math.abs(Number(entry.amount)), 0)
+  const pendingDeductionsBalance = Number(driver.outstandingDues ?? 0)
   const driverVehicleType = driver.vehicle?.vehicleType || driver.vehicleType || '—'
   const driverMakeModel = driver.vehicle?.brand
     ? `${driver.vehicle.brand} ${driver.vehicle.model || ''}`.trim()
@@ -310,16 +313,9 @@ export const DriverDetailsPage: React.FC = () => {
   const driverColor = driver.vehicle?.color || '—'
   const driverYear = driver.vehicle?.manufacturingYear || '—'
 
-  // Resolve vehicle front photo: uploaded document -> vehicle images -> showcase fallback
-  const vehiclePhotoDoc = (driver.documents ?? []).find((d) =>
-    /vehicle_photo/i.test(d.docType),
-  )
-  const driverVehiclePhoto =
-    driver.vehicle?.photoUrl ||
-    (driver.vehicle as any)?.images?.find((img: any) => img.imageType === 'FRONT')?.imageUrl ||
-    (driver.vehicle as any)?.images?.[0]?.imageUrl ||
-    (vehiclePhotoDoc ? resolveFileRef(vehiclePhotoDoc.fileUrl, vehiclePhotoDoc.fileId) : undefined) ||
-    photoFrontShowcase
+  // Resolve uploaded vehicle photos without placeholder image fallbacks
+  const vehicleGallery = resolveVehicleGallery(driver.vehicle, driver.documents)
+  const driverVehiclePhoto = vehicleGallery.primaryPhoto
   const driverAddress = [
     driver.addressLine1,
     (driver as any).addressLine2,
@@ -585,38 +581,6 @@ export const DriverDetailsPage: React.FC = () => {
                   <Plus className="w-4 h-4" />
                   <span>Top Up Wallet</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Wallet Statement Export', `Exporting statement for ${driver.driverName || 'driver'}`)}
-                  className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                >
-                  <FileText className="w-4 h-4" />
-                  <span>View Full Statement</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Reminder Sent', 'Low balance top-up notification sent to driver')}
-                  className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Send Balance Reminder</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Deductions Paused', 'Commission per-ride deductions placed on hold')}
-                  className="w-full bg-amber-50 hover:bg-amber-100/70 dark:bg-amber-950/20 dark:hover:bg-amber-950/40 active:scale-[0.98] text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                >
-                  <PauseCircle className="w-4 h-4" />
-                  <span>Pause Deductions</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Ledger Reconciled', 'Wallet ledger verified with payment gateway')}
-                  className="w-full bg-rose-50 hover:bg-rose-100/70 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 active:scale-[0.98] text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4 stroke-[2.5]" />
-                  <span>Reconcile Ledger</span>
-                </button>
               </div>
             </div>
           </div>
@@ -724,14 +688,7 @@ export const DriverDetailsPage: React.FC = () => {
                           {txId ? (txId.length > 14 ? `${txId.slice(0, 12)}…` : txId) : '—'}
                         </TableCell>
                         <TableCell className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => showSuccess(`Downloading receipt for ${txId}`)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-[#1F2B6D] dark:text-blue-300 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-800 transition cursor-pointer shadow-2xs"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>View</span>
-                          </button>
+                          <span className="text-slate-400 text-xs">—</span>
                         </TableCell>
                       </TableRow>
                     )
@@ -831,7 +788,7 @@ export const DriverDetailsPage: React.FC = () => {
 
   const tabs: Array<{ id: DriverTab; label: string; icon: any; count?: number }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'documents', label: 'Documents', icon: FileText, count: driver.documents?.length || 8 },
+    { id: 'documents', label: 'Documents', icon: FileText, count: driver.documents?.length ?? 0 },
     { id: 'vehicle', label: 'Vehicle', icon: Car },
     ...(hasSubscriptionData
       ? [
@@ -1293,7 +1250,11 @@ export const DriverDetailsPage: React.FC = () => {
                 fuelType={driver.vehicle?.fuelType}
                 permitType={driver.vehicle?.permitNo ? 'Commercial' : undefined}
                 photoUrl={driverVehiclePhoto}
-                onPreviewPhoto={() => openPreview(driverVehiclePhoto, `${driverMakeModel} - ${driverRegPlate}`)}
+                onPreviewPhoto={
+                  driverVehiclePhoto
+                    ? () => openPreview(driverVehiclePhoto, `${driverMakeModel} - ${driverRegPlate}`)
+                    : undefined
+                }
                 editLabel="Edit"
                 onEdit={() => {
                   setEditInitialTab('vehicle')
@@ -1407,15 +1368,21 @@ export const DriverDetailsPage: React.FC = () => {
                 <div className="space-y-2 pt-1 text-xs">
                   <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 font-medium">Total Added</span>
-                    <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">₹ 5,000.00</span>
+                    <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">
+                      ₹ {totalAddedBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 font-medium">Total Deducted</span>
-                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">₹ 3,750.00</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">
+                      ₹ {totalDeductedBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between py-1">
                     <span className="text-slate-500 font-medium">Pending Deductions</span>
-                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">₹ 0.00</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">
+                      ₹ {pendingDeductionsBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1446,26 +1413,7 @@ export const DriverDetailsPage: React.FC = () => {
                     </div>
                   </button>
 
-                  {/* 2. Reset Password */}
-                  <button
-                    type="button"
-                    onClick={() => showSuccess('Password Reset', 'Password reset instructions sent to driver')}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <Key className="w-[18px] h-[18px]" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
-                        Reset Password
-                      </p>
-                      <p className="text-[11px] text-slate-400 leading-tight truncate">
-                        Send reset code
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 3. Suspend Driver */}
+                  {/* 2. Suspend Driver */}
                   <button
                     type="button"
                     disabled={!canSuspend}
@@ -1628,80 +1576,123 @@ export const DriverDetailsPage: React.FC = () => {
                       {/* Content: Left Car Image + Right 2-Column Key-Value List */}
                       <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start pt-1">
                         {/* Car Preview Image */}
-                        <div className="w-40 sm:w-44 h-32 sm:h-36 shrink-0 flex items-center justify-center p-1 self-center sm:self-start">
-                          <img
-                            src={carMainShowcase}
+                        <div
+                          className={cn(
+                            'w-40 sm:w-44 h-32 sm:h-36 shrink-0 flex items-center justify-center rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-center sm:self-start',
+                            driverVehiclePhoto && 'cursor-pointer group',
+                          )}
+                          onClick={
+                            driverVehiclePhoto
+                              ? () => openPreview(driverVehiclePhoto, `${driverMakeModel} - ${driverRegPlate}`)
+                              : undefined
+                          }
+                        >
+                          <FileImage
+                            src={driverVehiclePhoto}
                             alt="Vehicle"
-                            className="w-full h-full object-contain cursor-pointer transition-transform hover:scale-105"
-                            onClick={() => openPreview(carMainShowcase, `${driverMakeModel} - ${driverRegPlate}`)}
+                            className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                            fallback={
+                              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1.5 p-2 text-center">
+                                <Car className="w-7 h-7 opacity-60" />
+                                <span className="text-[11px] font-medium">No photo uploaded</span>
+                              </div>
+                            }
                           />
                         </div>
 
-                        {/* Specifications 2-Column List matching Image 1 */}
+                        {/* Specifications 2-Column List */}
                         <div className="flex-1 grid grid-cols-[115px_1fr] sm:grid-cols-[120px_1fr] gap-x-2 gap-y-1.5 text-xs min-w-0 w-full">
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Vehicle Type</span>
                           <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 capitalize">
                             <Car className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
-                            {driverVehicleType || 'N/A'}
+                            {driverVehicleType || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Make & Model</span>
                           <span className="font-bold text-slate-900 dark:text-white truncate">
-                            {driverMakeModel || 'N/A'}
+                            {driverMakeModel || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Registration No.</span>
                           <div className="flex items-center gap-1.5 font-bold font-mono text-slate-900 dark:text-white">
-                            <span>{driverRegPlate || 'N/A'}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(driverRegPlate || '')
-                                showSuccess('Copied', 'Registration number copied to clipboard')
-                              }}
-                              title="Copy Registration Number"
-                              className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors p-0.5 rounded cursor-pointer"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
+                            <span>{driverRegPlate || '—'}</span>
+                            {driverRegPlate && driverRegPlate !== '—' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(driverRegPlate)
+                                  showSuccess('Copied', 'Registration number copied to clipboard')
+                                }}
+                                title="Copy Registration Number"
+                                className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors p-0.5 rounded cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Year</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driverYear || '2021'}
+                            {driverYear || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Color</span>
                           <span className="font-bold text-slate-900 dark:text-white capitalize">
-                            {driverColor || 'White'}
+                            {driverColor || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Fuel Type</span>
                           <span className="font-bold text-slate-900 dark:text-white capitalize">
-                            {(driver.vehicle as any)?.fuelType || 'Petrol'}
+                            {driver.vehicle?.fuelType || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Seating Capacity</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driver.vehicle?.seatsCapacity != null ? driver.vehicle.seatsCapacity : '4'}
+                            {driver.vehicle?.seatsCapacity != null ? driver.vehicle.seatsCapacity : '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Permit Type</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driver.vehicle?.permitNo ? 'Commercial' : 'Commercial'}
+                            {driver.vehicle?.permitNo ? `Commercial (${driver.vehicle.permitNo})` : '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Vehicle Status</span>
                           <div>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                              Active
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+                                driver.isBlocked || driver.verificationStatus === 'REJECTED'
+                                  ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200/50'
+                                  : driver.isSuspended || driver.verificationStatus === 'PENDING'
+                                    ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/50'
+                                    : 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/50',
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  'w-1.5 h-1.5 rounded-full',
+                                  driver.isBlocked || driver.verificationStatus === 'REJECTED'
+                                    ? 'bg-rose-500'
+                                    : driver.isSuspended || driver.verificationStatus === 'PENDING'
+                                      ? 'bg-amber-500'
+                                      : 'bg-[#10B981]',
+                                )}
+                              />
+                              {driver.isBlocked
+                                ? 'Blocked'
+                                : driver.isSuspended
+                                  ? 'Suspended'
+                                  : driver.verificationStatus === 'PENDING'
+                                    ? 'Pending Review'
+                                    : driver.verificationStatus === 'REJECTED'
+                                      ? 'Rejected'
+                                      : 'Active'}
                             </span>
                           </div>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Added On</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driverJoined || '12 Jan 2026'}
+                            {driverJoined || '—'}
                           </span>
                         </div>
                       </div>
@@ -1731,70 +1722,128 @@ export const DriverDetailsPage: React.FC = () => {
                         </button>
                       </div>
 
-                      {/* Photo Gallery Grid matching Image 1 */}
+                      {/* Photo Gallery Grid */}
                       <div className="grid grid-cols-12 gap-2 h-[200px] pt-1">
                         {/* Main Front Photo (Left 7 cols) */}
                         <div
-                          className="col-span-7 h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                          onClick={() => openPreview(photoFrontShowcase, 'Vehicle Front View - ' + driverRegPlate)}
+                          className={cn(
+                            'col-span-7 h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                            vehicleGallery.frontPhoto && 'group cursor-pointer',
+                          )}
+                          onClick={
+                            vehicleGallery.frontPhoto
+                              ? () => openPreview(vehicleGallery.frontPhoto!, `Vehicle Front View - ${driverRegPlate}`)
+                              : undefined
+                          }
                         >
-                          <img
-                            src={photoFrontShowcase}
+                          <FileImage
+                            src={vehicleGallery.frontPhoto}
                             alt="Vehicle Front"
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            fallback={
+                              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1 p-2 text-center">
+                                <Car className="w-5 h-5 opacity-60" />
+                                <span className="text-[10.5px] font-medium">Front not uploaded</span>
+                              </div>
+                            }
                           />
-                          <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold">
-                            <Eye className="w-4 h-4 mr-1.5" /> View Front Photo
-                          </div>
+                          {vehicleGallery.frontPhoto && (
+                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold">
+                              <Eye className="w-4 h-4 mr-1.5" /> View Front Photo
+                            </div>
+                          )}
                         </div>
 
                         {/* Right 5 cols: Rear (top) + Side / Interior (bottom) */}
                         <div className="col-span-5 flex flex-col gap-2 h-full">
                           {/* Rear Photo */}
                           <div
-                            className="h-[96px] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                            onClick={() => openPreview(photoRearShowcase, 'Vehicle Rear View - ' + driverRegPlate)}
+                            className={cn(
+                              'h-[96px] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                              vehicleGallery.rearPhoto && 'group cursor-pointer',
+                            )}
+                            onClick={
+                              vehicleGallery.rearPhoto
+                                ? () => openPreview(vehicleGallery.rearPhoto!, `Vehicle Rear View - ${driverRegPlate}`)
+                                : undefined
+                            }
                           >
-                            <img
-                              src={photoRearShowcase}
+                            <FileImage
+                              src={vehicleGallery.rearPhoto}
                               alt="Vehicle Rear"
                               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              fallback={
+                                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-0.5 p-1 text-center">
+                                  <Car className="w-4 h-4 opacity-60" />
+                                  <span className="text-[10px] font-medium">Rear not uploaded</span>
+                                </div>
+                              }
                             />
-                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-semibold">
-                              <Eye className="w-3.5 h-3.5 mr-1" /> View Rear
-                            </div>
+                            {vehicleGallery.rearPhoto && (
+                              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-semibold">
+                                <Eye className="w-3.5 h-3.5 mr-1" /> View Rear
+                              </div>
+                            )}
                           </div>
 
                           {/* Side + Interior Thumbnails */}
                           <div className="grid grid-cols-2 gap-2 flex-1">
                             {/* Side Angle */}
                             <div
-                              className="h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                              onClick={() => openPreview(photoSideShowcase, 'Vehicle Side View - ' + driverRegPlate)}
+                              className={cn(
+                                'h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                                vehicleGallery.sidePhoto && 'group cursor-pointer',
+                              )}
+                              onClick={
+                                vehicleGallery.sidePhoto
+                                  ? () => openPreview(vehicleGallery.sidePhoto!, `Vehicle Side View - ${driverRegPlate}`)
+                                  : undefined
+                              }
                             >
-                              <img
-                                src={photoSideShowcase}
+                              <FileImage
+                                src={vehicleGallery.sidePhoto}
                                 alt="Vehicle Side"
                                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                fallback={
+                                  <div className="w-full h-full flex items-center justify-center text-slate-400 p-1 text-center">
+                                    <span className="text-[9.5px] font-medium">Side N/A</span>
+                                  </div>
+                                }
                               />
-                              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
-                                Side
-                              </div>
+                              {vehicleGallery.sidePhoto && (
+                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
+                                  Side
+                                </div>
+                              )}
                             </div>
 
                             {/* Interior Angle */}
                             <div
-                              className="h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                              onClick={() => openPreview(photoInteriorShowcase, 'Vehicle Interior - ' + driverRegPlate)}
+                              className={cn(
+                                'h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                                vehicleGallery.interiorPhoto && 'group cursor-pointer',
+                              )}
+                              onClick={
+                                vehicleGallery.interiorPhoto
+                                  ? () => openPreview(vehicleGallery.interiorPhoto!, `Vehicle Interior - ${driverRegPlate}`)
+                                  : undefined
+                              }
                             >
-                              <img
-                                src={photoInteriorShowcase}
+                              <FileImage
+                                src={vehicleGallery.interiorPhoto}
                                 alt="Vehicle Interior"
                                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                fallback={
+                                  <div className="w-full h-full flex items-center justify-center text-slate-400 p-1 text-center">
+                                    <span className="text-[9.5px] font-medium">Interior N/A</span>
+                                  </div>
+                                }
                               />
-                              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
-                                Interior
-                              </div>
+                              {vehicleGallery.interiorPhoto && (
+                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
+                                  Interior
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1973,45 +2022,45 @@ export const DriverDetailsPage: React.FC = () => {
                     {[
                       {
                         id: 'rc',
+                        pattern: /^rc$/i,
                         title: 'RC Certificate',
-                        thumb: docRcShowcase,
-                        expiry: '15 Mar 2028',
-                        duration: '2 years left',
-                        durationTone: 'emerald' as const,
+                        vehicleExpiry: undefined as string | undefined,
                       },
                       {
                         id: 'insurance',
+                        pattern: /insurance/i,
                         title: 'Vehicle Insurance',
-                        thumb: docInsShowcase,
-                        expiry: '20 Apr 2027',
-                        duration: '1 year left',
-                        durationTone: 'amber' as const,
+                        vehicleExpiry: driver.vehicle?.insuranceExpiry,
                       },
                       {
                         id: 'puc',
+                        pattern: /puc|pollution/i,
                         title: 'PUC Certificate',
-                        thumb: docPucShowcase,
-                        expiry: '18 Feb 2027',
-                        duration: '1 year left',
-                        durationTone: 'amber' as const,
+                        vehicleExpiry: driver.vehicle?.pollutionExpiry,
                       },
                       {
                         id: 'permit',
+                        pattern: /permit/i,
                         title: 'Commercial Permit',
-                        thumb: docPermitShowcase,
-                        expiry: '10 Nov 2028',
-                        duration: '2 years left',
-                        durationTone: 'emerald' as const,
+                        vehicleExpiry: driver.vehicle?.permitExpiry,
                       },
                     ].map((doc) => {
-                      const matchedDoc = (driver.documents ?? []).find((d) =>
-                        new RegExp(doc.id, 'i').test(d.docType),
-                      )
-                      const fileRef = resolveFileRef(matchedDoc?.fileUrl, matchedDoc?.fileId)
-                      const displayThumb = fileRef || doc.thumb
-                      const displayExpiry = matchedDoc?.expiryDate
-                        ? new Date(matchedDoc.expiryDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-                        : doc.expiry
+                      const matchedDoc = (driver.documents ?? []).find((d) => doc.pattern.test(d.docType))
+                      const fileRef = resolveFileRef(matchedDoc?.fileUrl, matchedDoc?.fileId) || undefined
+                      const rawExpiry = matchedDoc?.expiryDate || doc.vehicleExpiry
+                      const displayExpiry = rawExpiry
+                        ? new Date(rawExpiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+                        : '—'
+                      const validity = formatRemainingValidity(rawExpiry)
+                      const rawStatus = matchedDoc?.verifyStatus
+                      const statusMeta =
+                        rawStatus === 'approved'
+                          ? { label: 'Verified', cls: 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/50', dot: 'bg-[#10B981]' }
+                          : rawStatus === 'rejected' || rawStatus === 'reupload_requested'
+                            ? { label: 'Rejected', cls: 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200/50', dot: 'bg-rose-500' }
+                            : matchedDoc
+                              ? { label: 'Pending Review', cls: 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/50', dot: 'bg-amber-500' }
+                              : { label: 'Not Uploaded', cls: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700', dot: 'bg-slate-400' }
 
                       return (
                         <div
@@ -2021,13 +2070,17 @@ export const DriverDetailsPage: React.FC = () => {
                           {/* Card Top: Thumbnail + Title & Status */}
                           <div className="flex items-start gap-3">
                             <div
-                              className="w-16 h-11 rounded border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800 shrink-0 flex items-center justify-center cursor-pointer group"
-                              onClick={() => openPreview(displayThumb, doc.title)}
+                              className={cn(
+                                'w-16 h-11 rounded border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800 shrink-0 flex items-center justify-center',
+                                fileRef && 'cursor-pointer group',
+                              )}
+                              onClick={fileRef ? () => openPreview(fileRef, doc.title) : undefined}
                             >
-                              <img
-                                src={displayThumb}
+                              <FileImage
+                                src={fileRef}
                                 alt={doc.title}
                                 className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                                fallback={<FileText className="w-5 h-5 text-slate-400" />}
                               />
                             </div>
                             <div className="flex-1 min-w-0">
@@ -2038,16 +2091,16 @@ export const DriverDetailsPage: React.FC = () => {
                                 {doc.title}
                               </h4>
                               <div className="mt-1">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                                  Verified
+                                <span className={cn('inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border', statusMeta.cls)}>
+                                  <span className={cn('w-1.5 h-1.5 rounded-full', statusMeta.dot)} />
+                                  {statusMeta.label}
                                 </span>
                               </div>
                             </div>
                           </div>
 
                           {/* Card Middle: Expiry Date + Duration Badge */}
-                          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                             <div>
                               <span className="text-[10.5px] text-slate-400 dark:text-slate-500 block font-medium">
                                 Expiry Date
@@ -2058,13 +2111,17 @@ export const DriverDetailsPage: React.FC = () => {
                             </div>
                             <span
                               className={cn(
-                                'text-[10.5px] font-bold px-2 py-0.5 rounded',
-                                doc.durationTone === 'emerald'
-                                  ? 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/40'
-                                  : 'bg-[#FFF4E5] text-[#F59E0B] dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/40',
+                                'text-[10.5px] font-bold px-2 py-0.5 rounded border',
+                                validity.tone === 'emerald'
+                                  ? 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/40'
+                                  : validity.tone === 'amber'
+                                    ? 'bg-[#FFF4E5] text-[#F59E0B] dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/40'
+                                    : validity.tone === 'rose'
+                                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200/40'
+                                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200/60 dark:border-slate-700',
                               )}
                             >
-                              {doc.duration}
+                              {validity.label}
                             </span>
                           </div>
 
@@ -2072,19 +2129,29 @@ export const DriverDetailsPage: React.FC = () => {
                           <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => openPreview(displayThumb, doc.title)}
-                              className="flex-1 py-1.5 px-3 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              disabled={!fileRef}
+                              onClick={() => fileRef && openPreview(fileRef, doc.title)}
+                              className="flex-1 py-1.5 px-3 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <Eye className="w-3.5 h-3.5" />
                               View
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (displayThumb) window.open(displayThumb, '_blank')
+                              disabled={!fileRef}
+                              onClick={async () => {
+                                if (!fileRef) return
+                                try {
+                                  const resolved = isFileId(fileRef)
+                                    ? await getFileReadUrl(fileRef)
+                                    : fileRef
+                                  window.open(resolved, '_blank', 'noopener,noreferrer')
+                                } catch {
+                                  showError('Preview unavailable', 'Could not open the document.')
+                                }
                               }}
                               title="Open Document"
-                              className="p-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md text-slate-500 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer"
+                              className="p-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md text-slate-500 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <MoreVertical className="w-3.5 h-3.5" />
                             </button>
@@ -2262,8 +2329,8 @@ export const DriverDetailsPage: React.FC = () => {
 
               {/* ─── 1. TOP 3-COLUMN METRICS GRID ───────────────────────────── */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                {/* 1. Current Subscription Card (Col 5) */}
-                <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
+                {/* 1. Current Subscription Card (Col 7) */}
+                <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -2278,13 +2345,6 @@ export const DriverDetailsPage: React.FC = () => {
                           {subscriptionData.status}
                         </Badge>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Manage Subscription Modal')}
-                        className="px-3 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer shrink-0 flex items-center gap-1"
-                      >
-                        Manage Plan
-                      </button>
                     </div>
 
                     <div className="flex items-center gap-3.5 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 my-3.5">
@@ -2331,8 +2391,8 @@ export const DriverDetailsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 2. Plan Features Card (Col 4) */}
-                <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
+                {/* 2. Plan Features Card (Col 5) */}
+                <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -2353,64 +2413,6 @@ export const DriverDetailsPage: React.FC = () => {
                           <span>{feat}</span>
                         </div>
                       ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Quick Actions Card (Col 3) */}
-                <div className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                          <Zap className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] truncate">
-                          Quick Actions
-                        </h3>
-                      </div>
-                    </div>
-                    <div className="space-y-2.5 pt-3.5">
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Plan change request queued')}
-                        className="w-full bg-[#1F2B6D] hover:bg-[#162052] active:scale-[0.98] text-white py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                      >
-                        <Calendar className="w-4 h-4" />
-                        <span>Change Plan</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Viewing payment history')}
-                        className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                      >
-                        <FileText className="w-4 h-4" />
-                        <span>View Payment History</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Plan renewal reminder notification sent to driver')}
-                        className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                      >
-                        <Send className="w-4 h-4" />
-                        <span>Send Plan Reminder</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Subscription paused for driver')}
-                        className="w-full bg-amber-50 hover:bg-amber-100/70 dark:bg-amber-950/20 dark:hover:bg-amber-950/40 active:scale-[0.98] text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                      >
-                        <PauseCircle className="w-4 h-4" />
-                        <span>Pause Subscription</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Subscription cancellation initiated')}
-                        className="w-full bg-rose-50 hover:bg-rose-100/70 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 active:scale-[0.98] text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                      >
-                        <X className="w-4 h-4 stroke-[2.5]" />
-                        <span>Cancel Subscription</span>
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -2463,14 +2465,7 @@ export const DriverDetailsPage: React.FC = () => {
                             <TableCell className="py-3 px-3 text-slate-600 dark:text-slate-300">{row.method}</TableCell>
                             <TableCell className="py-3 px-3 font-mono text-xs text-slate-600 dark:text-slate-400">{row.txId}</TableCell>
                             <TableCell className="py-3 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => showSuccess(`Downloading invoice for ${row.txId}`)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-[#1F2B6D] dark:text-blue-300 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-800 transition cursor-pointer shadow-2xs"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                                <span>View</span>
-                              </button>
+                              <span className="text-slate-400 text-xs">—</span>
                             </TableCell>
                           </TableRow>
                         ))

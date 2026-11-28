@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { Button } from '@/shared/components/ui/Button'
 import { FormTabs } from '@/shared/components/ui/FormTabs'
 import { Save, FileCheck } from 'lucide-react'
@@ -33,6 +34,66 @@ import {
 
 type TabType = 'bio' | 'identity' | 'vehicle' | 'documents' | 'bank' | 'review'
 
+const createInitialFormValues = (): DriverKycFormInput => ({
+  fullName: '',
+  mobileNumber: '',
+  email: '',
+  gender: 'MALE',
+  dateOfBirth: '',
+  preferredLanguage: 'English',
+  referralCode: '',
+  country: 'India',
+  state: '',
+  city: '',
+  postcode: '',
+  addressLine1: '',
+  addressLine2: '',
+  landmark: '',
+  emergencyContactName: '',
+  emergencyContactNumber: '',
+  profilePhotoUrl: '',
+  aadhaarNumber: '',
+  aadhaarFrontUrl: '',
+  aadhaarBackUrl: '',
+  panNumber: '',
+  panUrl: '',
+  driverSelfieUrl: '',
+  vehicleType: 'cab',
+  vehicleCategory: 'Sedan',
+  brand: '',
+  model: '',
+  color: '',
+  registrationNumber: '',
+  manufacturingYear: new Date().getFullYear(),
+  seatCapacity: 4,
+  licenseNo: '',
+  licenseIssueDate: '',
+  licenseExpiry: '',
+  licenseFrontUrl: '',
+  licenseBackUrl: '',
+  rcNumber: '',
+  rcUrl: '',
+  insuranceNo: '',
+  insuranceExpiry: '',
+  insuranceUrl: '',
+  permitNo: '',
+  permitExpiry: '',
+  permitUrl: '',
+  pollutionNo: '',
+  pollutionExpiry: '',
+  pollutionUrl: '',
+  fitnessNo: '',
+  fitnessExpiry: '',
+  fitnessUrl: '',
+  bankAccountName: '',
+  bankAccountNumber: '',
+  confirmBankAccountNumber: '',
+  bankIfsc: '',
+  bankName: '',
+  upiId: '',
+  registrationAction: 'submit_for_review',
+})
+
 export const ManualRegistrationPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -44,6 +105,13 @@ export const ManualRegistrationPage: React.FC = () => {
   const { success: showSuccess, error: showError } = useToast()
 
   const [activeFormTab, setActiveFormTab] = useState<TabType>('bio')
+  const [completionModal, setCompletionModal] = useState<{
+    title: string
+    message: string
+    primaryButtonText: string
+    primaryRoute: string
+    secondaryButtonText?: string
+  } | null>(null)
   const draftRestoreStarted = React.useRef(false)
 
   // Shared address and postal hooks
@@ -74,65 +142,7 @@ export const ManualRegistrationPage: React.FC = () => {
   } = useForm<DriverKycFormInput, unknown, DriverKycFormData>({
     resolver: zodResolver(driverKycFormSchema),
     mode: 'all',
-    defaultValues: {
-      fullName: '',
-      mobileNumber: '',
-      email: '',
-      gender: 'MALE',
-      dateOfBirth: '',
-      preferredLanguage: 'English',
-      referralCode: '',
-      country: 'India',
-      state: '',
-      city: '',
-      postcode: '',
-      addressLine1: '',
-      addressLine2: '',
-      landmark: '',
-      emergencyContactName: '',
-      emergencyContactNumber: '',
-      profilePhotoUrl: '',
-      aadhaarNumber: '',
-      aadhaarFrontUrl: '',
-      aadhaarBackUrl: '',
-      panNumber: '',
-      panUrl: '',
-      driverSelfieUrl: '',
-      vehicleType: 'cab',
-      vehicleCategory: 'Sedan',
-      brand: '',
-      model: '',
-      color: '',
-      registrationNumber: '',
-      manufacturingYear: new Date().getFullYear(),
-      seatCapacity: 4,
-      licenseNo: '',
-      licenseIssueDate: '',
-      licenseExpiry: '',
-      licenseFrontUrl: '',
-      licenseBackUrl: '',
-      rcNumber: '',
-      rcUrl: '',
-      insuranceNo: '',
-      insuranceExpiry: '',
-      insuranceUrl: '',
-      permitNo: '',
-      permitExpiry: '',
-      permitUrl: '',
-      pollutionNo: '',
-      pollutionExpiry: '',
-      pollutionUrl: '',
-      fitnessNo: '',
-      fitnessExpiry: '',
-      fitnessUrl: '',
-      bankAccountName: '',
-      bankAccountNumber: '',
-      confirmBankAccountNumber: '',
-      bankIfsc: '',
-      bankName: '',
-      upiId: '',
-      registrationAction: 'submit_for_review'
-    }
+    defaultValues: createInitialFormValues(),
   })
 
   // Watch values for conditional calculations & review panels
@@ -411,7 +421,12 @@ export const ManualRegistrationPage: React.FC = () => {
       updateKyc({ id: id || '', data }, {
         onSuccess: () => {
           clearRegistrationDraft(id)
-          navigate('/driver-management/applications')
+          setCompletionModal({
+            title: 'Application Updated',
+            message: `Updates for ${data.fullName} have been saved successfully.`,
+            primaryButtonText: 'Go to Applications Queue',
+            primaryRoute: '/driver-management/applications',
+          })
         },
         onError: (err: unknown) => {
           showError('Update failed', err instanceof Error ? err.message : 'Request failed')
@@ -421,16 +436,22 @@ export const ManualRegistrationPage: React.FC = () => {
       createKyc(data, {
         onSuccess: (created) => {
           clearRegistrationDraft()
-          showSuccess(
-            'Application created',
-            data.registrationAction === 'approve_immediately'
-              ? 'Driver and vehicle activated.'
-              : 'Submitted for review.',
-          )
           if (data.registrationAction === 'approve_immediately') {
-            navigate('/driver-management/drivers')
+            setCompletionModal({
+              title: 'Driver Registered & Activated',
+              message: `${data.fullName} and their vehicle have been registered and activated.`,
+              primaryButtonText: 'Go to Drivers Directory',
+              primaryRoute: '/driver-management/drivers',
+              secondaryButtonText: 'Register Another Driver',
+            })
           } else {
-            navigate(`/driver-management/applications/${created.id}`)
+            setCompletionModal({
+              title: 'Application Submitted',
+              message: `Driver application for ${data.fullName} has been submitted for verification review.`,
+              primaryButtonText: 'View Application',
+              primaryRoute: `/driver-management/applications/${created.id}`,
+              secondaryButtonText: 'Register Another Driver',
+            })
           }
         },
         onError: (err: unknown) => {
@@ -657,6 +678,33 @@ export const ManualRegistrationPage: React.FC = () => {
       <AcknowledgementTemplate
         id={id}
         formValues={formValues}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(completionModal)}
+        onClose={() => {
+          const targetRoute = completionModal?.primaryRoute
+          setCompletionModal(null)
+          if (targetRoute) navigate(targetRoute)
+        }}
+        onPrimaryAction={() => {
+          const targetRoute = completionModal?.primaryRoute
+          setCompletionModal(null)
+          if (targetRoute) navigate(targetRoute)
+        }}
+        onSecondaryAction={
+          completionModal?.secondaryButtonText
+            ? () => {
+                setCompletionModal(null)
+                reset(createInitialFormValues())
+                setActiveFormTab('bio')
+              }
+            : undefined
+        }
+        title={completionModal?.title}
+        message={completionModal?.message}
+        primaryButtonText={completionModal?.primaryButtonText}
+        secondaryButtonText={completionModal?.secondaryButtonText}
       />
     </PageWrapper>
   )

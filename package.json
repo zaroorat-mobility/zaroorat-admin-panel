@@ -4,11 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "local": "vite --mode local",
+    "local": "vite",
     "dev": "vite --mode dev",
     "staging": "vite --mode staging",
     "prod": "vite --mode prod",
-    "dev:local": "vite --mode local",
+    "dev:local": "vite",
     "dev:dev": "vite --mode dev",
     "dev:staging": "vite --mode staging",
     "dev:prod": "vite --mode prod",

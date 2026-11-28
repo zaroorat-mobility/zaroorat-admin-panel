@@ -7,7 +7,15 @@ import { ToastProvider } from '@/shared/context/toast'
 import { DriverActivityLogsTab } from '../components/DriverActivityLogsTab'
 import type { DriverDetails } from '../types'
 
-function testDriver(): DriverDetails {
+function testDriver(overrides?: Partial<DriverDetails>): DriverDetails {
+  const timeline = Array.from({ length: 12 }, (_, idx) => ({
+    id: `tl-${idx + 1}`,
+    action: idx === 0 ? 'Application Approved' : idx === 1 ? 'Wallet Recharge' : `Ride Completed #${idx}`,
+    actor: idx === 0 ? 'Admin User' : 'System',
+    timestamp: `2026-10-${String(12 - idx).padStart(2, '0')}T10:00:00Z`,
+    notes: idx === 1 ? '+ ₹500.00 manual credit' : `Event detail ${idx + 1}`,
+  }))
+
   return {
     id: 'drv-1',
     applicationId: 'DRV_TEST_0001',
@@ -27,7 +35,9 @@ function testDriver(): DriverDetails {
     createdAt: '2026-10-10T04:27:32.000Z',
     updatedAt: '2026-10-10T04:27:32.000Z',
     documents: [],
-    timeline: [],
+    timeline,
+    auditLogs: [],
+    ...overrides,
   }
 }
 
@@ -80,7 +90,7 @@ describe('DriverActivityLogsTab', () => {
     assert.ok(text.includes('Actions'), 'has Actions column')
   })
 
-  it('renders baseline activity records matching specification', async () => {
+  it('renders activity records from real driver timeline events', async () => {
     const driver = testDriver()
     await act(async () => {
       root.render(
@@ -94,24 +104,21 @@ describe('DriverActivityLogsTab', () => {
     await flush()
 
     const text = container.textContent || ''
-    assert.ok(text.includes('Ride Completed'), 'includes Ride Completed event')
-    assert.ok(text.includes('Commission Deducted'), 'includes Commission Deducted event')
-    assert.ok(text.includes('Subscription Renewed'), 'includes Subscription Renewed event')
-    assert.ok(text.includes('Payment Successful'), 'includes Payment Successful event')
-    assert.ok(text.includes('Profile Updated'), 'includes Profile Updated event')
-    assert.ok(text.includes('Vehicle Document Updated'), 'includes Vehicle Document Updated')
     assert.ok(text.includes('Application Approved'), 'includes Application Approved')
-    assert.ok(text.includes('Document Verified'), 'includes Document Verified')
+    assert.ok(text.includes('Wallet Recharge'), 'includes Wallet Recharge')
+    assert.ok(text.includes('12 events logged for this driver'), 'reflects exact timeline length')
+    assert.ok(!text.includes('Auto Monthly Plan'), 'never renders fake Auto Monthly Plan')
+    assert.ok(!text.includes('RID_123456 completed'), 'never renders fake RID_123456')
   })
 
-  it('renders the Activity Summary 4 tiles and Recent Important Events sidebar', async () => {
-    const driver = testDriver()
+  it('never injects mock activities or KPI numbers for drv-1 when timeline is empty', async () => {
+    const emptyDriver = testDriver({ timeline: [], totalTrips: 142 })
     await act(async () => {
       root.render(
         createElement(
           ToastProvider,
           null,
-          createElement(DriverActivityLogsTab, { driver }),
+          createElement(DriverActivityLogsTab, { driver: emptyDriver }),
         ),
       )
     })
@@ -120,17 +127,11 @@ describe('DriverActivityLogsTab', () => {
     const text = container.textContent || ''
     assert.ok(text.includes('Quick Actions'), 'renders Quick Actions sidebar')
     assert.ok(text.includes('Total Activities'), 'renders Total Activities KPI')
-    assert.ok(text.includes('48'), 'renders total activities count 48')
-    assert.ok(text.includes('Ride Activities'), 'renders Ride Activities KPI')
-    assert.ok(text.includes('26'), 'renders ride activities count 26')
-    assert.ok(text.includes('Account Changes'), 'renders Account Changes KPI')
-    assert.ok(text.includes('8'), 'renders account changes count 8')
-    assert.ok(text.includes('Document Actions'), 'renders Document Actions KPI')
-    assert.ok(text.includes('6'), 'renders document actions count 6')
-
-    // Recent Important Events
-    assert.ok(text.includes('Recent Important Events'), 'renders Recent Important Events header')
-    assert.ok(text.includes('+ ₹2,000.00'), 'renders wallet recharge amount')
+    assert.ok(text.includes('Driver Profile Created'), 'shows profile creation record')
+    assert.ok(text.includes('1 events logged for this driver'), 'reports real 1 activity count')
+    assert.ok(!text.includes('Auto Monthly Plan'), 'never renders mock subscription')
+    assert.ok(!text.includes('+ ₹2,000.00'), 'never renders mock recharge amount')
+    assert.ok(!text.includes('+20% vs previous 30 days'), 'never renders hardcoded KPI delta')
   })
 
   it('opens details modal when clicking View', async () => {
@@ -198,7 +199,7 @@ describe('DriverActivityLogsTab', () => {
       ...testDriver(),
       id: 'drv-pending-99',
       driverName: 'Mir Saqib',
-      driverStatus: 'pending_review',
+      driverStatus: 'pending',
       totalTrips: 0,
       walletBalance: 0,
       documents: [],

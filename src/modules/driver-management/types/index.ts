@@ -43,8 +43,13 @@ export type DocType =
   | 'insurance'
   | 'permit'
   | 'photo'
+  | 'profile_photo'
+  | 'driving_license'
+  | 'vehicle_photo'
+  | 'vehicle_photos'
   | 'pan'
   | 'selfie'
+  | 'puc'
   | 'pollution'
   | 'fitness'
 
@@ -89,6 +94,11 @@ export interface VehicleInfo {
   color?: string
   fuelType?: string
   photoUrl?: string
+  images?: Array<{
+    id: string
+    imageType: string
+    imageUrl: string
+  }>
   seatsCapacity?: number
   seatCapacity?: number
   manufacturingYear?: number
@@ -347,6 +357,22 @@ export interface DriverDetails extends DriverEntity {
     riderName: string
     score: number
     comment: string
+  }[]
+  recentRides?: {
+    id: string
+    dateTime: string
+    rideId: string
+    service: 'Cab' | 'Auto' | 'Bike' | 'Carpool'
+    pickupLocation: string
+    dropLocation: string
+    fare: string
+    distanceKm?: number
+    durationMin?: number
+    status: 'Completed' | 'Cancelled'
+    riderName?: string
+    riderPhone?: string
+    cancellationReason?: string
+    paymentMethod?: string
   }[]
   ledger?: {
     id: string

@@ -130,7 +130,9 @@ async function click(el: Element) {
 }
 
 const button = (text: string) => {
-  const found = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
+  const found = [...document.body.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes(text),
+  )
   assert.ok(found, `button "${text}"`)
   return found as HTMLButtonElement
 }
@@ -584,7 +586,7 @@ describe('ApplicationReviewPage — both sides of a two-sided card (M4)', () => 
     await preview({ ...doc('d1', 'driving_license', 'pending'), backFileId: backId } as Doc)
 
     const backSrc = `https://signed.example/files/${backId}/url?inline`
-    assert.ok([...container.querySelectorAll('img')].some((img) => img.getAttribute('src') === backSrc))
+    assert.ok([...document.body.querySelectorAll('img')].some((img) => img.getAttribute('src') === backSrc))
     await click(button('Open back'))
     assert.deepEqual(opened, [backSrc])
   })
@@ -592,21 +594,21 @@ describe('ApplicationReviewPage — both sides of a two-sided card (M4)', () => 
   it('says the back is missing for a licence uploaded without one', async () => {
     await preview(doc('d1', 'driving_license', 'pending'))
 
-    assert.ok(container.textContent?.includes('Back not provided'))
+    assert.ok(document.body.textContent?.includes('Back not provided'))
   })
 
   it('asks for no back on a one-sided document', async () => {
     await preview(doc('d1', 'pan', 'pending'))
 
-    assert.ok(!container.textContent?.includes('Back not provided'))
+    assert.ok(!document.body.textContent?.includes('Back not provided'))
   })
 
   it('renders a PDF licence as a single complete document preview without asking for a back', async () => {
     await preview({ ...doc('d1', 'driving_license', 'pending', 'https://example.invalid/licence.pdf'), isPdf: true } as Doc)
 
-    assert.ok(!container.textContent?.includes('Back not provided'))
-    assert.ok(container.textContent?.includes('Complete Digital Document (PDF contains all pages)'))
-    assert.ok(container.querySelector('iframe'))
+    assert.ok(!document.body.textContent?.includes('Back not provided'))
+    assert.ok(document.body.textContent?.includes('Complete Digital Document (PDF contains all pages)'))
+    assert.ok(document.body.querySelector('iframe'))
   })
 })
 
@@ -620,7 +622,7 @@ describe('ApplicationReviewPage — accepting an application', () => {
     await click(button('Approve Application'))
 
     assert.ok(button('Yes, Approve Application'), 'the confirmation is open')
-    assert.ok(!/commission|subscription|billing/i.test(container.textContent ?? ''))
+    assert.ok(!/commission|subscription|billing/i.test(document.body.textContent ?? ''))
   })
 
   it('approves with only the notes, then returns to the applications queue', async () => {
@@ -635,6 +637,12 @@ describe('ApplicationReviewPage — accepting an application', () => {
     assert.deepEqual(posted, [
       { url: '/admin/applications/drv-1/approve', body: { notes: 'Application approved' } },
     ])
+    assert.ok(document.body.textContent?.includes('Application Approved'), 'shows completion popup')
+    const queueBtn = [...document.body.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Go to Applications Queue'),
+    )
+    assert.ok(queueBtn, 'completion modal has Go to Applications Queue button')
+    await click(queueBtn)
     assert.ok(container.textContent?.includes('Applications queue'), container.textContent?.slice(0, 200))
   })
 })

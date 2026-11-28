@@ -28,6 +28,7 @@ export const RideSettingsPage: React.FC = () => {
     arrivalRequiredFixes: 3,
     dispatchMaxRounds: 5,
     dispatchMaxAttemptedDrivers: 20,
+    commissionMinOnlineBalance: 50,
   })
 
   useEffect(() => {
@@ -46,6 +47,7 @@ export const RideSettingsPage: React.FC = () => {
       arrivalRequiredFixes: data.arrivalRequiredFixes?.value ?? 3,
       dispatchMaxRounds: data.dispatchMaxRounds?.value ?? 5,
       dispatchMaxAttemptedDrivers: data.dispatchMaxAttemptedDrivers?.value ?? 20,
+      commissionMinOnlineBalance: data.commissionMinOnlineBalance?.value ?? 50,
     })
   }, [data])
 
@@ -117,6 +119,25 @@ export const RideSettingsPage: React.FC = () => {
             </SettingFieldRow>
             <SettingFieldRow label="Arrival Required Consecutive Fixes" source={data.arrivalRequiredFixes?.source ?? "default"}>
               <Input type="number" value={form.arrivalRequiredFixes} onChange={num("arrivalRequiredFixes")} />
+            </SettingFieldRow>
+          </div>
+        </div>
+
+        <div>
+          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-3">
+            Driver Commission Wallet Eligibility
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SettingFieldRow
+              label="Minimum Commission Balance to Go Online (INR)"
+              source={data.commissionMinOnlineBalance?.source ?? "default"}
+            >
+              <Input
+                type="number"
+                min={0}
+                value={form.commissionMinOnlineBalance}
+                onChange={num("commissionMinOnlineBalance")}
+              />
             </SettingFieldRow>
           </div>
         </div>
