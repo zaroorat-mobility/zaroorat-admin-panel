@@ -98,6 +98,19 @@ export const ResolveDisputeModal: React.FC<ResolveDisputeModalProps> = ({
         </div>
       </div>
 
+      <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+        {resolutionType === 'Approve Refund' &&
+          'Credits the adjustment amount to the rider wallet and posts a balanced ledger adjustment.'}
+        {resolutionType === 'Adjust Fare' &&
+          'Credits the adjustment amount to the rider wallet as a fare difference refund.'}
+        {resolutionType === 'Reverse Driver Due' &&
+          'Credits the adjustment amount back to the driver earnings wallet.'}
+        {resolutionType === 'Write Off' &&
+          'Records the unpaid disputed amount as bad debt expense in the general ledger.'}
+        {(resolutionType === 'Reject Claim' || resolutionType === 'Mark Paid') &&
+          'Closes this dispute with no additional wallet adjustment.'}
+      </div>
+
       <div className="space-y-1.5">
         <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
           Resolution Notes / Explanation <span className="text-rose-500">*</span>

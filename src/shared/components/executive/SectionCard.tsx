@@ -4,10 +4,13 @@ import { cn } from '@/shared/utils'
 export interface SectionCardProps {
   title?: React.ReactNode
   subtitle?: React.ReactNode
+  description?: React.ReactNode
+  count?: number
   icon?: React.ReactNode
   iconTone?: 'subtle' | 'solid'
   headerRight?: React.ReactNode
   footer?: React.ReactNode
+  hideDividers?: boolean
   children: React.ReactNode
   className?: string
   bodyClassName?: string
@@ -19,15 +22,19 @@ export interface SectionCardProps {
 export const SectionCard: React.FC<SectionCardProps> = ({
   title,
   subtitle,
+  description,
+  count,
   icon,
   iconTone = 'subtle',
   headerRight,
   footer,
+  hideDividers = false,
   children,
   className,
   bodyClassName,
 }) => {
-  const hasHeader = Boolean(title || icon || headerRight)
+  const resolvedSubtitle = subtitle ?? description
+  const hasHeader = Boolean(title || icon || headerRight || count !== undefined)
 
   return (
     <div
@@ -37,31 +44,55 @@ export const SectionCard: React.FC<SectionCardProps> = ({
       )}
     >
       {hasHeader && (
-        <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900">
-          <div className="flex items-center gap-3 min-w-0">
+        <div
+          className={cn(
+            'flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900',
+            hideDividers
+              ? 'px-5 pt-5 pb-1'
+              : 'p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800',
+          )}
+        >
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
             {icon && (
               <div
                 className={cn(
-                  'w-9 h-9 rounded-lg flex items-center justify-center shrink-0',
+                  'w-9 h-9 flex items-center justify-center shrink-0',
+                  hideDividers ? 'rounded-full' : 'rounded-lg',
                   iconTone === 'solid'
                     ? 'bg-[#1F2B6D] text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400',
+                    : hideDividers
+                      ? 'bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400'
+                      : 'bg-slate-100 dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400',
                 )}
               >
                 {icon}
               </div>
             )}
             <div className="min-w-0">
-              {typeof title === 'string' ? (
-                <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
-                  {title}
-                </h3>
-              ) : (
-                title
+              {(title || count !== undefined) && (
+                <div className="flex items-center gap-2 min-w-0">
+                  {typeof title === 'string' ? (
+                    <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
+                      {title}
+                    </h3>
+                  ) : (
+                    title
+                  )}
+                  {count !== undefined && (
+                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#1F2B6D]/[0.08] text-[#1F2B6D] dark:bg-blue-500/15 dark:text-blue-400 shrink-0">
+                      {count}
+                    </span>
+                  )}
+                </div>
               )}
-              {subtitle && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                  {subtitle}
+              {resolvedSubtitle && (
+                <p
+                  className={cn(
+                    'text-xs text-slate-500 dark:text-slate-400 mt-0.5',
+                    hideDividers ? 'leading-relaxed' : 'truncate',
+                  )}
+                >
+                  {resolvedSubtitle}
                 </p>
               )}
             </div>
@@ -76,7 +107,14 @@ export const SectionCard: React.FC<SectionCardProps> = ({
       <div className={cn('flex-1 min-w-0', bodyClassName)}>{children}</div>
 
       {footer && (
-        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 text-xs bg-white dark:bg-slate-900">
+        <div
+          className={cn(
+            'px-5 flex items-center justify-between gap-3 text-xs bg-white dark:bg-slate-900',
+            hideDividers
+              ? 'pt-2 pb-5'
+              : 'py-3 border-t border-slate-100 dark:border-slate-800',
+          )}
+        >
           {footer}
         </div>
       )}

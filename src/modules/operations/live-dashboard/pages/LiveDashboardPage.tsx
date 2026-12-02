@@ -349,14 +349,14 @@ export const LiveDashboardPage: React.FC = () => {
           label="Searching Requests"
           value={summary?.searchingRequestsCount ?? 0}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           subtitle="Matching in progress"
         />
         <InfoCard
           label="Long Wait Alerts"
           value={summary?.longWaitCount ?? 0}
           icon={AlertTriangle}
-          variant="red"
+          variant="blue"
           subtitle="> 5 min without match"
         />
         <InfoCard
@@ -370,14 +370,14 @@ export const LiveDashboardPage: React.FC = () => {
           label="Completed Today"
           value={summary?.completedTodayCount ?? 0}
           icon={CheckCircle}
-          variant="green"
+          variant="blue"
           subtitle="Past 24h successful"
         />
         <InfoCard
           label="Cancelled Today"
           value={summary?.cancelledTodayCount ?? 0}
           icon={XCircle}
-          variant="red"
+          variant="blue"
           subtitle="Customer / driver / timeout"
         />
       </InfoCardGrid>

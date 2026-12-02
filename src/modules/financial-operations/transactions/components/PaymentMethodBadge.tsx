@@ -1,6 +1,6 @@
 import React from 'react'
 import type { PaymentMethod } from '../types'
-import { Smartphone, CreditCard, Wallet, Banknote } from 'lucide-react'
+import { Smartphone, CreditCard, Wallet, Banknote, Landmark, HelpCircle } from 'lucide-react'
 import { FinanceStatusPill, type FinancePillTone } from '../../components/FinanceStatusPill'
 
 interface Props {
@@ -12,6 +12,8 @@ const METHOD_MAP: Record<PaymentMethod, { label: string; tone: FinancePillTone; 
   card: { label: 'Card', tone: 'blue', icon: <CreditCard className="h-3 w-3" /> },
   wallet: { label: 'Wallet', tone: 'amber', icon: <Wallet className="h-3 w-3" /> },
   cash: { label: 'Cash', tone: 'emerald', icon: <Banknote className="h-3 w-3" /> },
+  netbanking: { label: 'Net Banking', tone: 'indigo', icon: <Landmark className="h-3 w-3" /> },
+  unknown: { label: 'Unknown', tone: 'slate', icon: <HelpCircle className="h-3 w-3" /> },
 }
 
 export const PaymentMethodBadge: React.FC<Props> = ({ method }) => {

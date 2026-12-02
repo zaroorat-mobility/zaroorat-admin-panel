@@ -5,7 +5,9 @@ import { Button } from '../Button'
 export interface ModalProps {
   isOpen: boolean
   onClose: () => void
-  title?: string
+  title?: React.ReactNode
+  subtitle?: React.ReactNode
+  icon?: React.ReactNode
   children: React.ReactNode
   footer?: React.ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
@@ -16,6 +18,8 @@ export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
   title,
+  subtitle,
+  icon,
   children,
   footer,
   size = 'md',
@@ -56,16 +60,42 @@ export const Modal: React.FC<ModalProps> = ({
 
       {/* Modal Content container */}
       <div
-        className={`relative w-full rounded-2xl bg-white shadow-2xl dark:bg-dark-900 border border-slate-200 dark:border-dark-800 transition-all transform flex flex-col max-h-[90vh] ${sizes[size]} ${className}`}
+        role="dialog"
+        aria-modal="true"
+        className={`relative w-full rounded-2xl bg-white shadow-2xl dark:bg-dark-900 border border-slate-200 dark:border-dark-800 transition-all transform flex flex-col max-h-[90vh] overflow-hidden ${sizes[size]} ${className}`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-dark-800">
-          {title ? (
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-dark-50">{title}</h3>
+        <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-6 py-4 dark:border-dark-800 bg-slate-50/50 dark:bg-dark-950/60">
+          {title || icon || subtitle ? (
+            <div className="flex items-center gap-3 min-w-0">
+              {icon && (
+                <div className="w-10 h-10 rounded-xl bg-[#1F2B6D] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  {icon}
+                </div>
+              )}
+              <div className="min-w-0 text-left">
+                {title && (
+                  <h3 className="text-base sm:text-lg font-bold text-[#1F2B6D] dark:text-dark-50 leading-tight truncate">
+                    {title}
+                  </h3>
+                )}
+                {subtitle && (
+                  <p className="text-xs text-slate-500 dark:text-dark-400 mt-0.5 leading-snug">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+            </div>
           ) : (
             <div />
           )}
-          <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onClose}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close modal"
+            className="h-8 w-8 rounded-full shrink-0"
+            onClick={onClose}
+          >
             <X className="h-4 w-4" />
           </Button>
         </div>

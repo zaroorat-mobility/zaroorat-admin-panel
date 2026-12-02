@@ -302,28 +302,28 @@ export const ComplaintsListPage: React.FC = () => {
           label="Investigating"
           value={investigatingCount}
           icon={Clock}
-          variant="indigo"
+          variant="blue"
           subtitle="Assigned to specialists"
         />
         <InfoCard
           label="Resolved & Closed"
           value={resolvedCount}
           icon={CheckCircle2}
-          variant="green"
+          variant="blue"
           subtitle="Completed tickets"
         />
         <InfoCard
           label="Critical / High"
           value={criticalHighCount}
           icon={AlertTriangle}
-          variant={criticalHighCount > 0 ? 'orange' : 'blue'}
+          variant="blue"
           subtitle="Priority escalations"
         />
         <InfoCard
           label="SLA Breached"
           value={breachedCount}
           icon={ShieldAlert}
-          variant={breachedCount > 0 ? 'red' : 'green'}
+          variant="blue"
           subtitle="Past target window"
         />
       </InfoCardGrid>

@@ -313,7 +313,7 @@ export const RefundsListPage: React.FC = () => {
           label="Under Review"
           value={underReviewCount}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Pending agent audit"
         />
@@ -329,7 +329,7 @@ export const RefundsListPage: React.FC = () => {
           label="Completed"
           value={completedCount}
           icon={CheckCircle}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Successfully disbursed"
         />
@@ -337,7 +337,7 @@ export const RefundsListPage: React.FC = () => {
           label="Rejected"
           value={rejectedCount}
           icon={Ban}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Declined or invalid"
         />

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { Button } from '@/shared/components/ui/Button'
 import DatePicker from '@/shared/components/ui/DatePicker'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { useToast } from '@/shared/context/toast'
@@ -141,6 +143,7 @@ export const InvoiceGenerationPage: React.FC = () => {
   const [createSeriesOpen, setCreateSeriesOpen] = useState(false)
   const [uploadTemplateOpen, setUploadTemplateOpen] = useState(false)
   const [defaultPreviewOpen, setDefaultPreviewOpen] = useState(false)
+  const [pendingActivateTpl, setPendingActivateTpl] = useState<ComplianceTemplateDto | null>(null)
   const [successModal, setSuccessModal] = useState<{
     title: string
     message: string
@@ -310,11 +313,12 @@ export const InvoiceGenerationPage: React.FC = () => {
     const docNum = voidTarget?.documentNumber ?? id
     try {
       await voidMutation.mutateAsync({ id, reason })
-      showSuccess(
-        'Fiscal Document Voided',
-        `${docNum} permanently voided. Original sequence number remains immutable.`,
-      )
       setVoidTarget(null)
+      setSuccessModal({
+        title: 'Fiscal Document Voided',
+        message: `${docNum} has been permanently voided. Its original sequence number remains immutable in the fiscal ledger.`,
+        primaryText: 'Done',
+      })
     } catch (err) {
       showError('Void Failed', getApiErrorMessage(err, 'Failed to void document'))
     }
@@ -369,15 +373,24 @@ export const InvoiceGenerationPage: React.FC = () => {
     }
   }
 
-  const handleActivateTemplate = async (tpl: ComplianceTemplateDto) => {
+  const handleActivateTemplate = (tpl: ComplianceTemplateDto) => {
+    setPendingActivateTpl(tpl)
+  }
+
+  const handleConfirmActivateTemplate = async () => {
+    if (!pendingActivateTpl) return
+    const tpl = pendingActivateTpl
     try {
       const updated = await activateTemplateMutation.mutateAsync(tpl.id)
-      showSuccess(
-        'Template Activated',
-        `"${tpl.name}" is now active for ${DOCUMENT_TYPE_LABELS[tpl.documentType]}.`,
-      )
       if (previewTemplate?.id === tpl.id) setPreviewTemplate(updated)
+      setPendingActivateTpl(null)
+      setSuccessModal({
+        title: 'Invoice Template Activated',
+        message: `"${tpl.name}" is now active for ${DOCUMENT_TYPE_LABELS[tpl.documentType]}.`,
+        primaryText: 'View Compliance Templates',
+      })
     } catch (err) {
+      setPendingActivateTpl(null)
       showError('Activation Failed', getApiErrorMessage(err, 'Could not activate template'))
     }
   }
@@ -1082,7 +1095,7 @@ export const InvoiceGenerationPage: React.FC = () => {
               </div>
 
               <div className="lg:col-span-2 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
+                <label className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 block">
                   From Date
                 </label>
                 <DatePicker
@@ -1090,12 +1103,14 @@ export const InvoiceGenerationPage: React.FC = () => {
                   onChange={setDateFrom}
                   placeholder="Start date"
                   iconPosition="left"
+                  compact
+                  clearable
                 />
               </div>
 
               <div className="lg:col-span-2 flex items-end gap-2">
                 <div className="flex-1 space-y-1">
-                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
+                  <label className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 block">
                     To Date
                   </label>
                   <DatePicker
@@ -1103,16 +1118,20 @@ export const InvoiceGenerationPage: React.FC = () => {
                     onChange={setDateTo}
                     placeholder="End date"
                     iconPosition="left"
+                    compact
+                    clearable
                   />
                 </div>
                 {hasDocFilters && (
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={handleResetDocFilters}
-                    className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#1F2B6D] hover:bg-slate-50 transition cursor-pointer shrink-0"
+                    className="h-9 shrink-0"
                   >
                     Reset
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -1401,6 +1420,22 @@ export const InvoiceGenerationPage: React.FC = () => {
         isPending={voidMutation.isPending}
         onClose={() => setVoidTarget(null)}
         onConfirm={handleConfirmVoid}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(pendingActivateTpl)}
+        title="Activate Invoice Template?"
+        description={
+          pendingActivateTpl
+            ? `Activating "${pendingActivateTpl.name}" sets it as the live layout for newly issued ${DOCUMENT_TYPE_LABELS[pendingActivateTpl.documentType]} documents.`
+            : ''
+        }
+        itemName={pendingActivateTpl?.name}
+        confirmText="Activate Template"
+        variant="info"
+        loading={activateTemplateMutation.isPending}
+        onConfirm={() => void handleConfirmActivateTemplate()}
+        onCancel={() => setPendingActivateTpl(null)}
       />
 
       <PricingSuccessModal

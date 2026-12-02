@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react'
-import { X, Calendar, ChevronDown } from 'lucide-react'
+import { Check, Pencil } from 'lucide-react'
+import { Modal } from '@/shared/components/ui/Modal'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { Button } from '@/shared/components/ui/Button'
+import { Input } from '@/shared/components/ui/Input'
+import CustomSelect from '@/shared/components/ui/CustomSelect'
+import DatePicker from '@/shared/components/ui/DatePicker'
+import { PhoneInput } from '@/shared/components/ui/PhoneInput'
+import { PillTabs, type ExecutiveTabItem } from '@/shared/components/executive'
 import { FileImage } from '@/shared/components/FileImage'
 import type { DriverEntity, DriverDetails } from '../types'
 
@@ -14,6 +22,79 @@ interface EditDriverModalProps {
 
 type TabType = 'personal' | 'vehicle' | 'status'
 
+const EDIT_TABS: ExecutiveTabItem[] = [
+  { id: 'personal', label: 'Personal Details' },
+  { id: 'vehicle', label: 'Vehicle Info' },
+  { id: 'status', label: 'Status & Bank Details' },
+]
+
+const GENDER_OPTIONS = [
+  { value: '', label: 'Select gender' },
+  { value: 'Male', label: 'Male' },
+  { value: 'Female', label: 'Female' },
+  { value: 'Other', label: 'Other' },
+]
+
+const BLOOD_GROUP_OPTIONS = [
+  { value: '', label: 'Select blood group' },
+  { value: 'A+', label: 'A+' },
+  { value: 'B+', label: 'B+' },
+  { value: 'O+', label: 'O+' },
+  { value: 'AB+', label: 'AB+' },
+  { value: 'A-', label: 'A-' },
+  { value: 'B-', label: 'B-' },
+  { value: 'O-', label: 'O-' },
+  { value: 'AB-', label: 'AB-' },
+]
+
+const LANGUAGE_OPTIONS = [
+  { value: '', label: 'Select language' },
+  { value: 'KS', label: 'Kashmiri (KS)' },
+  { value: 'English, Hindi, Urdu', label: 'English, Hindi, Urdu' },
+  { value: 'English, Kashmiri', label: 'English, Kashmiri' },
+  { value: 'Urdu, Kashmiri', label: 'Urdu, Kashmiri' },
+  { value: 'English', label: 'English' },
+]
+
+const RELATIONSHIP_OPTIONS = [
+  { value: 'Father', label: 'Father' },
+  { value: 'Mother', label: 'Mother' },
+  { value: 'Brother', label: 'Brother' },
+  { value: 'Sister', label: 'Sister' },
+  { value: 'Spouse', label: 'Spouse' },
+  { value: 'Friend', label: 'Friend' },
+  { value: 'Other', label: 'Other' },
+]
+
+const VEHICLE_TYPE_OPTIONS = [
+  { value: '', label: 'Select vehicle type' },
+  { value: 'bike', label: 'Bike / Motorcycle' },
+  { value: 'auto', label: 'Auto Rickshaw' },
+  { value: 'cab', label: 'Cab / Car' },
+]
+
+const FUEL_TYPE_OPTIONS = [
+  { value: '', label: 'Select fuel type' },
+  { value: 'Petrol', label: 'Petrol' },
+  { value: 'Diesel', label: 'Diesel' },
+  { value: 'CNG', label: 'CNG' },
+  { value: 'Electric', label: 'Electric' },
+]
+
+const DRIVER_STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'on_trip', label: 'On Duty' },
+  { value: 'offline', label: 'Inactive / Offline' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'blocked', label: 'Blocked' },
+  { value: 'pending', label: 'Under Review' },
+]
+
+const BILLING_MODE_OPTIONS = [
+  { value: 'commission', label: 'Commission per ride' },
+  { value: 'subscription', label: 'Subscription Plan' },
+]
+
 export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   isOpen,
   onClose,
@@ -24,7 +105,6 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>(initialTab)
 
-  // Personal details states
   const [fullName, setFullName] = useState('')
   const [phoneNumber, setPhoneNumber] = useState('')
   const [email, setEmail] = useState('')
@@ -36,12 +116,10 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   const [cityLocation, setCityLocation] = useState('')
   const [address, setAddress] = useState('')
 
-  // Emergency contact states
   const [emergencyName, setEmergencyName] = useState('')
   const [emergencyContact, setEmergencyContact] = useState('')
   const [emergencyRelationship, setEmergencyRelationship] = useState('')
 
-  // Vehicle info states
   const [vehicleMake, setVehicleMake] = useState('')
   const [vehicleModel, setVehicleModel] = useState('')
   const [registrationPlate, setRegistrationPlate] = useState('')
@@ -51,7 +129,6 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   const [fuelType, setFuelType] = useState('')
   const [permitType, setPermitType] = useState('')
 
-  // Status & Access & Bank states
   const [driverStatus, setDriverStatus] = useState('active')
   const [billingMode, setBillingMode] = useState('')
   const [bankName, setBankName] = useState('')
@@ -59,10 +136,14 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   const [accountNumber, setAccountNumber] = useState('')
   const [ifscCode, setIfscCode] = useState('')
   const [upiId, setUpiId] = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
     if (isOpen && initialTab) {
       setActiveTab(initialTab)
+    }
+    if (isOpen) {
+      setConfirmOpen(false)
     }
   }, [isOpen, initialTab])
 
@@ -94,9 +175,7 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
           '',
       )
       setEmergencyContact(
-        d.emergencyContactNumber ||
-          d.emergencyContacts?.[0]?.phoneNumber ||
-          '',
+        d.emergencyContactNumber || d.emergencyContacts?.[0]?.phoneNumber || '',
       )
       setEmergencyRelationship(
         d.emergencyContactRelationship ||
@@ -149,641 +228,421 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
     }
   }, [driver])
 
-  if (!isOpen || !driver) return null
+  if (!driver) return null
 
   const driverCode =
     driver.driverCode || `DRV_${driver.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (onSave) {
-      void onSave({
-        driverName: fullName,
-        mobileNumber: phoneNumber,
-        email,
-        dateOfBirth,
-        gender,
-        bloodGroup,
-        drivingExperience,
-        preferredLanguage: language,
-        city: cityLocation,
-        addressLine1: address,
-        emergencyContacts: [
-          {
-            name: emergencyName,
-            phoneNumber: emergencyContact,
-            relationship: emergencyRelationship,
-          },
-        ],
-        emergencyContactNumber: emergencyContact,
-        vehicle: {
-          brand: vehicleMake,
-          model: vehicleModel,
-          category: vehicleType,
-          registrationNo: registrationPlate,
-          color: vehicleColor,
-          yearOfManufacture: manufacturingYear,
-          fuelType,
-          permitNo: permitType,
-        },
-        vehicleMake,
-        vehicleModel,
-        registrationPlate,
-        vehicleType,
-        driverStatus,
-        ...(billingMode ? { paymentModel: billingMode.toUpperCase() } : {}),
-        ...(bankName.trim() ||
-        accountHolderName.trim() ||
-        ifscCode.trim() ||
-        upiId.trim() ||
-        (accountNumber.trim() && !/[*•]/.test(accountNumber))
-          ? {
-              bankAccount: {
-                ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
-                ...(accountHolderName.trim()
-                  ? { accountHolderName: accountHolderName.trim() }
-                  : {}),
-                ...(accountNumber.trim() && !/[*•]/.test(accountNumber)
-                  ? { accountNumber: accountNumber.trim() }
-                  : {}),
-                ...(ifscCode.trim() ? { ifscCode: ifscCode.trim().toUpperCase() } : {}),
-                ...(upiId.trim() ? { upiId: upiId.trim() } : {}),
-              },
-            }
-          : {}),
-      })
+  const handleClose = () => {
+    if (!loading && !confirmOpen) {
+      onClose()
     }
   }
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!onSave) return
+    setConfirmOpen(true)
+  }
+
+  const handleConfirmSave = async () => {
+    setConfirmOpen(false)
+    if (!onSave) return
+    await onSave({
+      driverName: fullName,
+      mobileNumber: phoneNumber,
+      email,
+      dateOfBirth,
+      gender,
+      bloodGroup,
+      drivingExperience,
+      preferredLanguage: language,
+      city: cityLocation,
+      addressLine1: address,
+      emergencyContacts: [
+        {
+          name: emergencyName,
+          phoneNumber: emergencyContact,
+          relationship: emergencyRelationship,
+        },
+      ],
+      emergencyContactNumber: emergencyContact,
+      vehicle: {
+        brand: vehicleMake,
+        model: vehicleModel,
+        category: vehicleType,
+        registrationNo: registrationPlate,
+        color: vehicleColor,
+        yearOfManufacture: manufacturingYear,
+        fuelType,
+        permitNo: permitType,
+      },
+      vehicleMake,
+      vehicleModel,
+      registrationPlate,
+      vehicleType,
+      driverStatus,
+      ...(billingMode ? { paymentModel: billingMode.toUpperCase() } : {}),
+      ...(bankName.trim() ||
+      accountHolderName.trim() ||
+      ifscCode.trim() ||
+      upiId.trim() ||
+      (accountNumber.trim() && !/[*•]/.test(accountNumber))
+        ? {
+            bankAccount: {
+              ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
+              ...(accountHolderName.trim()
+                ? { accountHolderName: accountHolderName.trim() }
+                : {}),
+              ...(accountNumber.trim() && !/[*•]/.test(accountNumber)
+                ? { accountNumber: accountNumber.trim() }
+                : {}),
+              ...(ifscCode.trim() ? { ifscCode: ifscCode.trim().toUpperCase() } : {}),
+              ...(upiId.trim() ? { upiId: upiId.trim() } : {}),
+            },
+          }
+        : {}),
+    })
+  }
+
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150 font-sans"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Modal
+        isOpen={isOpen}
+        onClose={handleClose}
+        size="lg"
+        icon={<Pencil className="w-4 h-4" />}
+        title={`Edit Driver — ${driver.driverName}`}
+        subtitle={`Driver ID: ${driverCode}`}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={handleClose}
+              disabled={loading}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="edit-driver-modal-form"
+              variant="primary"
+              size="md"
+              loading={loading}
+              disabled={loading}
+              icon={<Check className="w-4 h-4" />}
+            >
+              Save Changes
+            </Button>
+          </>
+        }
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-3">
-          <h2 className="text-base font-bold text-[#1F2B6D] dark:text-white tracking-tight">
-            Edit Driver
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-          >
-            <X className="w-4 h-4" strokeWidth={2.2} />
-          </button>
-        </div>
-
-        {/* Driver Profile Card */}
-        <div className="flex items-center gap-3.5 px-6 py-2.5">
-          <div className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex-shrink-0 shadow-2xs">
-            <FileImage
-              src={driver.profilePhotoUrl}
-              alt={driver.driverName}
-              className="w-full h-full object-cover"
-              fallback={
-                <span className="w-full h-full flex items-center justify-center font-bold text-sm text-slate-700 dark:text-slate-200 bg-slate-200 dark:bg-slate-700">
-                  {driver.driverName?.charAt(0)?.toUpperCase() || 'D'}
-                </span>
-              }
-            />
+        <div className="space-y-4 text-left">
+          {/* Driver Profile Strip */}
+          <div className="flex items-center gap-3.5 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+            <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex-shrink-0 shadow-2xs">
+              <FileImage
+                src={driver.profilePhotoUrl}
+                alt={driver.driverName}
+                className="w-full h-full object-cover"
+                fallback={
+                  <span className="w-full h-full flex items-center justify-center font-bold text-sm text-[#1F2B6D] dark:text-slate-200 bg-slate-200 dark:bg-slate-700">
+                    {driver.driverName?.charAt(0)?.toUpperCase() || 'D'}
+                  </span>
+                }
+              />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm text-[#1F2B6D] dark:text-white leading-tight truncate">
+                {driver.driverName}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                {driverCode}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-bold text-sm text-[#1F2B6D] dark:text-white leading-tight">
-              {driver.driverName}
-            </h3>
-            <p className="text-xs text-slate-400 dark:text-slate-500 font-normal tracking-tight mt-0.5">
-              Driver ID: {driverCode}
-            </p>
-          </div>
-        </div>
 
-        {/* Tabs */}
-        <div className="flex items-center gap-6 px-6 border-b border-slate-150 dark:border-slate-800 mt-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('personal')}
-            className={`pb-2.5 text-xs font-semibold transition cursor-pointer relative ${
-              activeTab === 'personal'
-                ? 'text-[#1F2B6D] dark:text-white font-bold'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Personal Details
+          <PillTabs
+            tabs={EDIT_TABS}
+            activeTab={activeTab}
+            onChange={(id) => setActiveTab(id as TabType)}
+          />
+
+          <form id="edit-driver-modal-form" onSubmit={handleSubmit} className="space-y-4">
             {activeTab === 'personal' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#1F2B6D] dark:bg-white rounded-full" />
-            )}
-          </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Full Name *"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  disabled={loading}
+                  required
+                />
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('vehicle')}
-            className={`pb-2.5 text-xs font-semibold transition cursor-pointer relative ${
-              activeTab === 'vehicle'
-                ? 'text-[#1F2B6D] dark:text-white font-bold'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Vehicle Info
-            {activeTab === 'vehicle' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#1F2B6D] dark:bg-white rounded-full" />
-            )}
-          </button>
+                <PhoneInput
+                  label="Phone Number *"
+                  value={phoneNumber}
+                  onChange={(val) => setPhoneNumber(val ?? '')}
+                  disabled={loading}
+                />
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('status')}
-            className={`pb-2.5 text-xs font-semibold transition cursor-pointer relative ${
-              activeTab === 'status'
-                ? 'text-[#1F2B6D] dark:text-white font-bold'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            Status & Bank Details
-            {activeTab === 'status' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#1F2B6D] dark:bg-white rounded-full" />
-            )}
-          </button>
-        </div>
+                <Input
+                  label="Email Address"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={loading}
+                />
 
-        {/* Tab Form Content */}
-        <form onSubmit={handleSubmit}>
-          <div className="px-6 py-4 max-h-[380px] overflow-y-auto">
-            {activeTab === 'personal' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {/* Full Name */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Full Name <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    required
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <DatePicker
+                  label="Date of Birth"
+                  value={dateOfBirth}
+                  onChange={setDateOfBirth}
+                  disabled={loading}
+                  clearable
+                />
 
-                {/* Phone Number */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Phone Number <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    required
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <CustomSelect
+                  label="Gender"
+                  options={GENDER_OPTIONS}
+                  value={gender}
+                  onChange={setGender}
+                  disabled={loading}
+                  placeholder="Select gender"
+                />
 
-                {/* Email Address */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <CustomSelect
+                  label="Blood Group"
+                  options={BLOOD_GROUP_OPTIONS}
+                  value={bloodGroup}
+                  onChange={setBloodGroup}
+                  disabled={loading}
+                  placeholder="Select blood group"
+                />
 
-                {/* Date of Birth */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Date of Birth
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="date"
-                      value={dateOfBirth}
-                      onChange={(e) => setDateOfBirth(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                    />
-                    <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
+                <Input
+                  label="Driving Experience"
+                  value={drivingExperience}
+                  onChange={(e) => setDrivingExperience(e.target.value)}
+                  placeholder="e.g. 3 yrs"
+                  disabled={loading}
+                />
 
-                {/* Gender */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Gender
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={gender}
-                      onChange={(e) => setGender(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="">Select gender</option>
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                      <option value="Other">Other</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
+                <CustomSelect
+                  label="Language"
+                  options={LANGUAGE_OPTIONS}
+                  value={language}
+                  onChange={setLanguage}
+                  disabled={loading}
+                  placeholder="Select language"
+                />
 
-                {/* Blood Group */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Blood Group
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={bloodGroup}
-                      onChange={(e) => setBloodGroup(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="">Select blood group</option>
-                      <option value="A+">A+</option>
-                      <option value="B+">B+</option>
-                      <option value="O+">O+</option>
-                      <option value="AB+">AB+</option>
-                      <option value="A-">A-</option>
-                      <option value="B-">B-</option>
-                      <option value="O-">O-</option>
-                      <option value="AB-">AB-</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
-
-                {/* Driving Experience */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Driving Experience
-                  </label>
-                  <input
-                    type="text"
-                    value={drivingExperience}
-                    onChange={(e) => setDrivingExperience(e.target.value)}
-                    placeholder="e.g. 3 yrs"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
-
-                {/* Language */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Language
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="">Select language</option>
-                      <option value="KS">Kashmiri (KS)</option>
-                      <option value="English, Hindi, Urdu">English, Hindi, Urdu</option>
-                      <option value="English, Kashmiri">English, Kashmiri</option>
-                      <option value="Urdu, Kashmiri">Urdu, Kashmiri</option>
-                      <option value="English">English</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
-
-                {/* Address (Full Span) */}
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Address
-                  </label>
-                  <input
-                    type="text"
+                  <Input
+                    label="Address"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="e.g. banglora, sringge, j and k, 193401"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
+                    placeholder="Street, area, city, state, pincode"
+                    disabled={loading}
                   />
                 </div>
 
-                {/* Emergency Contact Header */}
                 <div className="sm:col-span-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <h4 className="text-[12px] font-bold text-[#1F2B6D] dark:text-slate-200">
+                  <h4 className="text-xs font-bold text-[#1F2B6D] dark:text-slate-200">
                     Emergency Contact Information
                   </h4>
                 </div>
 
-                {/* Emergency Name */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Contact Person Name
-                  </label>
-                  <input
-                    type="text"
-                    value={emergencyName}
-                    onChange={(e) => setEmergencyName(e.target.value)}
-                    placeholder="e.g. Brother"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Contact Person Name"
+                  value={emergencyName}
+                  onChange={(e) => setEmergencyName(e.target.value)}
+                  placeholder="e.g. Brother"
+                  disabled={loading}
+                />
 
-                {/* Emergency Phone */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Emergency Phone
-                  </label>
-                  <input
-                    type="text"
-                    value={emergencyContact}
-                    onChange={(e) => setEmergencyContact(e.target.value)}
-                    placeholder="+91..."
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <PhoneInput
+                  label="Emergency Phone"
+                  value={emergencyContact}
+                  onChange={(val) => setEmergencyContact(val ?? '')}
+                  disabled={loading}
+                />
 
-                {/* Emergency Relationship */}
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Relationship
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={emergencyRelationship}
-                      onChange={(e) => setEmergencyRelationship(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="Father">Father</option>
-                      <option value="Mother">Mother</option>
-                      <option value="Brother">Brother</option>
-                      <option value="Sister">Sister</option>
-                      <option value="Spouse">Spouse</option>
-                      <option value="Friend">Friend</option>
-                      <option value="Other">Other</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <CustomSelect
+                    label="Relationship"
+                    options={RELATIONSHIP_OPTIONS}
+                    value={emergencyRelationship}
+                    onChange={setEmergencyRelationship}
+                    disabled={loading}
+                    placeholder="Select relationship"
+                  />
                 </div>
               </div>
             )}
 
             {activeTab === 'vehicle' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Vehicle Type
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={vehicleType}
-                      onChange={(e) => setVehicleType(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="">Select vehicle type</option>
-                      <option value="bike">Bike / Motorcycle</option>
-                      <option value="auto">Auto Rickshaw</option>
-                      <option value="cab">Cab / Car</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <CustomSelect
+                  label="Vehicle Type"
+                  options={VEHICLE_TYPE_OPTIONS}
+                  value={vehicleType}
+                  onChange={setVehicleType}
+                  disabled={loading}
+                  placeholder="Select vehicle type"
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Vehicle Make
-                  </label>
-                  <input
-                    type="text"
-                    value={vehicleMake}
-                    onChange={(e) => setVehicleMake(e.target.value)}
-                    placeholder="e.g. Baja"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Vehicle Make"
+                  value={vehicleMake}
+                  onChange={(e) => setVehicleMake(e.target.value)}
+                  placeholder="e.g. Bajaj"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Vehicle Model
-                  </label>
-                  <input
-                    type="text"
-                    value={vehicleModel}
-                    onChange={(e) => setVehicleModel(e.target.value)}
-                    placeholder="e.g. Pulsar"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Vehicle Model"
+                  value={vehicleModel}
+                  onChange={(e) => setVehicleModel(e.target.value)}
+                  placeholder="e.g. Pulsar"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Registration Number
-                  </label>
-                  <input
-                    type="text"
-                    value={registrationPlate}
-                    onChange={(e) => setRegistrationPlate(e.target.value)}
-                    placeholder="e.g. JK01AB2020"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs font-mono uppercase"
-                  />
-                </div>
+                <Input
+                  label="Registration Number"
+                  value={registrationPlate}
+                  onChange={(e) => setRegistrationPlate(e.target.value.toUpperCase())}
+                  placeholder="e.g. JK01AB2020"
+                  className="font-mono uppercase"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Color
-                  </label>
-                  <input
-                    type="text"
-                    value={vehicleColor}
-                    onChange={(e) => setVehicleColor(e.target.value)}
-                    placeholder="e.g. White"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Color"
+                  value={vehicleColor}
+                  onChange={(e) => setVehicleColor(e.target.value)}
+                  placeholder="e.g. White"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Manufacturing Year
-                  </label>
-                  <input
-                    type="text"
-                    value={manufacturingYear}
-                    onChange={(e) => setManufacturingYear(e.target.value)}
-                    placeholder="e.g. 2011"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Manufacturing Year"
+                  value={manufacturingYear}
+                  onChange={(e) => setManufacturingYear(e.target.value)}
+                  placeholder="e.g. 2022"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Fuel Type
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={fuelType}
-                      onChange={(e) => setFuelType(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="">Select fuel type</option>
-                      <option value="Petrol">Petrol</option>
-                      <option value="Diesel">Diesel</option>
-                      <option value="CNG">CNG</option>
-                      <option value="Electric">Electric</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
+                <CustomSelect
+                  label="Fuel Type"
+                  options={FUEL_TYPE_OPTIONS}
+                  value={fuelType}
+                  onChange={setFuelType}
+                  disabled={loading}
+                  placeholder="Select fuel type"
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Permit Type
-                  </label>
-                  <input
-                    type="text"
-                    value={permitType}
-                    onChange={(e) => setPermitType(e.target.value)}
-                    placeholder="e.g. Commercial"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Permit Type"
+                  value={permitType}
+                  onChange={(e) => setPermitType(e.target.value)}
+                  placeholder="e.g. Commercial"
+                  disabled={loading}
+                />
               </div>
             )}
 
             {activeTab === 'status' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Operational Status
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={driverStatus}
-                      onChange={(e) => setDriverStatus(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="active">Active</option>
-                      <option value="on_trip">On Duty</option>
-                      <option value="offline">Inactive / Offline</option>
-                      <option value="suspended">Suspended</option>
-                      <option value="blocked">Blocked</option>
-                      <option value="pending">Under Review</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <CustomSelect
+                  label="Operational Status"
+                  options={DRIVER_STATUS_OPTIONS}
+                  value={driverStatus}
+                  onChange={setDriverStatus}
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Billing / Plan Mode
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={billingMode}
-                      onChange={(e) => setBillingMode(e.target.value)}
-                      className="w-full h-9 pl-3 pr-8 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs appearance-none cursor-pointer"
-                    >
-                      <option value="commission">Commission per ride</option>
-                      <option value="subscription">Subscription Plan</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
+                <CustomSelect
+                  label="Billing / Plan Mode"
+                  options={BILLING_MODE_OPTIONS}
+                  value={billingMode}
+                  onChange={setBillingMode}
+                  disabled={loading}
+                  placeholder="Select billing mode"
+                />
 
-                {/* Bank Account Section Header */}
                 <div className="sm:col-span-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <h4 className="text-[12px] font-bold text-[#1F2B6D] dark:text-slate-200">
+                  <h4 className="text-xs font-bold text-[#1F2B6D] dark:text-slate-200">
                     Bank & Payout Details
                   </h4>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Bank Name
-                  </label>
-                  <input
-                    type="text"
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    placeholder="e.g. J and K Bank"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Bank Name"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  placeholder="e.g. J&K Bank"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Account Holder Name
-                  </label>
-                  <input
-                    type="text"
-                    value={accountHolderName}
-                    onChange={(e) => setAccountHolderName(e.target.value)}
-                    placeholder="e.g. Mir Saqib"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs"
-                  />
-                </div>
+                <Input
+                  label="Account Holder Name"
+                  value={accountHolderName}
+                  onChange={(e) => setAccountHolderName(e.target.value)}
+                  placeholder="e.g. Mir Saqib"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Account Number
-                  </label>
-                  <input
-                    type="text"
-                    value={accountNumber}
-                    onChange={(e) => setAccountNumber(e.target.value)}
-                    placeholder="Account Number"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs font-mono"
-                  />
-                </div>
+                <Input
+                  label="Account Number"
+                  value={accountNumber}
+                  onChange={(e) => setAccountNumber(e.target.value)}
+                  placeholder="Account Number"
+                  className="font-mono"
+                  disabled={loading}
+                />
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    IFSC Code
-                  </label>
-                  <input
-                    type="text"
-                    value={ifscCode}
-                    onChange={(e) => setIfscCode(e.target.value)}
-                    placeholder="e.g. JAKA0PATTAN"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs font-mono uppercase"
-                  />
-                </div>
+                <Input
+                  label="IFSC Code"
+                  value={ifscCode}
+                  onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. JAKA0PATTAN"
+                  className="font-mono uppercase"
+                  disabled={loading}
+                />
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    UPI ID
-                  </label>
-                  <input
-                    type="text"
+                  <Input
+                    label="UPI ID"
                     value={upiId}
                     onChange={(e) => setUpiId(e.target.value)}
                     placeholder="e.g. name@upi"
-                    className="w-full h-9 px-3 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] text-slate-900 dark:text-slate-100 transition shadow-2xs font-mono"
+                    className="font-mono"
+                    disabled={loading}
                   />
                 </div>
               </div>
             )}
-          </div>
+          </form>
+        </div>
+      </Modal>
 
-          {/* Footer Buttons */}
-          <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="px-7 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] shadow-2xs transition cursor-pointer disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-7 py-2.5 text-xs font-semibold rounded-xl bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white shadow-sm transition cursor-pointer disabled:opacity-50"
-            >
-              {loading ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      <ConfirmationModal
+        isOpen={confirmOpen}
+        title="Save Driver Profile Changes?"
+        description="Updated personal, vehicle, status, or payout details will be persisted immediately to the driver partner record."
+        itemName={fullName || driver.driverName}
+        confirmText="Save Changes"
+        cancelText="Go Back"
+        variant={driverStatus === 'suspended' || driverStatus === 'blocked' ? 'warning' : 'info'}
+        loading={loading}
+        onConfirm={() => void handleConfirmSave()}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   )
 }
+
 export default EditDriverModal

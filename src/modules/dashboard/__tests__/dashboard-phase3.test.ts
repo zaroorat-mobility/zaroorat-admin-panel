@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import type { AxiosError } from 'axios'
 import { responseErrorInterceptor } from '@/infrastructure/api/interceptors'
@@ -29,6 +30,9 @@ import type { RealtimeStatus } from '../realtime'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '../../../..')
+const wrapQuery = (el: ReactElement) =>
+  createElement(QueryClientProvider, { client: new QueryClient() }, el)
+
 const html = (el: ReactElement) => renderToStaticMarkup(el)
 const text = (el: ReactElement) =>
   html(el).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
@@ -50,8 +54,7 @@ const revenue = (values: number[]): PlatformRevenueTrend[] =>
     dateKey: `2026-09-${20 + i}`,
     platformRevenue: v,
     rideCommission: v,
-    subscriptionRevenue: 0,
-    platformFees: 0,
+    gstAmount: 0,
   }))
 const grv = (values: number[]): GrossRideValueTrend[] =>
   values.map((v, i) => ({ date: `Sep ${20 + i}, 2026`, dayOfWeek: 'Mon', dateKey: `2026-09-${20 + i}`, grossRideValue: v, ridesCount: 1 }))
@@ -240,15 +243,17 @@ describe('Phase 3: live drivers under failure and staleness', () => {
 
   it('a failed map refresh keeps positions and labels them with the time they are from', () => {
     const out = text(
-      createElement(LiveOperationsMapSection, {
-        drivers: [],
-        isError: true,
-        errorStatus: 500,
-        dataUpdatedAt: Date.UTC(2026, 8, 30, 6, 0, 0),
-      }),
+      wrapQuery(
+        createElement(LiveOperationsMapSection, {
+          drivers: [],
+          isError: true,
+          errorStatus: 500,
+          dataUpdatedAt: Date.UTC(2026, 8, 30, 6, 0, 0),
+        }),
+      ),
     )
     assert.match(out, /Could not refresh driver positions \(500\)\. Showing positions from/)
-    const first = html(createElement(LiveOperationsMapSection, { isError: true, errorStatus: 500 }))
+    const first = html(wrapQuery(createElement(LiveOperationsMapSection, { isError: true, errorStatus: 500 })))
     assert.match(first, /Telemetry map unavailable/)
   })
 })
@@ -262,11 +267,12 @@ describe('Phase 3: accessibility', () => {
     assert.doesNotMatch(out, /<span[^>]*onClick/i)
   })
 
-  it('map view modes are buttons with pressed state; unavailable ones are disabled, not silent', () => {
-    const out = html(createElement(LiveOperationsMapSection, { drivers: [] }))
+  it('map view modes are enabled buttons with pressed state for Live Map, Heatmap, and Zones', () => {
+    const out = html(wrapQuery(createElement(LiveOperationsMapSection, { drivers: [] })))
     assert.match(out, /aria-pressed="true"[^>]*>Live Map</)
-    assert.match(out, /aria-pressed="false" disabled="" title="Heatmap is not available yet"/)
-    assert.match(out, /aria-pressed="false" disabled="" title="Zones is not available yet"/)
+    assert.match(out, /<button type="button" aria-pressed="false"[^>]*>Heatmap</)
+    assert.match(out, /<button type="button" aria-pressed="false"[^>]*>Zones</)
+    assert.doesNotMatch(out, /disabled=""[^>]*>(Heatmap|Zones)</)
     assert.match(out, /<ul aria-label="Map legend"/)
     assert.match(out, /Stale GPS/)
     assert.doesNotMatch(out, /Active Ride/)

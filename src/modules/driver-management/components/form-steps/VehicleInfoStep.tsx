@@ -1,8 +1,9 @@
 import type { UseFormRegister, Control } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/shared/components/ui/Card'
+import { SectionCard } from '@/shared/components/executive'
 import { Input } from '@/shared/components/ui/Input'
 import CustomSelect from '@/shared/components/ui/CustomSelect'
+import { Car } from 'lucide-react'
 import type { DriverKycFormData } from '../../schemas'
 
 interface VehicleInfoStepProps {
@@ -17,13 +18,13 @@ export const VehicleInfoStep: React.FC<VehicleInfoStepProps> = ({
   errors,
 }) => {
   return (
-    <Card className="premium-card text-left">
-      <CardHeader>
-        <CardTitle>Vehicle Specifications</CardTitle>
-        <CardDescription>Enter transportation asset metadata, category specifications, make/model, and dimensions.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <SectionCard
+      title="Vehicle Specifications"
+      subtitle="Enter transportation asset metadata, category specifications, make/model, and capacities."
+      icon={<Car className="w-4 h-4" />}
+      bodyClassName="p-5 sm:p-6"
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <Controller
             name="vehicleType"
             control={control}
@@ -93,8 +94,7 @@ export const VehicleInfoStep: React.FC<VehicleInfoStepProps> = ({
             error={errors.seatCapacity?.message}
             {...register('seatCapacity')}
           />
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+    </SectionCard>
   )
 }

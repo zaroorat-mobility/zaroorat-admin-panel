@@ -241,7 +241,7 @@ export const MishapReportingPage: React.FC = () => {
           label="Active Road Mishaps"
           value={activeList.length}
           icon={AlertTriangle}
-          variant={activeList.length > 0 ? 'red' : 'blue'}
+          variant="blue"
           subtitle="Critical emergency dispatches"
         />
         <InfoCard
@@ -255,7 +255,7 @@ export const MishapReportingPage: React.FC = () => {
           label="Active Responders"
           value="12 Hotspots"
           icon={MapPin}
-          variant="indigo"
+          variant="blue"
           subtitle="Trauma network connected"
         />
       </InfoCardGrid>

@@ -1,11 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  Bell,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  FileText,
+  Globe,
+  Hash,
+  Info,
   RefreshCw,
   Send,
+  ShieldCheck,
   Users,
 } from 'lucide-react'
 import {
@@ -14,15 +21,20 @@ import {
   FormModal,
   SpecList,
   SpecRow,
-  EXECUTIVE_INPUT_CLASS,
-  EXECUTIVE_TEXTAREA_CLASS,
   formatStatusLabel,
   type DetailsBadge,
 } from '@/shared/components/executive'
+import DatePicker from '@/shared/components/ui/DatePicker'
 import { useSchedulePush, useSendPush, useTemplates } from '../hooks'
-import type { BroadcastStatus, PushBroadcast } from '../types'
+import type { BroadcastStatus, NotificationTemplate, PushBroadcast } from '../types'
 
 export type PushTargetMode = 'all' | 'roles' | 'users'
+
+const WIZARD_INPUT_CLASS =
+  'w-full h-10 px-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] shadow-2xs transition'
+
+const WIZARD_TEXTAREA_CLASS =
+  'w-full p-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] shadow-2xs transition'
 
 function pushErrMsg(err: unknown): string {
   return (
@@ -55,8 +67,43 @@ export function usePushComposeForm({
   const [rolesText, setRolesText] = useState('rider,driver')
   const [userIdsText, setUserIdsText] = useState('')
   const [scheduleMode, setScheduleMode] = useState(false)
-  const [scheduledAtLocal, setScheduledAtLocal] = useState('')
+  const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [scheduledTime, setScheduledTime] = useState('12:00')
   const [error, setError] = useState<string | null>(null)
+
+  const templates = templatesData?.data ?? []
+
+  const selectedTemplate: NotificationTemplate | null = useMemo(
+    () => templates.find((t) => t.id === templateId) ?? null,
+    [templates, templateId],
+  )
+
+  const scheduledAtLocal =
+    scheduledDate && scheduledTime ? `${scheduledDate}T${scheduledTime}` : ''
+
+  const handleTemplateSelect = (nextId: string) => {
+    setTemplateId(nextId)
+    const found = templates.find((t) => t.id === nextId)
+    if (found) {
+      if (!title.trim()) {
+        setTitle(found.subject || found.eventKey)
+      }
+      if (!body.trim()) {
+        setBody(found.body)
+      }
+    }
+  }
+
+  const toggleRoleChip = (role: 'rider' | 'driver') => {
+    const current = rolesText
+      .split(',')
+      .map((r) => r.trim().toLowerCase())
+      .filter(Boolean)
+    const next = current.includes(role)
+      ? current.filter((r) => r !== role)
+      : [...current, role]
+    setRolesText(next.join(','))
+  }
 
   const resetForm = () => {
     setTitle('')
@@ -66,7 +113,8 @@ export function usePushComposeForm({
     setRolesText('rider,driver')
     setUserIdsText('')
     setScheduleMode(false)
-    setScheduledAtLocal('')
+    setScheduledDate(new Date().toISOString().slice(0, 10))
+    setScheduledTime('12:00')
     setError(null)
     scheduleKey.current = crypto.randomUUID()
   }
@@ -100,23 +148,49 @@ export function usePushComposeForm({
     setError(null)
 
     const trimmedTitle = title.trim()
+    const trimmedBody = body.trim()
+
+    if (!trimmedTitle) {
+      setError('Notification title is required.')
+      return
+    }
+    if (!trimmedBody) {
+      setError('Message body is required.')
+      return
+    }
+
+    const targeting = buildTargeting()
+    if (targetMode === 'roles' && !targeting.roles?.length) {
+      setError('Select or enter at least one target role (rider, driver).')
+      return
+    }
+    if (targetMode === 'users' && !targeting.userIds?.length) {
+      setError('Provide at least one target User ID.')
+      return
+    }
+
     const payload = {
       title: trimmedTitle,
-      body: body.trim(),
-      targeting: buildTargeting(),
+      body: trimmedBody,
+      targeting,
       ...(templateId ? { templateId } : {}),
     }
 
     const onError = (err: unknown) => setError(pushErrMsg(err))
 
     if (scheduleMode) {
-      if (!scheduledAtLocal) {
-        setError('Scheduled time is required.')
+      if (!scheduledDate || !scheduledTime) {
+        setError('Both scheduled date and time are required.')
+        return
+      }
+      const parsed = new Date(`${scheduledDate}T${scheduledTime}`)
+      if (Number.isNaN(parsed.getTime())) {
+        setError('Invalid scheduled date or time.')
         return
       }
       schedulePush.mutate(
         {
-          data: { ...payload, scheduledAt: new Date(scheduledAtLocal).toISOString() },
+          data: { ...payload, scheduledAt: parsed.toISOString() },
           idempotencyKey: scheduleKey.current,
         },
         {
@@ -136,23 +210,28 @@ export function usePushComposeForm({
   }
 
   return {
-    templates: templatesData?.data ?? [],
+    templates,
+    selectedTemplate,
     title,
     setTitle,
     body,
     setBody,
     templateId,
-    setTemplateId,
+    setTemplateId: handleTemplateSelect,
     targetMode,
     setTargetMode,
     rolesText,
     setRolesText,
+    toggleRoleChip,
     userIdsText,
     setUserIdsText,
     scheduleMode,
     setScheduleMode,
+    scheduledDate,
+    setScheduledDate,
+    scheduledTime,
+    setScheduledTime,
     scheduledAtLocal,
-    setScheduledAtLocal,
     error,
     isPending: sendPush.isPending || schedulePush.isPending,
     resetForm,
@@ -160,155 +239,374 @@ export function usePushComposeForm({
   }
 }
 
-type PushComposeFormFieldsProps = Omit<
-  ReturnType<typeof usePushComposeForm>,
-  'handleSubmit' | 'isPending' | 'resetForm'
->
+export type PushComposeFormState = ReturnType<typeof usePushComposeForm>
 
-export const PushComposeFormFields: React.FC<PushComposeFormFieldsProps> = ({
-  templates,
-  title,
-  setTitle,
-  body,
-  setBody,
-  templateId,
-  setTemplateId,
-  targetMode,
-  setTargetMode,
-  rolesText,
-  setRolesText,
-  userIdsText,
-  setUserIdsText,
-  scheduleMode,
-  setScheduleMode,
-  scheduledAtLocal,
-  setScheduledAtLocal,
-  error,
-}) => (
-  <>
-    {error && (
-      <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2">
-        <AlertCircle className="h-4 w-4 shrink-0" />
-        <span>{error}</span>
-      </div>
-    )}
-
-    <div className="space-y-1.5">
-      <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-        Notification Title <span className="text-rose-500">*</span>
+export const PushMessageContentFields: React.FC<
+  Pick<
+    PushComposeFormState,
+    'templates' | 'selectedTemplate' | 'templateId' | 'setTemplateId' | 'title' | 'setTitle' | 'body' | 'setBody'
+  >
+> = ({ templates, selectedTemplate, templateId, setTemplateId, title, setTitle, body, setBody }) => (
+  <div className="space-y-3.5">
+    <div className="space-y-1">
+      <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+        Push Template <span className="text-slate-400 font-normal">(optional)</span>
       </label>
-      <input
-        required
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="e.g. Weekend Bonus Unlocked"
-        className={EXECUTIVE_INPUT_CLASS}
-      />
+      <div className="relative">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+          <FileText className="h-4 w-4" />
+        </div>
+        <select
+          value={templateId}
+          onChange={(e) => setTemplateId(e.target.value)}
+          className={`${WIZARD_INPUT_CLASS} pl-9 pr-8 appearance-none cursor-pointer`}
+        >
+          <option value="">Custom broadcast message (no linked template)</option>
+          {templates.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.eventKey}
+            </option>
+          ))}
+        </select>
+        <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+          <ChevronDown className="h-4 w-4" />
+        </div>
+      </div>
+      {selectedTemplate && selectedTemplate.variables.length > 0 && (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+          Available variables:{' '}
+          <span className="font-mono font-semibold text-[#1F2B6D] dark:text-blue-400">
+            {selectedTemplate.variables.map((v) => `{{${v}}}`).join(', ')}
+          </span>
+        </p>
+      )}
     </div>
 
-    <div className="space-y-1.5">
-      <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-        Message Body <span className="text-rose-500">*</span>
-      </label>
+    <div className="space-y-1">
+      <div className="flex items-center justify-between">
+        <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+          Notification Title <span className="text-rose-500">*</span>
+        </label>
+        <span className="text-[10.5px] font-mono text-slate-400">{title.length}/80</span>
+      </div>
+      <div className="relative">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+          <Bell className="h-4 w-4" />
+        </div>
+        <input
+          required
+          maxLength={80}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Weekend Bonus Unlocked for Active Partners"
+          className={`${WIZARD_INPUT_CLASS} pl-9`}
+        />
+      </div>
+    </div>
+
+    <div className="space-y-1">
+      <div className="flex items-center justify-between">
+        <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+          Message Body <span className="text-rose-500">*</span>
+        </label>
+        <span className="text-[10.5px] font-mono text-slate-400">{body.length} chars</span>
+      </div>
       <textarea
         required
         rows={4}
         value={body}
         onChange={(e) => setBody(e.target.value)}
-        placeholder="Write the push notification copy shown on mobile devices..."
-        className={EXECUTIVE_TEXTAREA_CLASS}
+        placeholder="Write clear, concise notification copy displayed on mobile devices..."
+        className={WIZARD_TEXTAREA_CLASS}
       />
     </div>
+  </div>
+)
 
-    <div className="space-y-1.5">
-      <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-        Push Template (Optional)
-      </label>
-      <select
-        value={templateId}
-        onChange={(e) => setTemplateId(e.target.value)}
-        className={EXECUTIVE_INPUT_CLASS}
-      >
-        <option value="">Custom message (no linked template)</option>
-        {templates.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.eventKey}
-          </option>
-        ))}
-      </select>
+export const PushTargetingFields: React.FC<
+  Pick<
+    PushComposeFormState,
+    'targetMode' | 'setTargetMode' | 'rolesText' | 'setRolesText' | 'toggleRoleChip' | 'userIdsText' | 'setUserIdsText'
+  >
+> = ({
+  targetMode,
+  setTargetMode,
+  rolesText,
+  setRolesText,
+  toggleRoleChip,
+  userIdsText,
+  setUserIdsText,
+}) => {
+  const activeRoles = rolesText
+    .split(',')
+    .map((r) => r.trim().toLowerCase())
+    .filter(Boolean)
+  const userIdsCount = userIdsText.split(/[\s,]+/).filter(Boolean).length
+
+  const modes: Array<{
+    id: PushTargetMode
+    label: string
+    desc: string
+    icon: React.ReactNode
+  }> = [
+    {
+      id: 'all',
+      label: 'All Users',
+      desc: 'Broadcast to all riders & drivers',
+      icon: <Globe className="w-4 h-4" />,
+    },
+    {
+      id: 'roles',
+      label: 'Role Cohorts',
+      desc: 'Filter by rider / driver role',
+      icon: <Users className="w-4 h-4" />,
+    },
+    {
+      id: 'users',
+      label: 'Specific IDs',
+      desc: 'Target explicit account UUIDs',
+      icon: <Hash className="w-4 h-4" />,
+    },
+  ]
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        {modes.map((m) => {
+          const selected = targetMode === m.id
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setTargetMode(m.id)}
+              className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition cursor-pointer ${
+                selected
+                  ? 'border-2 border-[#1F2B6D] bg-[#1F2B6D]/5 text-[#1F2B6D] dark:bg-[#1F2B6D]/15 dark:border-blue-400 dark:text-blue-300 shadow-2xs'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
+              }`}
+            >
+              <div
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                  selected
+                    ? 'bg-[#1F2B6D] text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {m.icon}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold leading-tight">{m.label}</p>
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                  {m.desc}
+                </p>
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      {targetMode === 'all' && (
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-400">
+          <Info className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400 shrink-0 mt-0.5" />
+          <p className="leading-snug">
+            All active rider and driver accounts with registered push tokens will receive this
+            campaign.
+          </p>
+        </div>
+      )}
+
+      {targetMode === 'roles' && (
+        <div className="border border-slate-200/90 dark:border-slate-800 rounded-xl p-3.5 bg-slate-50/50 dark:bg-slate-950/40 space-y-2.5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Select Role Cohorts <span className="text-rose-500">*</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              {(['rider', 'driver'] as const).map((role) => {
+                const isOn = activeRoles.includes(role)
+                return (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => toggleRoleChip(role)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold capitalize transition cursor-pointer ${
+                      isOn
+                        ? 'bg-[#1F2B6D] text-white shadow-2xs'
+                        : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {role}s
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <input
+            value={rolesText}
+            onChange={(e) => setRolesText(e.target.value)}
+            placeholder="rider, driver"
+            className={WIZARD_INPUT_CLASS}
+          />
+        </div>
+      )}
+
+      {targetMode === 'users' && (
+        <div className="border border-slate-200/90 dark:border-slate-800 rounded-xl p-3.5 bg-slate-50/50 dark:bg-slate-950/40 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Recipient User IDs <span className="text-rose-500">*</span>
+            </span>
+            <span className="text-[10.5px] font-mono font-bold text-[#1F2B6D] dark:text-blue-400">
+              {userIdsCount} ID{userIdsCount === 1 ? '' : 's'} detected
+            </span>
+          </div>
+          <textarea
+            value={userIdsText}
+            onChange={(e) => setUserIdsText(e.target.value)}
+            placeholder="Paste User UUIDs separated by comma or newline"
+            rows={3}
+            className={`${WIZARD_TEXTAREA_CLASS} font-mono`}
+          />
+        </div>
+      )}
     </div>
+  )
+}
 
-    <div className="space-y-3 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 bg-slate-50/70 dark:bg-slate-800/30">
-      <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-        Audience Targeting
-      </label>
-      <div className="flex flex-wrap gap-2">
-        {(['all', 'roles', 'users'] as PushTargetMode[]).map((mode) => (
+export const PushScheduleFields: React.FC<
+  Pick<
+    PushComposeFormState,
+    | 'scheduleMode'
+    | 'setScheduleMode'
+    | 'scheduledDate'
+    | 'setScheduledDate'
+    | 'scheduledTime'
+    | 'setScheduledTime'
+  >
+> = ({
+  scheduleMode,
+  setScheduleMode,
+  scheduledDate,
+  setScheduledDate,
+  scheduledTime,
+  setScheduledTime,
+}) => (
+  <div className="space-y-3">
+    <div className="border border-slate-200/90 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 bg-slate-50/50 dark:bg-slate-950/40 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
           <button
-            key={mode}
             type="button"
-            onClick={() => setTargetMode(mode)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold uppercase transition cursor-pointer ${
-              targetMode === mode
-                ? 'bg-[#1F2B6D] text-white shadow-sm'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            role="switch"
+            aria-checked={scheduleMode}
+            onClick={() => setScheduleMode(!scheduleMode)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out focus:outline-none ${
+              scheduleMode ? 'bg-[#1F2B6D]' : 'bg-slate-300 dark:bg-slate-700'
             }`}
           >
-            {mode}
+            <span
+              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out mt-0.5 ml-0.5 ${
+                scheduleMode ? 'translate-x-4' : 'translate-x-0'
+              }`}
+            />
           </button>
-        ))}
+          <div>
+            <span className="text-xs sm:text-[13px] font-bold text-[#1F2B6D] dark:text-slate-100 block leading-tight">
+              Schedule Broadcast for Future Dispatch
+            </span>
+            <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">
+              {scheduleMode
+                ? 'Campaign will remain queued until the scheduled dispatch window.'
+                : 'Off by default — broadcast enters immediate delivery upon submission.'}
+            </p>
+          </div>
+        </div>
+
+        <span
+          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+            scheduleMode
+              ? 'bg-[#1F2B6D]/10 text-[#1F2B6D] dark:bg-blue-950/40 dark:text-blue-300'
+              : 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/20 dark:text-emerald-400'
+          }`}
+        >
+          {scheduleMode ? 'Scheduled' : 'Immediate'}
+        </span>
       </div>
-      {targetMode === 'roles' && (
-        <input
-          value={rolesText}
-          onChange={(e) => setRolesText(e.target.value)}
-          placeholder="rider, driver"
-          className={EXECUTIVE_INPUT_CLASS}
-        />
-      )}
-      {targetMode === 'users' && (
-        <textarea
-          value={userIdsText}
-          onChange={(e) => setUserIdsText(e.target.value)}
-          placeholder="User UUIDs separated by comma or newline"
-          rows={3}
-          className={`${EXECUTIVE_TEXTAREA_CLASS} font-mono`}
-        />
+
+      {scheduleMode && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="space-y-1">
+            <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+              Dispatch Date <span className="text-rose-500">*</span>
+            </label>
+            <DatePicker
+              value={scheduledDate}
+              onChange={setScheduledDate}
+              placeholder="Select date"
+              iconPosition="left"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+              Dispatch Time (Local) <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                <Clock className="h-4 w-4" />
+              </div>
+              <input
+                type="time"
+                required={scheduleMode}
+                value={scheduledTime}
+                onChange={(e) => setScheduledTime(e.target.value)}
+                className={`${WIZARD_INPUT_CLASS} pl-9 font-mono`}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
+  </div>
+)
 
-    <div className="flex items-center gap-2.5 pt-1">
-      <input
-        id="push-schedule-mode"
-        type="checkbox"
-        checked={scheduleMode}
-        onChange={(e) => setScheduleMode(e.target.checked)}
-        className="w-4 h-4 rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D] cursor-pointer"
-      />
-      <label
-        htmlFor="push-schedule-mode"
-        className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 cursor-pointer"
-      >
-        Schedule broadcast for a future time
-      </label>
-    </div>
+type PushComposeFormFieldsProps = Pick<
+  PushComposeFormState,
+  | 'templates'
+  | 'selectedTemplate'
+  | 'templateId'
+  | 'setTemplateId'
+  | 'title'
+  | 'setTitle'
+  | 'body'
+  | 'setBody'
+  | 'targetMode'
+  | 'setTargetMode'
+  | 'rolesText'
+  | 'setRolesText'
+  | 'toggleRoleChip'
+  | 'userIdsText'
+  | 'setUserIdsText'
+  | 'scheduleMode'
+  | 'setScheduleMode'
+  | 'scheduledDate'
+  | 'setScheduledDate'
+  | 'scheduledTime'
+  | 'setScheduledTime'
+  | 'error'
+>
 
-    {scheduleMode && (
-      <div className="space-y-1.5">
-        <label className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 flex items-center gap-1.5">
-          <Clock className="h-3.5 w-3.5" />
-          <span>Scheduled Dispatch Time</span>
-          <span className="text-rose-500">*</span>
-        </label>
-        <input
-          type="datetime-local"
-          required={scheduleMode}
-          value={scheduledAtLocal}
-          onChange={(e) => setScheduledAtLocal(e.target.value)}
-          className={`${EXECUTIVE_INPUT_CLASS} [color-scheme:light]`}
-        />
+export const PushComposeFormFields: React.FC<PushComposeFormFieldsProps> = (props) => (
+  <>
+    {props.error && (
+      <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2 text-xs">
+        <AlertCircle className="h-4 w-4 shrink-0" />
+        <span>{props.error}</span>
       </div>
     )}
+    <PushMessageContentFields {...props} />
+    <PushTargetingFields {...props} />
+    <PushScheduleFields {...props} />
   </>
 )
 
@@ -335,6 +633,7 @@ export const PushComposeModal: React.FC<PushComposeModalProps> = ({
     <FormModal
       isOpen={isOpen}
       onClose={onClose}
+      maxWidthClass="max-w-2xl"
       icon={<Send className="w-5 h-5" />}
       title="Compose Push Broadcast"
       subtitle="Send immediately or schedule a targeted push campaign across mobile apps."
@@ -454,7 +753,7 @@ export const PushBroadcastDetailsModal: React.FC<PushBroadcastDetailsModalProps>
           }
         />
         <SpecRow
-          icon={<Users className="w-4 h-4" />}
+          icon={<ShieldCheck className="w-4 h-4" />}
           label="Audience Targeting"
           value={formatPushTargeting(broadcast)}
         />

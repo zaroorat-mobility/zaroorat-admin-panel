@@ -14,26 +14,29 @@ const QK = {
 
 // ─── Expiry Alerts Hook ────────────────────────────────────────────────────
 
-export const useExpiryAlerts = () => {
+export const useExpiryAlerts = (options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: QK.expiryAlerts(),
     queryFn: () => DriverManagementService.getExpiryAlerts(),
+    enabled: options?.enabled ?? true,
   })
 }
 
 // ─── Applications Hooks ────────────────────────────────────────────────────
 
-export const useApplicationStats = () => {
+export const useApplicationStats = (options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ['driver-management', 'applications', 'stats'],
     queryFn: () => DriverManagementService.getApplicationStats(),
+    enabled: options?.enabled ?? true,
   })
 }
 
-export const useApplications = (params?: QueryParams) => {
+export const useApplications = (params?: QueryParams, options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: QK.applications(params),
     queryFn: () => DriverManagementService.getApplications(params),
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -208,10 +211,11 @@ export const useDisableDriverBankPayouts = () => {
 
 // ─── Drivers Hooks ─────────────────────────────────────────────────────────
 
-export const useDrivers = (params?: QueryParams) => {
+export const useDrivers = (params?: QueryParams, options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: QK.drivers(params),
     queryFn: () => DriverManagementService.getDrivers(params),
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -320,10 +324,11 @@ export const useAddDriverTimelineNote = () => {
 
 // ─── Vehicles Hooks ────────────────────────────────────────────────────────
 
-export const useVehicles = (params?: QueryParams) => {
+export const useVehicles = (params?: QueryParams, options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: QK.vehicles(params),
     queryFn: () => DriverManagementService.getVehicles(params),
+    enabled: options?.enabled ?? true,
   })
 }
 

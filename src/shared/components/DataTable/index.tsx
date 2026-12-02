@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { ActionMenu } from "./ActionMenu";
 import { DraggableExportButton } from "./DraggableExportButton";
+import { DatePicker } from "../ui/DatePicker";
 import { cn } from "@/shared/utils";
 import { Skeleton } from "../loaders";
 import { NoDataScreen } from "../NoDataScreen";
@@ -28,6 +29,7 @@ export interface DataTableProps<T = any> {
   onSelectionChange?: (ids: Set<string>) => void;
   onRowClick?: (row: T) => void;
   rowIdKey?: keyof T;
+  rowKey?: (row: T, index: number) => string;
   pageSizeOptions?: number[];
   resultLabel?: string;
   maxHeight?: string;
@@ -51,6 +53,7 @@ export interface DataTableProps<T = any> {
     actionLabel?: string;
     onAction?: () => void;
   };
+  emptyMessage?: string;
   enableDraggableExport?: boolean;
   draggablePersistenceKey?: string;
   hidePagination?: boolean;
@@ -67,6 +70,7 @@ export function DataTable<T extends Record<string, any> = any>({
   onSelectionChange,
   onRowClick,
   rowIdKey = "id" as keyof T,
+  rowKey,
   pageSizeOptions = [5, 10, 25, 50],
   resultLabel = "results",
   maxHeight = "520px",
@@ -80,6 +84,7 @@ export function DataTable<T extends Record<string, any> = any>({
   isError = false,
   onRetry,
   emptyState,
+  emptyMessage,
   enableDraggableExport = false,
   draggablePersistenceKey,
   hidePagination = false,
@@ -153,11 +158,10 @@ export function DataTable<T extends Record<string, any> = any>({
     if (q) result = result.filter(row => columns.some(col => String(row[col.key] ?? "").toLowerCase().includes(q)));
     if (selectedStatuses.length > 0) result = result.filter(row => selectedStatuses.includes(String(row[statusKey])));
 
-    // 1. Date Range picker filter
+    // 1. Date Range picker filter (parse YYYY-MM-DD in local time)
     if (fromDate || toDate) {
-      const from = fromDate ? new Date(fromDate) : null;
-      const to = toDate ? new Date(toDate) : null;
-      if (to) to.setHours(23, 59, 59, 999);
+      const from = fromDate ? new Date(`${fromDate}T00:00:00`) : null;
+      const to = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
 
       result = result.filter(row => {
         const dateVal = row.createdAt || row.joinedAt || row.submittedAt || row.date || row.timestamp || row.effectiveFrom;
@@ -376,30 +380,31 @@ export function DataTable<T extends Record<string, any> = any>({
           </div>
 
           {/* Global Date Range Filter */}
-          <div className="flex items-center gap-2 border border-border rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-900 text-xs h-[34px]">
-            <span className="text-muted-foreground font-semibold">From:</span>
-            <input 
-              type="date" 
-              value={fromDate} 
-              onChange={e => { setFromDate(e.target.value); resetPage(); }} 
-              className="bg-transparent text-foreground outline-none cursor-pointer border-none p-0 w-24 [color-scheme:light]"
-            />
-            <span className="text-muted-foreground font-semibold">To:</span>
-            <input 
-              type="date" 
-              value={toDate} 
-              onChange={e => { setToDate(e.target.value); resetPage(); }} 
-              className="bg-transparent text-foreground outline-none cursor-pointer border-none p-0 w-24 [color-scheme:light]"
-            />
-            {(fromDate || toDate) && (
-              <button 
-                onClick={() => { setFromDate(""); setToDate(""); resetPage(); }}
-                className="text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
-                title="Clear date filter"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="flex items-center gap-1.5">
+            <div className="w-[148px]">
+              <DatePicker
+                compact
+                iconPosition="left"
+                placeholder="From date"
+                value={fromDate}
+                onChange={(val) => {
+                  setFromDate(val);
+                  resetPage();
+                }}
+              />
+            </div>
+            <div className="w-[148px]">
+              <DatePicker
+                compact
+                iconPosition="left"
+                placeholder="To date"
+                value={toDate}
+                onChange={(val) => {
+                  setToDate(val);
+                  resetPage();
+                }}
+              />
+            </div>
           </div>
 
           {/* Global Status State Filter */}
@@ -551,7 +556,7 @@ export function DataTable<T extends Record<string, any> = any>({
                 <td colSpan={colSpan} className="px-6 py-10">
                   <NoDataScreen
                     title={emptyState?.title ?? "No Records Found"}
-                    description={emptyState?.description ?? "There are no matches for your criteria."}
+                    description={emptyState?.description ?? emptyMessage ?? "There are no matches for your criteria."}
                     actionLabel={emptyState?.actionLabel}
                     onAction={emptyState?.onAction}
                     className="border-none bg-transparent min-h-[260px] p-0"
@@ -560,8 +565,12 @@ export function DataTable<T extends Record<string, any> = any>({
                 </td>
               </tr>
             ) : (
-              paged.map((row) => {
-                const id = String(row[rowIdKey]);
+              paged.map((row, rowIndex) => {
+                const resolvedKey = rowKey ? rowKey(row, rowIndex) : row[rowIdKey];
+                const id =
+                  resolvedKey !== undefined && resolvedKey !== null && resolvedKey !== ""
+                    ? String(resolvedKey)
+                    : String(row.id ?? row.slug ?? row.code ?? `row-${(page - 1) * pageSize + rowIndex}`);
                 return (
                   <tr
                     key={id}

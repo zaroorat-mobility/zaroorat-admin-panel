@@ -9,12 +9,6 @@ interface RefundAmountCardProps {
   status: string
 }
 
-const getStatusVariant = (status: string): 'green' | 'red' | 'amber' => {
-  if (status === 'completed' || status === 'approved') return 'green'
-  if (status === 'rejected' || status === 'failed') return 'red'
-  return 'amber'
-}
-
 export const RefundAmountCard: React.FC<RefundAmountCardProps> = ({
   requestedAmount,
   approvedAmount,
@@ -35,14 +29,14 @@ export const RefundAmountCard: React.FC<RefundAmountCardProps> = ({
         subtitle={
           approvedAmount !== undefined ? 'Approved settlement amount' : 'Awaiting tier review'
         }
-        variant={approvedAmount !== undefined ? 'green' : 'slate'}
+        variant="blue"
         icon={CheckCircle2}
       />
       <InfoCard
         label="Settlement Stage"
         value={formatStatusLabel(status)}
         subtitle="Current refund pipeline stage"
-        variant={getStatusVariant(status)}
+        variant="blue"
         icon={ShieldAlert}
       />
     </InfoCardGrid>

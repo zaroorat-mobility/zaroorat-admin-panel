@@ -16,6 +16,7 @@ import type { AuditLogEntry } from '@/shared/services/auditLogger'
 import { useCities } from '@/modules/geographic-management/hooks'
 import { ActionDropdown } from '@/modules/driver-management/components/ActionDropdown'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -51,9 +52,10 @@ import {
 
 export const PricingDashboardPage: React.FC = () => {
   const navigate = useNavigate()
-  const { success: showSuccess, error: showError } = useToast()
+  const { error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'pricing:write')
+  const canReadGeography = hasPermission(user, 'geography:read')
 
   // Executive Details Popup State (same custom modal across all Pricing modules)
   const [detailFareRule, setDetailFareRule] = useState<FareRule | null>(null)
@@ -65,6 +67,7 @@ export const PricingDashboardPage: React.FC = () => {
     id: string
     name: string
   } | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   const { mutate: deactivateFare, isPending: isDeactivatingFare } = useDeactivateFareRule()
   const { mutate: deactivateSurge, isPending: isDeactivatingSurge } = useDeactivateSurgeRule()
@@ -76,7 +79,10 @@ export const PricingDashboardPage: React.FC = () => {
   const { data: surgeData, refetch: refetchSurges, isFetching: isSurgeFetching } = useSurgeRules()
   const { data: cancelData, refetch: refetchCancels, isFetching: isCancelFetching } = useCancellationRules()
   const { data: historyData, refetch: refetchHistory, isFetching: isHistoryFetching } = usePricingHistory()
-  const { data: cities = [], refetch: refetchCities, isFetching: isCitiesFetching } = useCities()
+  const { data: cities = [], refetch: refetchCities, isFetching: isCitiesFetching } = useCities(
+    false,
+    { enabled: canReadGeography },
+  )
   const { data: pricingSummary, refetch: refetchSummary, isFetching: isSummaryFetching } = usePricingSummary()
 
   const rawFareRules = fareData?.data || []
@@ -354,9 +360,12 @@ export const PricingDashboardPage: React.FC = () => {
     const { kind, id, name } = deactivateTarget
     const callbacks = {
       onSuccess: () => {
-        showSuccess('Rule Deactivated', `"${name}" has been deactivated.`)
         setDeactivateTarget(null)
         void handleRefresh()
+        setSuccessNotice({
+          title: 'Pricing Rule Deactivated',
+          message: `"${name}" has been deactivated and will no longer apply to live rides.`,
+        })
       },
       onError: (err: unknown) => {
         const apiErr = err as {
@@ -1141,6 +1150,14 @@ export const PricingDashboardPage: React.FC = () => {
         confirmText="Deactivate"
         variant="warning"
         loading={isDeactivatingFare || isDeactivatingSurge || isDeactivatingCancel}
+      />
+
+      <PricingSuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Overview"
       />
     </PageWrapper>
   )

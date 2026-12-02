@@ -10,6 +10,7 @@ import {
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { StatusBadge } from '@/shared/components/StatusBadge'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { DataTable } from '@/shared/components/DataTable'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
@@ -35,21 +36,20 @@ import {
   Phone,
   Copy,
   Camera,
-  Zap,
   BarChart3,
-  Wrench,
   Lock,
   Gift,
   MoreHorizontal,
-  Edit3,
   Check,
   ChevronDown,
   ArrowLeft,
-  X,
+  Wallet,
 } from 'lucide-react'
 import { cn } from '@/shared/utils'
+import { CustomerLtvCard, formatInrAmount } from '../components'
+import type { CustomerLtvMetric } from '../types'
 
-type RiderTab = 'profile' | 'history' | 'reviews' | 'support' | 'timeline'
+type RiderTab = 'profile' | 'history' | 'reviews' | 'support' | 'wallet' | 'timeline'
 
 export const RiderDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
@@ -58,13 +58,16 @@ export const RiderDetailsPage: React.FC = () => {
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'riders:write')
   const [activeTab, setActiveTab] = useState<RiderTab>('profile')
+  const [ltvMetric, setLtvMetric] = useState<CustomerLtvMetric>('gmv')
+  const [ltvStartDate, setLtvStartDate] = useState('')
+  const [ltvEndDate, setLtvEndDate] = useState('')
 
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false)
   const [statusAction, setStatusAction] = useState<'suspend' | 'block' | 'activate' | null>(null)
   const [statusNotes, setStatusNotes] = useState('')
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false)
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
   const moreActionsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -91,7 +94,21 @@ export const RiderDetailsPage: React.FC = () => {
     }
   }, [isMoreActionsOpen])
 
-  const { data: rider, isLoading, isError, refetch } = useRider(id || '')
+  const ltvQueryParams =
+    ltvStartDate || ltvEndDate
+      ? {
+          ...(ltvStartDate ? { startDate: ltvStartDate } : {}),
+          ...(ltvEndDate ? { endDate: ltvEndDate } : {}),
+        }
+      : undefined
+
+  const {
+    data: rider,
+    isLoading,
+    isFetching: isFetchingRider,
+    isError,
+    refetch,
+  } = useRider(id || '', ltvQueryParams)
   useRiderRealtime(id || '', Boolean(rider))
 
   const { mutate: suspendRider, isPending: isSuspending } = useSuspendRider()
@@ -153,10 +170,22 @@ export const RiderDetailsPage: React.FC = () => {
   const supportTickets = rider.supportTickets ?? []
   const reviews = rider.reviews ?? []
   const rideHistory = rider.rideHistory ?? []
+  const ledger = rider.ledger ?? []
   const timeline = rider.timeline ?? []
   const safetyIncidentsCount =
     rider.safetyIncidentsCount ??
     supportTickets.filter((t) => t.category?.toLowerCase().includes('safety')).length
+  const hasCompromisedDevice = devices.some((d) => d.isRooted || d.isJailbroken)
+  const securityHeadline =
+    rider.riderStatus === 'blocked'
+      ? 'Blocked'
+      : rider.riderStatus === 'suspended'
+        ? 'Suspended'
+        : safetyIncidentsCount > 0 || hasCompromisedDevice
+          ? 'Review'
+          : rider.isPhoneVerified
+            ? 'Verified'
+            : 'Unverified'
 
   const driverFeedbackReceived = reviews.filter((r) => r.ratedBy === 'DRIVER')
   const customerFeedbackGiven = reviews.filter((r) => r.ratedBy === 'CUSTOMER')
@@ -258,45 +287,16 @@ export const RiderDetailsPage: React.FC = () => {
     return trimmed
   }
 
-  // Dynamic recent activity events matching the template
-  const activityEvents = [
-    ...(timeline || []).map((t) => ({
-      id: t.id,
-      title: t.action,
-      date:
-        new Date(t.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) +
-        ', ' +
-        new Date(t.timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
-      icon: t.action.toLowerCase().includes('pin') ? KeyRound : t.action.toLowerCase().includes('phone') ? Lock : User,
-    })),
-  ]
-
-  if (activityEvents.length === 0) {
-    if (rider.joinedAt) {
-      activityEvents.push({
-        id: 'evt-joined',
-        title: 'Account created',
-        date: formatLastActive(rider.joinedAt),
-        icon: User,
-      })
-    }
-    if (rider.isPhoneVerified) {
-      activityEvents.push({
-        id: 'evt-phone',
-        title: 'Phone verified',
-        date: formatLastActive(rider.joinedAt),
-        icon: Lock,
-      })
-    }
-    if (rider.hasRidePin) {
-      activityEvents.push({
-        id: 'evt-pin',
-        title: `Ride PIN configured (v${rider.ridePinVersion || 1})`,
-        date: rider.ridePinUpdatedAt ? formatLastActive(rider.ridePinUpdatedAt) : formatLastActive(rider.lastActiveAt || rider.joinedAt),
-        icon: KeyRound,
-      })
-    }
-  }
+  // Real backend timeline events (no synthesized timestamps)
+  const activityEvents = (timeline || []).map((t) => ({
+    id: t.id,
+    title: t.action,
+    date:
+      new Date(t.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) +
+      ', ' +
+      new Date(t.timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+    icon: t.action.toLowerCase().includes('pin') ? KeyRound : t.action.toLowerCase().includes('phone') ? Lock : User,
+  }))
 
   // Ride History Table Columns
   const rideHistoryColumns = [
@@ -408,7 +408,7 @@ export const RiderDetailsPage: React.FC = () => {
       align: 'center' as const,
       render: (val: string) => (
         <span className="text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded font-medium text-slate-700 dark:text-slate-300">
-          {val || 'General'}
+          {val || '—'}
         </span>
       ),
     },
@@ -453,6 +453,76 @@ export const RiderDetailsPage: React.FC = () => {
       label: 'Created Date',
       align: 'center' as const,
       render: (val: string) => <span className="text-xs text-slate-500">{new Date(val).toLocaleDateString('en-IN')}</span>,
+    },
+  ]
+
+  // Wallet Ledger Columns
+  const walletLedgerColumns = [
+    {
+      key: 'date',
+      label: 'Date',
+      align: 'left' as const,
+      render: (val: string) => (
+        <span className="text-xs text-slate-600 dark:text-slate-300">
+          {new Date(val).toLocaleString('en-IN')}
+        </span>
+      ),
+    },
+    {
+      key: 'type',
+      label: 'Entry Type',
+      align: 'center' as const,
+      render: (val: string) => {
+        const typeColors: Record<string, string> = {
+          TOPUP: 'text-emerald-700 bg-emerald-50 border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800',
+          REFUND: 'text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-300 dark:bg-blue-950/40 dark:border-blue-800',
+          CASHBACK: 'text-indigo-700 bg-indigo-50 border-indigo-200 dark:text-indigo-300 dark:bg-indigo-950/40 dark:border-indigo-800',
+          PAYMENT: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-300 dark:bg-amber-950/40 dark:border-amber-800',
+        }
+        return (
+          <span
+            className={cn(
+              'text-[10px] uppercase font-bold px-2 py-0.5 rounded border',
+              typeColors[val] || 'text-slate-600 bg-slate-50 border-slate-200 dark:text-slate-300 dark:bg-slate-800 dark:border-slate-700',
+            )}
+          >
+            {val}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'amount',
+      label: 'Amount',
+      align: 'right' as const,
+      render: (val: number) => (
+        <span className="font-mono text-xs font-bold text-[#1F2B6D] dark:text-white">
+          {formatInrAmount(val)}
+        </span>
+      ),
+    },
+    {
+      key: 'balanceAfter',
+      label: 'Balance After',
+      align: 'right' as const,
+      render: (val: number) => (
+        <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+          {formatInrAmount(val)}
+        </span>
+      ),
+    },
+    {
+      key: 'rideId',
+      label: 'Ride Ref',
+      align: 'center' as const,
+      render: (val?: string) =>
+        val ? (
+          <span className="font-mono text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
+            #{val}
+          </span>
+        ) : (
+          <span className="text-xs text-slate-400">—</span>
+        ),
     },
   ]
 
@@ -762,7 +832,7 @@ export const RiderDetailsPage: React.FC = () => {
               <div>
                 <div className="text-xs text-slate-400">Last active</div>
                 <div className="text-sm font-bold text-[#1F2B6D] dark:text-white">
-                  {formatLastActive(rider.lastActiveAt || rider.joinedAt)}
+                  {rider.lastActiveAt ? formatLastActive(rider.lastActiveAt) : 'No login recorded'}
                 </div>
               </div>
             </div>
@@ -793,7 +863,7 @@ export const RiderDetailsPage: React.FC = () => {
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {stats.completedRides} completed • ₹{stats.totalSpent.toFixed(2)} spent
+            {stats.completedRides} completed • {formatInrAmount(stats.totalSpent)} total GMV
           </p>
         </div>
 
@@ -831,7 +901,7 @@ export const RiderDetailsPage: React.FC = () => {
         >
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-rose-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
+              <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
                 <BarChart3 className="w-5 h-5" />
               </div>
               <div>
@@ -851,7 +921,7 @@ export const RiderDetailsPage: React.FC = () => {
 
         {/* Card 4: Security & Safety */}
         <div
-          onClick={() => setActiveTab('profile')}
+          onClick={() => setActiveTab('timeline')}
           className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between cursor-pointer hover:shadow-md transition-all text-left"
         >
           <div className="flex items-start justify-between">
@@ -860,8 +930,11 @@ export const RiderDetailsPage: React.FC = () => {
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {rider.hasRidePin ? 'Protected' : 'No PIN'}
+                <p
+                  data-testid="security-safety-headline"
+                  className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none"
+                >
+                  {securityHeadline}
                 </p>
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
                   Security & Safety
@@ -870,10 +943,34 @@ export const RiderDetailsPage: React.FC = () => {
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {emergencyContacts.length} contacts • {devices.length} device{devices.length === 1 ? '' : 's'} • {safetyIncidentsCount} safety
+            {emergencyContacts.length} {emergencyContacts.length === 1 ? 'contact' : 'contacts'} •{' '}
+            {devices.length} {devices.length === 1 ? 'device' : 'devices'} •{' '}
+            {safetyIncidentsCount} {safetyIncidentsCount === 1 ? 'incident' : 'incidents'}
           </p>
         </div>
       </div>
+
+      {/* ─── 3b. Customer Lifetime Value (LTV) Breakdown & Date Filter ───── */}
+      <CustomerLtvCard
+        ltv={rider.ltv ?? null}
+        selectedMetric={ltvMetric}
+        onMetricChange={setLtvMetric}
+        isFetching={isFetchingRider}
+        isError={isError}
+        onRetry={() => void refetch()}
+        dateFilter={{
+          startDate: ltvStartDate,
+          endDate: ltvEndDate,
+          onRangeChange: (start, end) => {
+            setLtvStartDate(start)
+            setLtvEndDate(end)
+          },
+          onReset: () => {
+            setLtvStartDate('')
+            setLtvEndDate('')
+          },
+        }}
+      />
 
       {/* ─── 4. Tab Navigation Pill Bar ────────────────────────────────────── */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-slate-200 dark:border-slate-800 mb-6">
@@ -882,7 +979,8 @@ export const RiderDetailsPage: React.FC = () => {
           { id: 'history', label: 'Ride History', icon: Car, count: rideHistory.length },
           { id: 'reviews', label: 'Driver Reviews', icon: Star, count: reviews.length },
           { id: 'support', label: 'Support Tickets', icon: HelpCircle, count: supportTickets.length },
-          { id: 'timeline', label: 'Safety & Audit Log', icon: ShieldCheck, count: timeline.length || activityEvents.length },
+          { id: 'wallet', label: 'Wallet & Referrals', icon: Wallet, count: ledger.length },
+          { id: 'timeline', label: 'Safety & Audit Log', icon: ShieldCheck, count: timeline.length },
         ].map((tab) => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
@@ -917,16 +1015,14 @@ export const RiderDetailsPage: React.FC = () => {
       {/* ─── TAB 1: OVERVIEW & PROFILE ─────────────────────────────────────── */}
       {activeTab === 'profile' && (
         <div className="space-y-6 text-left">
-          {/* Row 1: 3-column Grid (Personal Information, Account Status, Quick Actions) */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Row 1: 2-column Grid (Personal Information, Account Status & Security) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Card 1: Personal Information */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
               <div>
                 <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <User className="w-4 h-4" />
-                    </div>
+                  <div className="flex items-center gap-2.5">
+                    <User className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-[#8B93D9]" strokeWidth={2.25} />
                     <div>
                       <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
                         Personal Information
@@ -934,13 +1030,6 @@ export const RiderDetailsPage: React.FC = () => {
                       <p className="text-xs text-slate-400 mt-0.5">Contact and demographic profile</p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setIsEditModalOpen(true)}
-                    className="text-xs font-semibold text-[#1F2B6D] dark:text-[#8B93D9] bg-[#1F2B6D]/[0.06] hover:bg-[#1F2B6D]/[0.12] dark:bg-slate-800 dark:hover:bg-slate-700/80 px-2.5 py-1 rounded-md border border-[#1F2B6D]/20 dark:border-slate-700 transition flex items-center gap-1 shadow-2xs cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
                 </div>
 
                 <div className="p-5 space-y-3.5 text-xs">
@@ -1015,10 +1104,8 @@ export const RiderDetailsPage: React.FC = () => {
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
               <div>
                 <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <ShieldCheck className="w-4 h-4" />
-                    </div>
+                  <div className="flex items-center gap-2.5">
+                    <ShieldCheck className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-[#8B93D9]" strokeWidth={2.25} />
                     <div>
                       <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
                         Account Status & Security
@@ -1033,12 +1120,12 @@ export const RiderDetailsPage: React.FC = () => {
                     <span className="text-slate-500 dark:text-slate-400">Account Status</span>
                     <span
                       className={cn(
-                        'px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 capitalize',
+                        'px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 capitalize',
                         rider.riderStatus === 'active'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
+                          ? 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/20 dark:text-emerald-400'
                           : rider.riderStatus === 'suspended'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300',
+                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
                       )}
                     >
                       <span
@@ -1100,163 +1187,33 @@ export const RiderDetailsPage: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500 dark:text-slate-400">Last Active</span>
                     <span className="font-semibold text-slate-900 dark:text-white">
-                      {formatLastActive(rider.lastActiveAt || rider.joinedAt)}
+                      {rider.lastActiveAt ? formatLastActive(rider.lastActiveAt) : 'No login recorded'}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500 dark:text-slate-400">Account Deletion</span>
-                    <span className="px-2.5 py-0.5 rounded-lg text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                      {rider.deletionRequest?.status ? `Pending (${rider.deletionRequest.status})` : 'No request'}
+                    <span
+                      className={cn(
+                        'px-2.5 py-0.5 rounded-lg text-[10px] font-bold',
+                        rider.deletionRequest?.status === 'PENDING'
+                          ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                          : rider.deletionRequest?.status === 'ERASED'
+                            ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                            : rider.deletionRequest?.status === 'CANCELLED'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium',
+                      )}
+                    >
+                      {rider.deletionRequest?.status === 'PENDING'
+                        ? 'Pending Erasure'
+                        : rider.deletionRequest?.status === 'ERASED'
+                          ? 'Erased'
+                          : rider.deletionRequest?.status === 'CANCELLED'
+                            ? 'Cancelled'
+                            : 'No request'}
                     </span>
                   </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Quick Actions (Styled after Geographic Dashboard Quick Actions) */}
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
-              <div>
-                <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
-                    </div>
-                    <div>
-                      <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
-                        Quick Actions
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-0.5">Operational management tools</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-4 space-y-2.5">
-                  {/* Suspend or Reactivate Action */}
-                  {isSuspendedOrBlocked ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStatusAction('activate')
-                        setIsStatusModalOpen(true)
-                      }}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-                    >
-                      <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center flex-shrink-0 text-emerald-600 dark:text-emerald-400">
-                        <ShieldCheck className="w-[18px] h-[18px]" strokeWidth={2} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-bold text-emerald-700 dark:text-emerald-300 leading-tight">
-                          Activate Account
-                        </p>
-                        <p className="text-[11px] text-slate-400 leading-tight truncate">
-                          Restore full customer app access
-                        </p>
-                      </div>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStatusAction('suspend')
-                        setIsStatusModalOpen(true)
-                      }}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-amber-500/40 hover:bg-amber-50/50 dark:hover:bg-amber-950/20 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-                    >
-                      <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-950/60 flex items-center justify-center flex-shrink-0 text-amber-600 dark:text-amber-400">
-                        <AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-bold text-amber-800 dark:text-amber-300 leading-tight">
-                          Suspend Account
-                        </p>
-                        <p className="text-[11px] text-slate-400 leading-tight truncate">
-                          Temporary compliance hold
-                        </p>
-                      </div>
-                    </button>
-                  )}
-
-                  {/* Block Account */}
-                  {!isSuspendedOrBlocked && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStatusAction('block')
-                        setIsStatusModalOpen(true)
-                      }}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-rose-500/40 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-                    >
-                      <div className="w-9 h-9 rounded-lg bg-rose-100 dark:bg-rose-950/60 flex items-center justify-center flex-shrink-0 text-rose-600 dark:text-rose-400">
-                        <Ban className="w-[18px] h-[18px]" strokeWidth={2} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-bold text-rose-700 dark:text-rose-300 leading-tight">
-                          Block Account
-                        </p>
-                        <p className="text-[11px] text-slate-400 leading-tight truncate">
-                          Revoke platform permissions
-                        </p>
-                      </div>
-                    </button>
-                  )}
-
-                  {/* View Ride History */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('history')}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 dark:hover:border-[#8B93D9]/40 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <Car className="w-[18px] h-[18px]" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
-                        View Ride History
-                      </p>
-                      <p className="text-[11px] text-slate-400 leading-tight truncate">
-                        Inspect customer booking logs
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* Create Support Ticket */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('support')}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 dark:hover:border-[#8B93D9]/40 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <HelpCircle className="w-[18px] h-[18px]" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
-                        Support & Disputes
-                      </p>
-                      <p className="text-[11px] text-slate-400 leading-tight truncate">
-                        Manage customer inquiries
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* View Safety Incidents */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('timeline')}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 dark:hover:border-[#8B93D9]/40 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <ShieldCheck className="w-[18px] h-[18px]" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
-                        Safety & Audit Trail
-                      </p>
-                      <p className="text-[11px] text-slate-400 leading-tight truncate">
-                        Audit events and security log
-                      </p>
-                    </div>
-                  </button>
                 </div>
               </div>
             </div>
@@ -1268,10 +1225,8 @@ export const RiderDetailsPage: React.FC = () => {
             <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
               <div>
                 <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <Smartphone className="w-4 h-4" />
-                    </div>
+                  <div className="flex items-center gap-2.5">
+                    <Smartphone className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-[#8B93D9]" strokeWidth={2.25} />
                     <div>
                       <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
                         Registered Client Devices ({devices.length})
@@ -1279,14 +1234,6 @@ export const RiderDetailsPage: React.FC = () => {
                       <p className="text-xs text-slate-400 mt-0.5">Customer app installations & trust verification</p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => showSuccess('Device Trust', 'All customer device sessions verified')}
-                    className="text-xs font-semibold text-[#1F2B6D] dark:text-[#8B93D9] bg-[#1F2B6D]/[0.06] hover:bg-[#1F2B6D]/[0.12] dark:bg-slate-800 dark:hover:bg-slate-700/80 px-2.5 py-1 rounded-md border border-[#1F2B6D]/20 dark:border-slate-700 transition flex items-center gap-1 shadow-2xs cursor-pointer"
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Verify Devices</span>
-                  </button>
                 </div>
 
                 <div className="p-5">
@@ -1359,10 +1306,8 @@ export const RiderDetailsPage: React.FC = () => {
             <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
               <div>
                 <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <Clock className="w-4 h-4" />
-                    </div>
+                  <div className="flex items-center gap-2.5">
+                    <Clock className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-[#8B93D9]" strokeWidth={2.25} />
                     <div>
                       <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
                         Recent Activity
@@ -1380,20 +1325,24 @@ export const RiderDetailsPage: React.FC = () => {
                 </div>
 
                 <div className="p-5">
-                  <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#1F2B6D]">
-                    {activityEvents.map((evt, idx) => {
-                      const Icon = evt.icon
-                      return (
-                        <div key={evt.id || idx} className="relative flex items-center justify-between text-xs">
-                          <div className="absolute -left-6 top-0.5 w-4 h-4 rounded-full bg-[#1F2B6D] flex items-center justify-center ring-4 ring-white dark:ring-slate-900">
-                            <Icon className="w-2.5 h-2.5 text-white" />
+                  {activityEvents.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-4 text-center">No recent activity events recorded.</p>
+                  ) : (
+                    <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#1F2B6D]">
+                      {activityEvents.map((evt, idx) => {
+                        const Icon = evt.icon
+                        return (
+                          <div key={evt.id || idx} className="relative flex items-center justify-between text-xs">
+                            <div className="absolute -left-6 top-0.5 w-4 h-4 rounded-full bg-[#1F2B6D] flex items-center justify-center ring-4 ring-white dark:ring-slate-900">
+                              <Icon className="w-2.5 h-2.5 text-white" />
+                            </div>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{evt.title}</span>
+                            <span className="text-slate-400 text-[11px] font-medium">{evt.date}</span>
                           </div>
-                          <span className="font-bold text-slate-800 dark:text-slate-200">{evt.title}</span>
-                          <span className="text-slate-400 text-[11px] font-medium">{evt.date}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1404,10 +1353,8 @@ export const RiderDetailsPage: React.FC = () => {
             {/* Saved Places */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                    <MapPin className="w-4 h-4" />
-                  </div>
+                <div className="flex items-center gap-2.5">
+                  <MapPin className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-[#8B93D9]" strokeWidth={2.25} />
                   <div>
                     <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
                       Saved Places & Addresses ({savedPlaces.length})
@@ -1442,7 +1389,12 @@ export const RiderDetailsPage: React.FC = () => {
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-350 flex items-start gap-1">
                         <MapPin className="h-3.5 w-3.5 text-slate-400 mt-0.5 flex-shrink-0" />
-                        <span>{place.address || 'Address pinned'}</span>
+                        <span>
+                          {place.address ||
+                            (place.latitude !== undefined && place.longitude !== undefined
+                              ? `${place.latitude}, ${place.longitude}`
+                              : '—')}
+                        </span>
                       </p>
                     </div>
                   ))
@@ -1453,10 +1405,8 @@ export const RiderDetailsPage: React.FC = () => {
             {/* Emergency Contacts */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-[#8B93D9]" strokeWidth={2.25} />
                   <div>
                     <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
                       Emergency Contacts & SOS ({emergencyContacts.length})
@@ -1610,7 +1560,7 @@ export const RiderDetailsPage: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-xs text-slate-800 dark:text-slate-200">
-                          {review.driverName || 'Driver'}
+                          {review.driverName || review.driverPhone || '—'}
                         </span>
                         {review.driverPhone && (
                           <span className="text-[10px] text-muted-foreground font-mono">({review.driverPhone})</span>
@@ -1709,7 +1659,101 @@ export const RiderDetailsPage: React.FC = () => {
         </div>
       )}
 
-      {/* ─── TAB 5: COMPLIANCE & SAFETY AUDIT ──────────────────────────────── */}
+      {/* ─── TAB 5: WALLET & REFERRALS ────────────────────────────────────── */}
+      {activeTab === 'wallet' && (
+        <div className="space-y-4 text-left">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-4">
+              <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
+                  {formatInrAmount(rider.walletBalance ?? 0)}
+                </p>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
+                  Wallet Balance
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
+                  <Gift className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-lg font-extrabold font-mono text-[#1F2B6D] dark:text-white tracking-tight leading-none truncate">
+                    {rider.referralCode?.trim() ? rider.referralCode : 'No referral code'}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
+                    Referral Code
+                  </p>
+                </div>
+              </div>
+              {rider.referralCode?.trim() && (
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(rider.referralCode!, 'Referral code')}
+                  title="Copy Referral Code"
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-white transition cursor-pointer flex-shrink-0"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-4">
+              <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
+                <User className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
+                  {rider.referralsCount ?? 0}
+                </p>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
+                  Successful Referrals
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-xl border border-blue-200/80 dark:border-slate-700 bg-blue-50/70 dark:bg-slate-800/70 px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
+            <Info className="w-4 h-4 text-[#1F2B6D] dark:text-[#8B93D9] flex-shrink-0 mt-0.5" />
+            <p>
+              Customers pay ride fares directly to drivers. Wallet ledger records platform credits, top-ups, refunds, and promotional cashback—not driver fare collection.
+            </p>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-md bg-[#1F2B6D]/[0.08] dark:bg-slate-800 flex items-center justify-center text-[#1F2B6D] dark:text-[#8B93D9]">
+                  <Wallet className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
+                    Customer Wallet Ledger ({ledger.length})
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Chronological customer wallet credits, refunds, top-ups, and debits
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="p-1">
+              <DataTable
+                columns={walletLedgerColumns}
+                data={ledger}
+                selectable={false}
+                emptyMessage="No wallet ledger entries recorded for this customer"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── TAB 6: COMPLIANCE & SAFETY AUDIT ──────────────────────────────── */}
       {activeTab === 'timeline' && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden text-left">
           <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -1792,14 +1836,20 @@ export const RiderDetailsPage: React.FC = () => {
             { id: rider.id, notes: statusNotes || undefined },
             {
               onSuccess: () => {
-                showSuccess(
-                  'Customer account updated',
-                  `Account marked as ${statusAction === 'activate' ? 'active' : statusAction}.`,
-                )
+                const verb =
+                  statusAction === 'activate'
+                    ? 'Activated'
+                    : statusAction === 'block'
+                      ? 'Blocked'
+                      : 'Suspended'
                 setIsStatusModalOpen(false)
                 setStatusNotes('')
                 setStatusAction(null)
                 void refetch()
+                setSuccessNotice({
+                  title: `Customer ${verb}`,
+                  message: `Account for ${rider.fullName || 'this customer'} is now ${statusAction === 'activate' ? 'active' : statusAction}.`,
+                })
               },
               onError: (err) => {
                 showError(
@@ -1829,94 +1879,13 @@ export const RiderDetailsPage: React.FC = () => {
         loading={isSuspending || isBlocking || isActivating}
       />
 
-      {/* Edit Customer Profile Modal */}
-      {isEditModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-lg p-6 shadow-2xl space-y-4 text-left">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-[#1F2B6D] dark:text-[#8B93D9]" />
-                <span>Customer Profile Details</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsEditModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-slate-500 font-medium mb-1">Full Name</label>
-                <input
-                  type="text"
-                  defaultValue={rider.fullName}
-                  readOnly
-                  className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 font-medium"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-500 font-medium mb-1">Phone Number</label>
-                  <input
-                    type="text"
-                    defaultValue={rider.mobileNumber}
-                    readOnly
-                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 font-medium font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 font-medium mb-1">Email Address</label>
-                  <input
-                    type="text"
-                    defaultValue={rider.email || '—'}
-                    readOnly
-                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-500 font-medium mb-1">Date of Birth</label>
-                  <input
-                    type="text"
-                    defaultValue={formatDob(rider.dateOfBirth)}
-                    readOnly
-                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 font-medium mb-1">Gender</label>
-                  <input
-                    type="text"
-                    defaultValue={formatGender(rider.gender)}
-                    readOnly
-                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 font-medium"
-                  />
-                </div>
-              </div>
-
-              <p className="text-[11px] text-slate-400 pt-2 italic">
-                Note: Customer identity and phone records are authenticated directly through OTP verification on the customer mobile app.
-              </p>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                className="px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
-                onClick={() => setIsEditModalOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Customer Profile"
+      />
     </PageWrapper>
   )
 }

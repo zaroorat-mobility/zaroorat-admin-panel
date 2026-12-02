@@ -294,7 +294,7 @@ export const SettlementsListPage: React.FC = () => {
           label="Pending Approval"
           value={pendingCount}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Awaiting operator review"
         />
@@ -310,7 +310,7 @@ export const SettlementsListPage: React.FC = () => {
           label="Completed"
           value={completedCount}
           icon={CheckCircle2}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Successfully settled"
         />
@@ -326,7 +326,7 @@ export const SettlementsListPage: React.FC = () => {
           label="Outstanding Payable"
           value={`₹${totalPayable.toLocaleString('en-IN')}`}
           icon={DollarSign}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Pending batch payouts"
         />

@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
   Check,
@@ -10,9 +9,11 @@ import {
   Image as ImageIcon,
   RefreshCw,
   ThumbsDown,
-  X,
   XCircle,
 } from 'lucide-react'
+import { Modal } from '@/shared/components/ui/Modal'
+import { Button } from '@/shared/components/ui/Button'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { FileImage } from '@/shared/components/FileImage'
 import { useFileReadUrl } from '@/shared/hooks/useFileReadUrl'
 import { isPdfUrl } from '@/shared/utils/file-ref'
@@ -50,7 +51,8 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 }) => {
   const [action, setAction] = useState<'none' | 'verify' | 'reject' | 'reupload'>('none')
   const [message, setMessage] = useState('')
-  const { success: showSuccess, error: showError } = useToast()
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
+  const { error: showError } = useToast()
   const { mutate: verifyDocument, isPending } = useVerifyApplicationDocument()
 
   const { url: frontUrl, isPdf: isPdfHook, loading: frontLoading } = useFileReadUrl(doc?.image)
@@ -62,23 +64,17 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     setMessage('')
   }, [doc?.id])
 
-  useEffect(() => {
-    if (!doc) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && action === 'none') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.body.style.overflow = prevOverflow
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [doc, action, onClose])
-
-  if (!doc) return null
+  if (!doc) {
+    return (
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Documents"
+      />
+    )
+  }
 
   const handleConfirm = () => {
     let status: 'approved' | 'rejected' | 'reupload_requested' = 'approved'
@@ -94,16 +90,26 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       },
       {
         onSuccess: () => {
-          if (status === 'approved') {
-            showSuccess('Document Verified', `${doc.name} has been marked as verified.`)
-          } else if (status === 'reupload_requested') {
-            showSuccess('Re-upload Requested', `${doc.name} has been flagged for driver re-upload.`)
-          } else {
-            showSuccess('Document Rejected', `${doc.name} has been marked as rejected.`)
-          }
+          const docLabel = doc.name
           setAction('none')
           setMessage('')
           onClose()
+          if (status === 'approved') {
+            setSuccessNotice({
+              title: 'Document Verified',
+              message: `${docLabel} has been marked as verified.`,
+            })
+          } else if (status === 'reupload_requested') {
+            setSuccessNotice({
+              title: 'Re-upload Requested',
+              message: `${docLabel} has been flagged for driver re-upload.`,
+            })
+          } else {
+            setSuccessNotice({
+              title: 'Document Rejected',
+              message: `${docLabel} has been marked as rejected.`,
+            })
+          }
         },
         onError: (err) => showError('Update failed', err.message),
       },
@@ -130,65 +136,134 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     STATUS_BADGE_CLASSES[doc.status] ??
     'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[110] m-0 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 sm:p-6"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && action === 'none') onClose()
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 w-full max-w-4xl max-h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 text-left"
-      >
-        {/* Header aligned with PricingDetailsModal */}
-        <div className="px-6 sm:px-7 py-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 bg-slate-50/60 dark:bg-slate-900/80">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm shrink-0">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-lg font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
-                  {doc.name}
-                </h3>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusPillClass}`}
-                >
-                  {doc.status}
-                </span>
-                {isSinglePdf && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
-                    PDF Document
-                  </span>
-                )}
-                {doc.isExpired && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FEE2E2] text-[#EF4444] dark:bg-rose-950/40 dark:text-rose-400">
-                    Expired
-                  </span>
-                )}
+  const handleOuterClose = () => {
+    if (action === 'none' && !isPending) {
+      onClose()
+    }
+  }
+
+  return (
+    <>
+      <Modal
+        isOpen={Boolean(doc)}
+        onClose={handleOuterClose}
+        size="2xl"
+        className="max-w-4xl"
+        icon={<FileText className="w-5 h-5" />}
+        title={doc.name}
+        subtitle={`Doc No: ${doc.number} • Uploaded ${doc.uploaded}${doc.expiryDate && doc.expiryDate !== '—' ? ` • Expires ${doc.expiryDate}` : ''}`}
+        footer={
+          doc.status === 'Verified' ? (
+            <div className="w-full flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div className="text-left">
+                  <p className="font-bold text-emerald-800 dark:text-emerald-400 text-xs sm:text-sm">
+                    Document Verified
+                  </p>
+                  {doc.rawDoc.verifiedAt && (
+                    <p className="text-emerald-600 dark:text-emerald-500/80 text-[11px]">
+                      Verified on {fmtReviewDateTime(doc.rawDoc.verifiedAt)}
+                    </p>
+                  )}
+                </div>
               </div>
-              <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-1">
-                Doc No: <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{doc.number}</span> • Uploaded {doc.uploaded}
-                {doc.expiryDate && doc.expiryDate !== '—' ? ` • Expires ${doc.expiryDate}` : ''}
-              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                onClick={() => onOpenDocument(doc.image)}
+                disabled={!doc.image}
+                icon={<Download className="w-4 h-4" />}
+              >
+                Download
+              </Button>
             </div>
+          ) : (
+            <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {([
+                  ['Open document', doc.image],
+                  ['Open back', doc.backImage],
+                ] as const)
+                  .filter(([label, src]) => label === 'Open document' || src)
+                  .map(([label, src]) => (
+                    <Button
+                      key={label}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onOpenDocument(src, 'inline')}
+                      disabled={!src}
+                      icon={<ExternalLink className="w-3.5 h-3.5" />}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    setMessage('')
+                    setAction('reject')
+                  }}
+                  icon={<ThumbsDown className="w-3.5 h-3.5" />}
+                >
+                  Reject
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setMessage('')
+                    setAction('reupload')
+                  }}
+                  className="border-amber-200 text-amber-700 bg-amber-50/70 hover:bg-amber-100/80 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-400"
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  Request Re-upload
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setAction('verify')}
+                  className="bg-[#059669] hover:bg-emerald-700"
+                  icon={<CheckCircle2 className="w-4 h-4" />}
+                >
+                  Verify Document
+                </Button>
+              </div>
+            </div>
+          )
+        }
+      >
+        <div className="p-6 sm:p-7 space-y-5 bg-slate-50/50 dark:bg-slate-950/50 text-left">
+          {/* Status Pills */}
+          <div className="max-w-3xl mx-auto flex items-center gap-2 flex-wrap">
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusPillClass}`}
+            >
+              {doc.status}
+            </span>
+            {isSinglePdf && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+                PDF Document
+              </span>
+            )}
+            {doc.isExpired && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FEE2E2] text-[#EF4444] dark:bg-rose-950/40 dark:text-rose-400">
+                Expired
+              </span>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close document preview"
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-7 space-y-5 bg-slate-50/50 dark:bg-slate-950/50 custom-scrollbar">
           {/* Expiry & Prior Review Note Banners */}
           {(doc.isExpired || doc.rawDoc.comment) && (
             <div className="w-full max-w-3xl mx-auto space-y-3">
@@ -312,88 +387,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             )}
           </div>
         </div>
-
-        {/* Footer aligned with PricingDetailsModal */}
-        <div className="px-6 sm:px-7 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/80">
-          {doc.status === 'Verified' ? (
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div>
-                  <p className="font-bold text-emerald-800 dark:text-emerald-400 text-sm">
-                    Document Verified
-                  </p>
-                  {doc.rawDoc.verifiedAt && (
-                    <p className="text-emerald-600 dark:text-emerald-500/80 text-xs mt-0.5">
-                      Verified on {fmtReviewDateTime(doc.rawDoc.verifiedAt)}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenDocument(doc.image)}
-                disabled={!doc.image}
-                className="px-5 py-2.5 rounded-[10px] border border-[#1F2B6D] text-[#1F2B6D] bg-white hover:bg-slate-50 dark:border-blue-400 dark:bg-slate-800 dark:text-blue-400 dark:hover:bg-slate-700 font-semibold transition-colors text-xs sm:text-[13px] flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <Download className="w-4 h-4" /> Download
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                {([
-                  ['Open document', doc.image],
-                  ['Open back', doc.backImage],
-                ] as const)
-                  .filter(([label, src]) => label === 'Open document' || src)
-                  .map(([label, src]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => onOpenDocument(src, 'inline')}
-                      disabled={!src}
-                      className="px-4 py-2.5 rounded-[10px] border border-slate-200 text-[#1F2B6D] bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400 dark:hover:bg-slate-700 font-semibold transition-all text-xs sm:text-[13px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" /> {label}
-                    </button>
-                  ))}
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessage('')
-                    setAction('reject')
-                  }}
-                  className="px-4 sm:px-5 py-2.5 rounded-[10px] border border-rose-200 text-rose-600 bg-rose-50/70 hover:bg-rose-100/80 dark:border-rose-900/40 dark:bg-rose-950/20 dark:text-rose-400 dark:hover:bg-rose-900/30 font-semibold transition-all text-xs sm:text-[13px] flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                >
-                  <ThumbsDown className="w-3.5 h-3.5" /> Reject
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessage('')
-                    setAction('reupload')
-                  }}
-                  className="px-4 sm:px-5 py-2.5 rounded-[10px] border border-amber-200 text-amber-700 bg-amber-50/70 hover:bg-amber-100/80 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-400 dark:hover:bg-amber-900/30 font-semibold transition-all text-xs sm:text-[13px] flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Request Re-upload
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAction('verify')}
-                  className="px-5 sm:px-6 py-2.5 rounded-[10px] bg-[#059669] hover:bg-emerald-700 text-white font-semibold transition-all shadow-sm text-xs sm:text-[13px] flex items-center gap-1.5 cursor-pointer active:scale-[0.98]"
-                >
-                  <CheckCircle2 className="w-4 h-4" /> Verify Document
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      </Modal>
 
       {/* Document Action Confirmations using Pricing-style 3-ring halo dialogs */}
       <ReviewActionConfirmModal
@@ -505,7 +499,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         onCancel={() => setAction('none')}
         onConfirm={handleConfirm}
       />
-    </div>,
-    document.body,
+    </>
   )
 }

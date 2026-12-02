@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -22,6 +22,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useToast } from '@/shared/context/toast'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { ReviewActionConfirmModal } from './ReviewActionConfirmModal'
 import {
   useDisableDriverBankPayouts,
   useEnableDriverBankPayouts,
@@ -110,18 +112,7 @@ export const BankDetailsReviewStep: React.FC<BankDetailsReviewStepProps> = ({
   const [reasonModal, setReasonModal] = useState<'none' | 'reject' | 'disable'>('none')
   const [confirmModal, setConfirmModal] = useState<'none' | 'verify' | 'enable_payouts'>('none')
   const [reasonText, setReasonText] = useState('')
-
-  useEffect(() => {
-    if (reasonModal === 'none' && confirmModal === 'none') return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setReasonModal('none')
-        setConfirmModal('none')
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [reasonModal, confirmModal])
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   const normalizedStatus = (bankStatus ?? '').trim().toUpperCase()
   const isRejected = normalizedStatus === 'REJECTED'
@@ -166,9 +157,12 @@ export const BankDetailsReviewStep: React.FC<BankDetailsReviewStepProps> = ({
       { driverId, accountId: bankAccount.id },
       {
         onSuccess: () => {
-          showSuccess('Bank Account Verified', 'Beneficiary bank details have been verified.')
           setConfirmModal('none')
           onRefresh()
+          setSuccessNotice({
+            title: 'Bank Account Verified',
+            message: 'Beneficiary bank details have been verified successfully.',
+          })
         },
         onError: (err: unknown) => {
           showError(
@@ -186,9 +180,12 @@ export const BankDetailsReviewStep: React.FC<BankDetailsReviewStepProps> = ({
       { driverId, accountId: bankAccount.id },
       {
         onSuccess: () => {
-          showSuccess('Payouts Enabled', 'Driver settlements can now be routed to this bank account.')
           setConfirmModal('none')
           onRefresh()
+          setSuccessNotice({
+            title: 'Driver Payouts Enabled',
+            message: 'Driver settlements can now be routed to this verified bank account.',
+          })
         },
         onError: (err: unknown) => {
           showError(
@@ -208,10 +205,13 @@ export const BankDetailsReviewStep: React.FC<BankDetailsReviewStepProps> = ({
         { driverId, accountId: bankAccount.id, reason: trimmed },
         {
           onSuccess: () => {
-            showSuccess('Bank Account Rejected', 'Bank details marked as rejected.')
             setReasonModal('none')
             setReasonText('')
             onRefresh()
+            setSuccessNotice({
+              title: 'Bank Account Rejected',
+              message: 'Bank account details have been marked as rejected.',
+            })
           },
           onError: (err: unknown) => {
             showError(
@@ -226,10 +226,13 @@ export const BankDetailsReviewStep: React.FC<BankDetailsReviewStepProps> = ({
         { driverId, accountId: bankAccount.id, reason: trimmed },
         {
           onSuccess: () => {
-            showSuccess('Payouts Disabled', 'Automated payouts have been paused for this account.')
             setReasonModal('none')
             setReasonText('')
             onRefresh()
+            setSuccessNotice({
+              title: 'Driver Payouts Disabled',
+              message: 'Automated payouts have been paused for this bank account.',
+            })
           },
           onError: (err: unknown) => {
             showError(
@@ -774,219 +777,101 @@ export const BankDetailsReviewStep: React.FC<BankDetailsReviewStepProps> = ({
       )}
 
       {/* ─── Verify Bank / Enable Payouts Confirmation Modal ─────────────────── */}
-      {confirmModal !== 'none' && (
-        <div
-          className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmModal('none')
-          }}
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-            <button
-              type="button"
-              onClick={() => setConfirmModal('none')}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="text-center">
-              <div
-                className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 ${
-                  confirmModal === 'verify'
-                    ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400'
-                    : 'bg-[#1F2B6D]/10 text-[#1F2B6D] dark:bg-blue-950/50 dark:text-blue-400'
+      <ReviewActionConfirmModal
+        isOpen={confirmModal !== 'none'}
+        tone={confirmModal === 'verify' ? 'emerald' : 'blue'}
+        icon={confirmModal === 'verify' ? <CheckCircle2 className="w-6 h-6" /> : <Wallet className="w-6 h-6" />}
+        title={
+          confirmModal === 'verify'
+            ? 'Verify Beneficiary Bank Account?'
+            : 'Enable Driver Payouts?'
+        }
+        subtitle={
+          confirmModal === 'verify'
+            ? 'Confirm that the bank name, IFSC code, and account holder match the applicant.'
+            : 'Trip earnings and settlements will be eligible for payout to this verified account.'
+        }
+        summaryCard={
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Bank Name</span>
+              <span className="font-bold text-[#1F2B6D] dark:text-white text-right">
+                {bankName}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Account Holder</span>
+              <span className="font-bold text-[#1F2B6D] dark:text-white uppercase text-right">
+                {bankAccountName}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Account Number</span>
+              <span className="font-mono font-bold text-[#1F2B6D] dark:text-white">
+                {formattedAccountNumber}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">IFSC Code</span>
+              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                {bankIfsc}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700">
+              <span className="text-slate-500">Name Match</span>
+              <span
+                className={`font-bold ${
+                  bankNameMatch.level === 'exact'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : bankNameMatch.level === 'mismatch'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-600 dark:text-amber-400'
                 }`}
               >
-                {confirmModal === 'verify' ? (
-                  <CheckCircle2 className="w-6 h-6" />
-                ) : (
-                  <Wallet className="w-6 h-6" />
-                )}
-              </div>
-              <h3 className="font-bold text-lg text-[#1F2B6D] dark:text-white">
-                {confirmModal === 'verify'
-                  ? 'Verify Beneficiary Bank Account?'
-                  : 'Enable Driver Payouts?'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {confirmModal === 'verify'
-                  ? 'Confirm that the bank name, IFSC code, and account holder match the applicant.'
-                  : 'Trip earnings and settlements will be eligible for payout to this verified account.'}
-              </p>
-            </div>
-
-            <div className="mt-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2 text-xs">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Bank Name</span>
-                <span className="font-bold text-[#1F2B6D] dark:text-white text-right">
-                  {bankName}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Account Holder</span>
-                <span className="font-bold text-[#1F2B6D] dark:text-white uppercase text-right">
-                  {bankAccountName}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Account Number</span>
-                <span className="font-mono font-bold text-[#1F2B6D] dark:text-white">
-                  {formattedAccountNumber}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">IFSC Code</span>
-                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                  {bankIfsc}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700">
-                <span className="text-slate-500">Name Match</span>
-                <span
-                  className={`font-bold ${
-                    bankNameMatch.level === 'exact'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : bankNameMatch.level === 'mismatch'
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {bankNameMatch.label}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 mt-5">
-              <button
-                type="button"
-                onClick={() => setConfirmModal('none')}
-                className="w-full py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isVerifying || isEnablingPayouts}
-                onClick={confirmModal === 'verify' ? handleVerify : handleEnablePayouts}
-                className={`w-full py-2.5 rounded-lg text-white font-bold text-xs shadow-sm transition cursor-pointer disabled:opacity-50 ${
-                  confirmModal === 'verify'
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : 'bg-[#1F2B6D] hover:bg-[#182258]'
-                }`}
-              >
-                {confirmModal === 'verify'
-                  ? isVerifying
-                    ? 'Verifying...'
-                    : 'Yes, Verify Account'
-                  : isEnablingPayouts
-                    ? 'Enabling...'
-                    : 'Yes, Enable Payouts'}
-              </button>
+                {bankNameMatch.label}
+              </span>
             </div>
           </div>
-        </div>
-      )}
+        }
+        confirmText={confirmModal === 'verify' ? 'Yes, Verify Account' : 'Yes, Enable Payouts'}
+        loadingText={confirmModal === 'verify' ? 'Verifying...' : 'Enabling...'}
+        isPending={isVerifying || isEnablingPayouts}
+        onCancel={() => setConfirmModal('none')}
+        onConfirm={confirmModal === 'verify' ? handleVerify : handleEnablePayouts}
+      />
 
       {/* ─── Reject / Disable Payouts Reason Modal ────────────────────────────── */}
-      {reasonModal !== 'none' && (
-        <div
-          className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setReasonModal('none')
-          }}
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-            <button
-              type="button"
-              onClick={() => setReasonModal('none')}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+      <ReviewActionConfirmModal
+        isOpen={reasonModal !== 'none'}
+        tone={reasonModal === 'reject' ? 'rose' : 'amber'}
+        icon={reasonModal === 'reject' ? <ThumbsDown className="w-6 h-6" /> : <Ban className="w-6 h-6" />}
+        title={reasonModal === 'reject' ? 'Reject Bank Account?' : 'Disable Driver Payouts?'}
+        subtitle={
+          reasonModal === 'reject'
+            ? 'Provide a clear reason so the bank details can be corrected before payouts.'
+            : 'Automated payouts to this account will be paused until re-enabled.'
+        }
+        reasonLabel={reasonModal === 'reject' ? 'Select Rejection Reason' : 'Pause Reason'}
+        presetReasons={reasonModal === 'reject' ? BANK_REJECT_REASONS : undefined}
+        reasonValue={reasonText}
+        onReasonChange={setReasonText}
+        reasonPlaceholder="Enter reason..."
+        showReasonInput
+        requireReason
+        confirmText={reasonModal === 'reject' ? 'Confirm Rejection' : 'Disable Payouts'}
+        loadingText={reasonModal === 'reject' ? 'Rejecting...' : 'Disabling...'}
+        isPending={isRejecting || isDisablingPayouts}
+        onCancel={() => setReasonModal('none')}
+        onConfirm={handleConfirmReasonAction}
+      />
 
-            <div className="text-center">
-              <div
-                className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 ${
-                  reasonModal === 'reject'
-                    ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400'
-                    : 'bg-amber-100 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400'
-                }`}
-              >
-                {reasonModal === 'reject' ? (
-                  <ThumbsDown className="w-6 h-6" />
-                ) : (
-                  <Ban className="w-6 h-6" />
-                )}
-              </div>
-              <h3 className="font-bold text-lg text-[#1F2B6D] dark:text-white">
-                {reasonModal === 'reject' ? 'Reject Bank Account?' : 'Disable Driver Payouts?'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {reasonModal === 'reject'
-                  ? 'Provide a clear reason so the bank details can be corrected before payouts.'
-                  : 'Automated payouts to this account will be paused until re-enabled.'}
-              </p>
-            </div>
-
-            <div className="mt-4 space-y-2">
-              {reasonModal === 'reject' && (
-                <div className="flex flex-wrap gap-1.5">
-                  {BANK_REJECT_REASONS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setReasonText(preset)}
-                      className={`text-[11px] px-2.5 py-1 rounded-full border transition font-medium cursor-pointer ${
-                        reasonText === preset
-                          ? 'bg-rose-600 text-white border-rose-600'
-                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <textarea
-                rows={3}
-                value={reasonText}
-                onChange={(e) => setReasonText(e.target.value)}
-                placeholder="Enter reason..."
-                className="w-full text-xs p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 resize-none outline-none focus:ring-1 focus:ring-[#1F2B6D] text-slate-800 dark:text-white"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 mt-5">
-              <button
-                type="button"
-                onClick={() => setReasonModal('none')}
-                className="w-full py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!reasonText.trim() || isRejecting || isDisablingPayouts}
-                onClick={handleConfirmReasonAction}
-                className={`w-full py-2.5 rounded-lg text-white font-bold text-xs shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                  reasonModal === 'reject'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-amber-600 hover:bg-amber-700'
-                }`}
-              >
-                {reasonModal === 'reject'
-                  ? isRejecting
-                    ? 'Rejecting...'
-                    : 'Confirm Rejection'
-                  : isDisablingPayouts
-                    ? 'Disabling...'
-                    : 'Disable Payouts'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Bank Review"
+      />
     </div>
   )
 }

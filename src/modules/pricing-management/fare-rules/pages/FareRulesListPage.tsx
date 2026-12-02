@@ -8,6 +8,7 @@ import {
 } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { useToast } from '@/shared/context/toast'
@@ -127,6 +128,7 @@ export const FareRulesListPage: React.FC = () => {
   const [actionRule, setActionRule] = useState<FareRule | null>(null)
   const [actionType, setActionType] = useState<'activate' | 'deactivate' | 'delete' | null>(null)
   const [detailRule, setDetailRule] = useState<FareRule | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   // React Query hooks
   const { data, refetch, isLoading } = useFareRules()
@@ -277,15 +279,21 @@ export const FareRulesListPage: React.FC = () => {
 
     const successCallback = {
       onSuccess: () => {
-        showSuccess(
-          'Rule updated',
-          `Fare rule ${actionRule.ruleName} has been ${actionType === 'delete' ? 'deleted' : actionType === 'activate' ? 'activated' : 'deactivated'
-          }.`,
-        )
+        const verb =
+          actionType === 'delete'
+            ? 'Deleted'
+            : actionType === 'activate'
+              ? 'Activated'
+              : 'Deactivated'
+        const ruleLabel = actionRule.ruleName
         setIsModalOpen(false)
         setActionRule(null)
         setActionType(null)
         refetch()
+        setSuccessNotice({
+          title: `Fare Rule ${verb}`,
+          message: `Fare rule "${ruleLabel}" has been ${actionType === 'delete' ? 'permanently removed' : actionType === 'activate' ? 'activated' : 'deactivated'}.`,
+        })
       },
       onError: (err: unknown) => {
         const maybe = err as {
@@ -903,6 +911,14 @@ export const FareRulesListPage: React.FC = () => {
         confirmText="Confirm Action"
         variant={actionType === 'delete' ? 'danger' : 'warning'}
         loading={isDeleting || isActivating || isDeactivating}
+      />
+
+      <PricingSuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Fare Rules"
       />
     </PageWrapper>
   )

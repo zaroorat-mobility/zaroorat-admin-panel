@@ -28,6 +28,9 @@ import {
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { Button } from '@/shared/components/ui/Button'
+import { Input } from '@/shared/components/ui/Input'
+import { Modal } from '@/shared/components/ui/Modal'
 import { CardTableButton } from '@/shared/components/ui/CardTable'
 import { useToast } from '@/shared/context/toast'
 import { useCities, useServiceZones } from '@/modules/geographic-management/hooks'
@@ -141,7 +144,17 @@ export const GstTaxationPage: React.FC = () => {
   const [tableResetKey, setTableResetKey] = useState<number>(0)
   const [selectedHistoryIds, setSelectedHistoryIds] = useState<Set<string>>(new Set())
   const [isGstinModalOpen, setIsGstinModalOpen] = useState(false)
-  const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false)
+  const [confirmGstinOpen, setConfirmGstinOpen] = useState(false)
+  const [pendingStatusAction, setPendingStatusAction] = useState<{
+    type: 'activate' | 'deactivate'
+    item: TaxCommissionItem
+  } | null>(null)
+  const [successModalInfo, setSuccessModalInfo] = useState<{
+    title: string
+    message: string
+    primaryButtonText?: string
+    secondaryButtonText?: string
+  } | null>(null)
   const [savedConfigItem, setSavedConfigItem] = useState<TaxCommissionItem | null>(null)
 
   const latestRecoveryRate = useMemo(() => {
@@ -319,28 +332,35 @@ export const GstTaxationPage: React.FC = () => {
     setIsModalOpen(true)
   }
 
-  // Activate an inactive/expired configuration row IN PLACE in PostgreSQL (no duplicate version, no create popup)
-  const handleActivateHistoryItem = async (item: TaxCommissionItem) => {
-    try {
-      await activateCommissionMut.mutateAsync(item.id)
-      setTableResetKey((k) => k + 1)
-      showSuccess(
-        'Configuration Activated',
-        `${item.version} is now active. Any previous overlapping rule has been expired.`,
-      )
-    } catch (err) {
-      showError(
-        'Activation Failed',
-        getApiErrorText(err, 'Could not activate configuration.'),
-      )
-    }
-  }
+  const handleConfirmStatusAction = async () => {
+    if (!pendingStatusAction) return
+    const { type, item } = pendingStatusAction
 
-  // Deactivate all enforced scopes of an active configuration row in PostgreSQL
-  const handleDeactivateHistoryItem = async (item: TaxCommissionItem) => {
+    if (type === 'activate') {
+      try {
+        await activateCommissionMut.mutateAsync(item.id)
+        setTableResetKey((k) => k + 1)
+        setPendingStatusAction(null)
+        setSavedConfigItem({ ...item, status: 'active' })
+        setSuccessModalInfo({
+          title: 'Configuration Activated',
+          message: `${item.version} is now active. Any previous overlapping rule has been expired.`,
+          primaryButtonText: 'Go to Taxation Overview',
+          secondaryButtonText: 'View Configuration',
+        })
+      } catch (err) {
+        showError(
+          'Activation Failed',
+          getApiErrorText(err, 'Could not activate configuration.'),
+        )
+      }
+      return
+    }
+
     const raw = (commQ.data ?? []).find((c) => c.id === item.id)
     const enforcedScopes = raw?.scopes.filter((s) => s.isEnforced && !s.closedAt) ?? []
     if (enforcedScopes.length === 0) {
+      setPendingStatusAction(null)
       showError('Already Inactive', 'No active enforced scopes found for this configuration.')
       return
     }
@@ -348,7 +368,14 @@ export const GstTaxationPage: React.FC = () => {
       for (const scope of enforcedScopes) {
         await deactivateScopeMut.mutateAsync({ id: item.id, scopeId: scope.id })
       }
-      showSuccess('Configuration Deactivated', `${item.version} has been deactivated in PostgreSQL.`)
+      setPendingStatusAction(null)
+      setSavedConfigItem({ ...item, status: 'inactive' })
+      setSuccessModalInfo({
+        title: 'Configuration Deactivated',
+        message: `${item.version} has been deactivated in PostgreSQL.`,
+        primaryButtonText: 'Go to Taxation Overview',
+        secondaryButtonText: 'View Configuration',
+      })
     } catch (err) {
       showError(
         'Deactivation Failed',
@@ -498,12 +525,12 @@ export const GstTaxationPage: React.FC = () => {
             ? {
                 label: 'Deactivate',
                 icon: <ToggleLeft className="h-3.5 w-3.5" />,
-                onClick: () => void handleDeactivateHistoryItem(item),
+                onClick: () => setPendingStatusAction({ type: 'deactivate', item }),
               }
             : {
                 label: 'Activate Now',
                 icon: <ToggleRight className="h-3.5 w-3.5" />,
-                onClick: () => void handleActivateHistoryItem(item),
+                onClick: () => setPendingStatusAction({ type: 'activate', item }),
               },
           {
             label: 'Delete',
@@ -681,25 +708,31 @@ export const GstTaxationPage: React.FC = () => {
         createdAt: createdComm.createdAt,
       }
 
-      showSuccess(
-        modalMode === 'edit' ? 'Configuration Saved' : 'New Configuration Saved',
-        `Persisted version v${createdComm.version} in PostgreSQL.`,
-      )
       setSavedConfigItem(savedItem)
       setIsModalOpen(false)
-      setIsSuccessModalOpen(true)
+      setSuccessModalInfo({
+        title: modalMode === 'edit' ? 'Configuration Updated' : 'Taxation Setup Completed',
+        message: `Version v${createdComm.version} GST, commission and ride tax rules have been saved to PostgreSQL.`,
+        primaryButtonText: 'Go to Taxation Overview',
+        secondaryButtonText: 'View Configuration',
+      })
     } catch (err) {
       showError('Failed to Save Configuration', getApiErrorText(err, 'Could not persist configuration to server.'))
     }
   }
 
-  const handleSaveGstin = async (e: React.FormEvent) => {
+  const handleSaveGstin = (e: React.FormEvent) => {
     e.preventDefault()
     const cleanGstin = formGstin.trim().toUpperCase()
     if (cleanGstin.length !== 15) {
       showError('Invalid GSTIN', 'GSTIN must be exactly 15 characters.')
       return
     }
+    setConfirmGstinOpen(true)
+  }
+
+  const handleConfirmSaveGstin = async () => {
+    const cleanGstin = formGstin.trim().toUpperCase()
     try {
       let entityId = (legalQ.data ?? [])[0]?.id
       if (!entityId) {
@@ -720,9 +753,15 @@ export const GstTaxationPage: React.FC = () => {
           registrationAddress: 'Registered State Office',
         },
       })
+      setConfirmGstinOpen(false)
       setIsGstinModalOpen(false)
-      showSuccess('Corporate GSTIN Saved', 'Persisted GST registration in PostgreSQL.')
+      setSuccessModalInfo({
+        title: 'Corporate GSTIN Saved',
+        message: `GSTIN ${cleanGstin} (SAC ${formSac.trim() || '9964'}) has been saved to PostgreSQL.`,
+        primaryButtonText: 'Go to Taxation Overview',
+      })
     } catch (err) {
+      setConfirmGstinOpen(false)
       showError('Failed to Save GSTIN', getApiErrorText(err, 'Could not persist GST registration.'))
     }
   }
@@ -1233,95 +1272,121 @@ export const GstTaxationPage: React.FC = () => {
         loading={deleteCommissionMut.isPending}
       />
 
-      {/* ─── 5.1 Success Modal: Taxation Setup Completed ────────────────────── */}
+      {/* ─── 5.1 Confirm Activate / Deactivate Configuration ─────────────────── */}
+      <ConfirmationModal
+        isOpen={Boolean(pendingStatusAction)}
+        onCancel={() => setPendingStatusAction(null)}
+        onConfirm={() => void handleConfirmStatusAction()}
+        title={
+          pendingStatusAction?.type === 'activate'
+            ? 'Activate Taxation Configuration?'
+            : 'Deactivate Taxation Configuration?'
+        }
+        description={
+          pendingStatusAction?.type === 'activate'
+            ? `Activating ${pendingStatusAction.item.version} applies its commission and GST rates to new rides and supersedes overlapping active rules.`
+            : `Deactivating ${pendingStatusAction?.item.version} closes all currently enforced scopes on this configuration.`
+        }
+        itemName={
+          pendingStatusAction
+            ? `${pendingStatusAction.item.version} (${pendingStatusAction.item.commissionRate.toFixed(2)}% Commission · ${pendingStatusAction.item.gstRate.toFixed(2)}% GST)`
+            : undefined
+        }
+        confirmText={pendingStatusAction?.type === 'activate' ? 'Activate Now' : 'Deactivate'}
+        variant={pendingStatusAction?.type === 'activate' ? 'info' : 'warning'}
+        loading={activateCommissionMut.isPending || deactivateScopeMut.isPending}
+      />
+
+      {/* ─── 5.2 Success Modal: Taxation Setup Completed ────────────────────── */}
       <TaxationSuccessModal
-        isOpen={isSuccessModalOpen}
-        onClose={() => setIsSuccessModalOpen(false)}
+        isOpen={Boolean(successModalInfo)}
+        onClose={() => setSuccessModalInfo(null)}
+        title={successModalInfo?.title}
+        message={successModalInfo?.message}
+        primaryButtonText={successModalInfo?.primaryButtonText}
+        secondaryButtonText={successModalInfo?.secondaryButtonText}
         onGoToOverview={() => {
-          setIsSuccessModalOpen(false)
+          setSuccessModalInfo(null)
           window.scrollTo({ top: 0, behavior: 'smooth' })
         }}
-        onViewConfiguration={() => {
-          setIsSuccessModalOpen(false)
-          if (savedConfigItem) {
-            setSelectedHistoryItem(savedConfigItem)
-          } else {
-            setSelectedHistoryItem(activeConfig)
-          }
-        }}
+        onViewConfiguration={
+          successModalInfo?.secondaryButtonText
+            ? () => {
+                setSuccessModalInfo(null)
+                if (savedConfigItem) {
+                  setSelectedHistoryItem(savedConfigItem)
+                } else {
+                  setSelectedHistoryItem(activeConfig)
+                }
+              }
+            : undefined
+        }
       />
 
       {/* ─── 6. Modal: Corporate GSTIN & SAC Code ─────────────────────────────── */}
-      {isGstinModalOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-[100] m-0 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-left">
-              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                    Corporate GSTIN & SAC Settings
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Statutory tax identifier printed on ride invoices.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsGstinModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+      <Modal
+        isOpen={isGstinModalOpen}
+        onClose={() => {
+          if (!createLegalEntityMut.isPending && !createGstRegMut.isPending && !confirmGstinOpen) {
+            setIsGstinModalOpen(false)
+          }
+        }}
+        size="md"
+        icon={<Landmark className="w-5 h-5" />}
+        title="Corporate GSTIN & SAC Settings"
+        subtitle="Statutory tax identifier printed on ride invoices."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsGstinModalOpen(false)}
+              disabled={createLegalEntityMut.isPending || createGstRegMut.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="corporate-gstin-form"
+              variant="primary"
+              loading={createLegalEntityMut.isPending || createGstRegMut.isPending}
+            >
+              Save Registration
+            </Button>
+          </>
+        }
+      >
+        <form id="corporate-gstin-form" onSubmit={handleSaveGstin} className="space-y-4 text-left">
+          <Input
+            label="Corporate GSTIN (15 Digits)"
+            maxLength={15}
+            value={formGstin}
+            onChange={(e) => setFormGstin(e.target.value.toUpperCase())}
+            className="font-mono font-bold uppercase"
+            required
+          />
 
-              <form onSubmit={handleSaveGstin} className="p-5 space-y-4 text-xs">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                    Corporate GSTIN (15 Digits)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={15}
-                    value={formGstin}
-                    onChange={(e) => setFormGstin(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-xs sm:text-sm font-mono font-bold text-slate-900 dark:text-white uppercase focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] h-10"
-                  />
-                </div>
+          <Input
+            label="Services Accounting Code (SAC)"
+            value={formSac}
+            onChange={(e) => setFormSac(e.target.value)}
+            helperText="SAC 9964: Passenger transport services by road."
+            className="font-mono font-bold"
+          />
+        </form>
+      </Modal>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                    Services Accounting Code (SAC)
-                  </label>
-                  <input
-                    type="text"
-                    value={formSac}
-                    onChange={(e) => setFormSac(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-xs sm:text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] h-10"
-                  />
-                  <p className="text-[10.5px] text-slate-400 mt-1">
-                    SAC 9964: Passenger transport services by road.
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <CardTableButton
-                    variant="outline"
-                    onClick={() => setIsGstinModalOpen(false)}
-                  >
-                    Cancel
-                  </CardTableButton>
-                  <button
-                    type="submit"
-                    className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-5 py-2 rounded-[10px] text-xs font-semibold shadow-sm transition cursor-pointer"
-                  >
-                    Save Registration
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body,
-        )}
+      <ConfirmationModal
+        isOpen={confirmGstinOpen}
+        title="Save Corporate GSTIN"
+        description="Updates statutory GSTIN and SAC details used on newly issued fiscal invoices."
+        itemName={`${formGstin.trim().toUpperCase()} (SAC ${formSac.trim() || '9964'})`}
+        confirmText="Save Registration"
+        variant="info"
+        loading={createLegalEntityMut.isPending || createGstRegMut.isPending}
+        onConfirm={() => void handleConfirmSaveGstin()}
+        onCancel={() => setConfirmGstinOpen(false)}
+      />
 
       {/* ─── 7. Modal: View Details ───────────────────────────────────────────── */}
       {selectedHistoryItem &&
@@ -1527,7 +1592,7 @@ export const GstTaxationPage: React.FC = () => {
                       onClick={() => {
                         const target = selectedHistoryItem
                         setSelectedHistoryItem(null)
-                        void handleActivateHistoryItem(target)
+                        setPendingStatusAction({ type: 'activate', item: target })
                       }}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
                     >

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Modal } from '@/shared/components/ui/Modal'
 import { Button } from '@/shared/components/ui/Button'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import { uploadFile } from '@/shared/services/file-upload.service'
 import { useToast } from '@/shared/context/toast'
@@ -51,7 +52,7 @@ interface VehicleTypeModalProps {
   vehicleType?: VehicleTypeFormData | null
   servicesCount?: number
   existingCodes?: string[]
-  onSuccess: () => void
+  onSuccess: (info?: { isEditing: boolean; name: string }) => void
 }
 
 type RideTypeTab = 'ac' | 'non_ac' | 'other'
@@ -120,6 +121,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
   const [mapIconMode, setMapIconMode] = useState<ImageSourceMode>('upload')
   const [uploadingMapIcon, setUploadingMapIcon] = useState(false)
   const mapFileInputRef = useRef<HTMLInputElement>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const isEditing = Boolean(vehicleType?.id)
 
@@ -346,8 +348,8 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
   }
 
   // ───── 4. SUBMIT HANDLER ─────
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const validateAndOpenConfirm = (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
     setError(null)
 
     if (!formData.name.trim()) {
@@ -360,6 +362,14 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
       setError('Seat capacity must be between 1 and 20 passengers.')
       return
     }
+
+    setConfirmOpen(true)
+  }
+
+  const handleConfirmSave = async () => {
+    setConfirmOpen(false)
+    setError(null)
+    const seats = Number(formData.passengerCapacity) || 1
 
     setSubmitting(true)
     try {
@@ -410,18 +420,17 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         isActive: formData.isActive,
       }
 
-      if (isEditing && vehicleType?.id) {
+      const editingExisting = Boolean(isEditing && vehicleType?.id)
+      if (editingExisting && vehicleType?.id) {
         await api.put(API_ENDPOINTS.vehicleTypes.update(vehicleType.id), basePayload)
-        toast.success('Service Updated', `"${formData.name}" changes saved successfully.`)
       } else {
         await api.post(API_ENDPOINTS.vehicleTypes.create, {
           ...basePayload,
           code: resolvedCode,
         })
-        toast.success('Service Created', `"${formData.name}" created successfully.`)
       }
 
-      onSuccess()
+      onSuccess({ isEditing: editingExisting, name: formData.name.trim() })
       onClose()
     } catch (err: any) {
       const errorMsg =
@@ -483,6 +492,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
   }, [rideType])
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -508,11 +518,12 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
               Cancel
             </Button>
             <Button
+              type="button"
               variant="primary"
               size="md"
-              onClick={handleSubmit}
+              onClick={() => validateAndOpenConfirm()}
               loading={submitting}
-              icon={isEditing ? undefined : <Plus className="w-4 h-4" />}
+              icon={isEditing ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             >
               {isEditing ? 'Save Changes' : 'Create Service'}
             </Button>
@@ -520,7 +531,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         </div>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-5 py-2">
+      <form onSubmit={validateAndOpenConfirm} className="space-y-5 py-2">
         {error && (
           <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-900">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -532,7 +543,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         <div className="flex items-center justify-between p-5 bg-gradient-to-r from-slate-50 via-blue-50/30 to-slate-50 dark:from-slate-900/80 dark:via-blue-950/20 dark:to-slate-900/80 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
-              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+              <Sparkles className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400 shrink-0" />
               <span>Customer App Card Preview</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100/80 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-semibold">
                 Live 74×61 Figma Replica
@@ -1242,6 +1253,24 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         </div>
       </form>
     </Modal>
+
+    <ConfirmationModal
+      isOpen={confirmOpen}
+      title={isEditing ? 'Save Fleet Service Changes?' : 'Create Fleet Service?'}
+      description={
+        isEditing
+          ? 'Updated service label, badge, seat capacity, and visibility settings will reflect immediately in the customer app catalog.'
+          : 'This will publish the new fleet service type to the catalog and rate card mapping.'
+      }
+      itemName={formData.name.trim() || formData.code || undefined}
+      confirmText={isEditing ? 'Save Changes' : 'Create Service'}
+      cancelText="Go Back"
+      variant={!formData.isActive ? 'warning' : 'info'}
+      loading={submitting}
+      onConfirm={() => void handleConfirmSave()}
+      onCancel={() => setConfirmOpen(false)}
+    />
+    </>
   )
 }
 

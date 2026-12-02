@@ -137,12 +137,15 @@ export const ApplicationReviewPage: React.FC = () => {
     setIsUpdatingDriver(true)
     try {
       await updateDriverMutation({ id: targetId, data: updatedData })
-      showSuccess(
-        'Details Updated',
-        `${updatedData.driverName || data?.driverName || 'Applicant'} details updated successfully.`,
-      )
       setIsEditModalOpen(false)
       void refetch()
+      setDecisionSuccess({
+        title: 'Applicant Details Updated',
+        message: `${updatedData.driverName || data?.driverName || 'Applicant'} details have been updated successfully.`,
+        primaryButtonText: 'Continue Review',
+        closeToQueue: false,
+        onPrimary: () => setDecisionSuccess(null),
+      })
     } catch (err: unknown) {
       showError('Failed to update details', err instanceof Error ? err.message : 'Request failed')
     } finally {

@@ -1,460 +1,482 @@
 import React, { useMemo, useState } from 'react'
 import {
-  useCampaigns,
-  useCreateCampaign,
-  useUpdateCampaign,
-  useSetCampaignTargets,
-  useSegments,
-  usePromotions,
-} from '../../hooks'
+  Bell,
+  CalendarClock,
+  CheckCircle2,
+  DollarSign,
+  Edit2,
+  Eye,
+  FileText,
+  Pause,
+  Play,
+  Plus,
+  Target,
+  XCircle,
+} from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { StatusBadge } from '@/shared/components/StatusBadge'
-import { Button } from '@/shared/components/ui/Button'
-import { Card, CardContent } from '@/shared/components/ui/Card'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+  formatExecutiveTimestamp,
+  formatStatusLabel,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
 import {
-  Plus,
-  Pause,
-  Play,
-  XCircle,
-  Edit2,
-  FileText,
-  CalendarClock,
-  CheckCircle2,
-} from 'lucide-react'
+  CampaignDetailsModal,
+  CampaignFormModal,
+  CampaignStatusPill,
+} from '../../components'
+import {
+  useCampaigns,
+  useCreateCampaign,
+  usePromotions,
+  useSegments,
+  useSetCampaignTargets,
+  useUpdateCampaign,
+} from '../../hooks'
 import type { Campaign, CampaignInput } from '../../types'
 
-const STATUSES = ['DRAFT', 'SCHEDULED', 'RUNNING', 'PAUSED', 'COMPLETED', 'CANCELLED'] as const
-
-type TargetDraft = { segmentId: string; promotionId: string }
-
-const emptyForm = (): CampaignInput & { budgetStr: string; startsAtLocal: string; endsAtLocal: string } => ({
-  name: '',
-  objective: 'ACQUISITION',
-  status: 'DRAFT',
-  budget: null,
-  budgetStr: '',
-  startsAt: null,
-  endsAt: null,
-  startsAtLocal: '',
-  endsAtLocal: '',
-})
-
-function toLocalInput(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function errMsg(err: unknown): string {
-  return (
-    (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-      ?.message ??
-    (err as Error)?.message ??
-    'Request failed'
-  )
-}
+type CampaignTab = 'all' | 'RUNNING' | 'SCHEDULED' | 'DRAFT' | 'PAUSED' | 'COMPLETED' | 'CANCELLED'
 
 export const CampaignsListPage: React.FC = () => {
   const canWrite = hasPermission(useAuthStore((s) => s.user), 'campaigns:write')
-  const { data, isLoading, refetch } = useCampaigns()
+
+  const [activeTab, setActiveTab] = useState<CampaignTab>('all')
+  const [objectiveFilter, setObjectiveFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+
+  const [formModalOpen, setFormModalOpen] = useState(false)
+  const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null)
+  const [detailCampaign, setDetailCampaign] = useState<Campaign | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<Campaign | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
+    null,
+  )
+
+  const { data, isLoading, isFetching, isError, refetch } = useCampaigns()
   const { data: segmentsData } = useSegments({ limit: 100 })
   const { data: promotionsData } = usePromotions({ limit: 100 })
   const create = useCreateCampaign()
   const update = useUpdateCampaign()
   const setTargets = useSetCampaignTargets()
 
-  const [showForm, setShowForm] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState(emptyForm())
-  const [targets, setTargetsState] = useState<TargetDraft[]>([])
-  const [error, setError] = useState<string | null>(null)
-
+  const rows = data?.data ?? []
   const segments = segmentsData?.data ?? []
   const promotions = promotionsData?.data ?? []
-  const rows = data?.data ?? []
 
-  const editingCampaign = useMemo(
-    () => (editingId ? rows.find((r) => r.id === editingId) ?? null : null),
-    [editingId, rows],
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const runningCount = useMemo(
+    () => rows.filter((r) => r.status === 'RUNNING').length,
+    [rows],
+  )
+  const scheduledCount = useMemo(
+    () => rows.filter((r) => r.status === 'SCHEDULED').length,
+    [rows],
+  )
+  const totalBudget = useMemo(
+    () => rows.reduce((s, r) => s + (r.budget ?? 0), 0),
+    [rows],
   )
 
-  const openCreate = () => {
-    setEditingId(null)
-    setForm(emptyForm())
-    setTargetsState([])
-    setError(null)
-    setShowForm(true)
-  }
-
-  const openEdit = (row: Campaign) => {
-    setEditingId(row.id)
-    setForm({
-      name: row.name,
-      objective: row.objective,
-      status: row.status,
-      budget: row.budget,
-      budgetStr: row.budget != null ? String(row.budget) : '',
-      startsAt: row.startsAt,
-      endsAt: row.endsAt,
-      startsAtLocal: toLocalInput(row.startsAt),
-      endsAtLocal: toLocalInput(row.endsAt),
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return rows.filter((r) => {
+      if (activeTab !== 'all' && r.status !== activeTab) return false
+      if (objectiveFilter !== 'all' && r.objective !== objectiveFilter) return false
+      if (q) {
+        const hit =
+          r.code.toLowerCase().includes(q) ||
+          r.name.toLowerCase().includes(q) ||
+          r.objective.toLowerCase().includes(q)
+        if (!hit) return false
+      }
+      return true
     })
-    setTargetsState(
-      (row.targets ?? []).map((t) => ({
-        segmentId: t.segmentId,
-        promotionId: t.promotionId ?? '',
-      })),
+  }, [rows, activeTab, objectiveFilter, search])
+
+  const handleSaveCampaign = async (
+    payload: CampaignInput,
+    targets: Array<{ segmentId: string; promotionId?: string | null }>,
+    editingId: string | null,
+  ) => {
+    const saved = editingId
+      ? await update.mutateAsync({ id: editingId, updates: payload })
+      : await create.mutateAsync(payload)
+    await setTargets.mutateAsync({ id: saved.id, targets })
+    setFormModalOpen(false)
+    setEditingCampaign(null)
+    setSuccessNotice({
+      title: editingId ? 'Campaign Updated' : 'Campaign Created',
+      message: `Campaign "${saved.name}" (${saved.code}) and ${targets.length} audience target(s) saved.`,
+    })
+    void handleRefresh()
+  }
+
+  const applyStatus = (row: Campaign, status: string) => {
+    update.mutate(
+      { id: row.id, updates: { status } },
+      {
+        onSuccess: () => {
+          setCancelTarget(null)
+          setSuccessNotice({
+            title: 'Campaign Status Updated',
+            message: `Campaign "${row.name}" moved to ${formatStatusLabel(status)}.`,
+          })
+          void handleRefresh()
+        },
+      },
     )
-    setError(null)
-    setShowForm(true)
-  }
-
-  const buildPayload = (): CampaignInput => ({
-    name: form.name.trim(),
-    objective: form.objective,
-    status: form.status,
-    budget: form.budgetStr.trim() === '' ? null : Number(form.budgetStr),
-    startsAt: form.startsAtLocal ? new Date(form.startsAtLocal).toISOString() : null,
-    endsAt: form.endsAtLocal ? new Date(form.endsAtLocal).toISOString() : null,
-  })
-
-  const submit = () => {
-    setError(null)
-    const payload = buildPayload()
-    if (!payload.name) {
-      setError('Name is required')
-      return
-    }
-
-    const afterSave = (campaignId: string) => {
-      const cleaned = targets
-        .filter((t) => t.segmentId)
-        .map((t) => ({
-          segmentId: t.segmentId,
-          promotionId: t.promotionId || null,
-        }))
-      setTargets.mutate(
-        { id: campaignId, targets: cleaned },
-        {
-          onSuccess: () => {
-            setShowForm(false)
-            setEditingId(null)
-            setForm(emptyForm())
-            setTargetsState([])
-            refetch()
-          },
-          onError: (err) => setError(errMsg(err)),
-        },
-      )
-    }
-
-    if (editingId) {
-      update.mutate(
-        { id: editingId, updates: payload },
-        {
-          onSuccess: (camp) => afterSave(camp.id),
-          onError: (err) => setError(errMsg(err)),
-        },
-      )
-    } else {
-      create.mutate(payload, {
-        onSuccess: (camp) => afterSave(camp.id),
-        onError: (err) => setError(errMsg(err)),
-      })
-    }
-  }
-
-  const setStatus = (id: string, status: string) => {
-    update.mutate({ id, updates: { status } })
   }
 
   const columns: DataTableColumn<Campaign>[] = [
     {
       key: 'code',
       label: 'Code',
-      render: (v: string) => <span className="font-mono font-bold">{v}</span>,
+      sortable: true,
+      align: 'left',
+      render: (val: string) => (
+        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
+          {val}
+        </span>
+      ),
     },
-    { key: 'name', label: 'Name' },
-    { key: 'objective', label: 'Objective' },
+    {
+      key: 'name',
+      label: 'Campaign Name',
+      sortable: true,
+      align: 'left',
+      render: (val: string, row) => (
+        <div className="text-left">
+          <p className="font-bold text-xs text-[#1F2B6D] dark:text-white">{val}</p>
+          <p className="text-[11px] text-slate-500">{formatStatusLabel(row.objective)}</p>
+        </div>
+      ),
+    },
     {
       key: 'status',
       label: 'Status',
-      render: (v: string) => <StatusBadge status={v.toLowerCase()} />,
+      align: 'center',
+      render: (val: string) => <CampaignStatusPill status={val} />,
     },
     {
       key: 'targets',
       label: 'Targets',
+      align: 'left',
       render: (_: unknown, row) => (
-        <div className="text-xs">
-          <span className="font-semibold">{row.targets?.length ?? 0}</span>
-          {row.targets?.length ? (
-            <p className="text-muted-foreground line-clamp-2">
+        <div className="text-xs text-left">
+          <span className="font-semibold text-[#1F2B6D] dark:text-white">
+            {row.targets?.length ?? 0} target(s)
+          </span>
+          {(row.targets?.length ?? 0) > 0 && (
+            <p className="text-[11px] text-slate-500 font-mono truncate max-w-[180px]">
               {row.targets.map((t) => t.segmentCode).join(', ')}
             </p>
-          ) : null}
+          )}
         </div>
       ),
     },
     {
       key: 'budget',
-      label: 'Budget',
-      render: (v: number | null, row) =>
-        v != null ? (
-          <span className="text-sm">
-            ₹{v}
-            <span className="text-muted-foreground text-xs"> · spent ₹{row.spent}</span>
-          </span>
+      label: 'Budget & Spend',
+      align: 'right',
+      render: (val: number | null, row) =>
+        val != null ? (
+          <div className="font-mono text-xs text-right">
+            <div className="font-bold text-[#1F2B6D] dark:text-white">
+              ₹{val.toLocaleString('en-IN')}
+            </div>
+            <div className="text-[10.5px] text-slate-500">
+              Spent ₹{row.spent.toLocaleString('en-IN')}
+            </div>
+          </div>
         ) : (
-          '—'
+          <span className="text-xs text-slate-400">Uncapped</span>
         ),
     },
     {
       key: 'startsAt',
-      label: 'Window',
-      render: (_: string | null, row) => (
-        <div className="text-[10px] font-mono text-slate-500">
-          <p>{row.startsAt ? new Date(row.startsAt).toLocaleString() : '—'}</p>
-          <p>→ {row.endsAt ? new Date(row.endsAt).toLocaleString() : '—'}</p>
+      label: 'Schedule Window',
+      align: 'left',
+      render: (_: unknown, row) => (
+        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          <div>{row.startsAt ? new Date(row.startsAt).toLocaleDateString('en-IN') : 'Immediate'}</div>
+          <div>→ {row.endsAt ? new Date(row.endsAt).toLocaleDateString('en-IN') : 'Ongoing'}</div>
         </div>
       ),
     },
     {
       key: 'id',
       label: 'Actions',
-      align: 'center',
+      align: 'right',
       render: (_: string, row) => {
-        if (!canWrite) return null
         const dropActions: DropdownAction[] = [
           {
-            label: 'Edit',
-            icon: <Edit2 className="h-3.5 w-3.5" />,
-            onClick: () => openEdit(row),
+            label: 'Inspect Details',
+            icon: <Eye className="h-3.5 w-3.5" />,
+            onClick: () => setDetailCampaign(row),
           },
         ]
+        if (canWrite) {
+          dropActions.push({
+            label: 'Edit Campaign',
+            icon: <Edit2 className="h-3.5 w-3.5" />,
+            onClick: () => {
+              setEditingCampaign(row)
+              setFormModalOpen(true)
+            },
+          })
+          if (row.status !== 'DRAFT') {
+            dropActions.push({
+              label: 'Set Draft',
+              icon: <FileText className="h-3.5 w-3.5" />,
+              onClick: () => applyStatus(row, 'DRAFT'),
+            })
+          }
+          if (row.status !== 'SCHEDULED') {
+            dropActions.push({
+              label: 'Set Scheduled',
+              icon: <CalendarClock className="h-3.5 w-3.5" />,
+              onClick: () => applyStatus(row, 'SCHEDULED'),
+            })
+          }
+          if (row.status !== 'RUNNING') {
+            dropActions.push({
+              label: 'Set Running',
+              icon: <Play className="h-3.5 w-3.5" />,
+              onClick: () => applyStatus(row, 'RUNNING'),
+            })
+          }
+          if (row.status === 'RUNNING' || row.status === 'SCHEDULED') {
+            dropActions.push({
+              label: 'Pause Campaign',
+              icon: <Pause className="h-3.5 w-3.5" />,
+              onClick: () => applyStatus(row, 'PAUSED'),
+            })
+          }
+          if (row.status !== 'COMPLETED' && row.status !== 'CANCELLED') {
+            dropActions.push({
+              label: 'Mark Completed',
+              icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+              onClick: () => applyStatus(row, 'COMPLETED'),
+            })
+          }
+          if (row.status !== 'CANCELLED') {
+            dropActions.push({
+              label: 'Cancel Campaign',
+              icon: <XCircle className="h-3.5 w-3.5 text-rose-500" />,
+              onClick: () => setCancelTarget(row),
+              variant: 'danger',
+            })
+          }
+        }
 
-        if (row.status !== 'DRAFT') {
-          dropActions.push({
-            label: 'Set Draft',
-            icon: <FileText className="h-3.5 w-3.5" />,
-            onClick: () => setStatus(row.id, 'DRAFT'),
-          })
-        }
-        if (row.status !== 'SCHEDULED') {
-          dropActions.push({
-            label: 'Set Scheduled',
-            icon: <CalendarClock className="h-3.5 w-3.5" />,
-            onClick: () => setStatus(row.id, 'SCHEDULED'),
-          })
-        }
-        if (row.status !== 'RUNNING') {
-          dropActions.push({
-            label: 'Set Running',
-            icon: <Play className="h-3.5 w-3.5" />,
-            onClick: () => setStatus(row.id, 'RUNNING'),
-          })
-        }
-        if (row.status === 'RUNNING' || row.status === 'SCHEDULED') {
-          dropActions.push({
-            label: 'Pause',
-            icon: <Pause className="h-3.5 w-3.5" />,
-            onClick: () => setStatus(row.id, 'PAUSED'),
-          })
-        }
-        if (row.status !== 'COMPLETED' && row.status !== 'CANCELLED') {
-          dropActions.push({
-            label: 'Mark Completed',
-            icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-            onClick: () => setStatus(row.id, 'COMPLETED'),
-          })
-        }
-        if (row.status !== 'CANCELLED') {
-          dropActions.push({
-            label: 'Cancel',
-            icon: <XCircle className="h-3.5 w-3.5 text-rose-500" />,
-            onClick: () => setStatus(row.id, 'CANCELLED'),
-            variant: 'danger',
-          })
-        }
-        return <ActionDropdown actions={dropActions} />
+        return (
+          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setDetailCampaign(row)}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+            >
+              View
+            </button>
+            <ActionDropdown actions={dropActions} />
+          </div>
+        )
       },
     },
   ]
 
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Campaigns', count: rows.length, icon: Bell },
+    { id: 'RUNNING', label: 'Running', icon: Play },
+    { id: 'SCHEDULED', label: 'Scheduled', icon: CalendarClock },
+    { id: 'DRAFT', label: 'Drafts', icon: FileText },
+    { id: 'PAUSED', label: 'Paused', icon: Pause },
+    { id: 'COMPLETED', label: 'Completed', icon: CheckCircle2 },
+  ]
+
+  const hasFilters = Boolean(search.trim() || objectiveFilter !== 'all')
   const pending = create.isPending || update.isPending || setTargets.isPending
 
   return (
-    <PageWrapper>
-      <PageHeader
-        title="Campaigns"
-        description="Set status, budget, schedule, and audience targets (segment ↔ promotion)."
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Growth Campaigns"
+        description="Orchestrate acquisition and retention budgets, launch schedules, and segment-to-promo targets."
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetching}
         actions={
           canWrite ? (
-            <Button onClick={openCreate}>
-              <Plus className="h-4 w-4 mr-1" /> New campaign
-            </Button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCampaign(null)
+                setFormModalOpen(true)
+              }}
+              className={EXECUTIVE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Campaign</span>
+            </button>
           ) : undefined
         }
       />
-      {showForm && canWrite && (
-        <Card className="mt-4 mb-4 max-w-3xl">
-          <CardContent className="pt-6 space-y-3">
-            <p className="text-sm font-semibold">
-              {editingId ? `Edit ${editingCampaign?.code ?? 'campaign'}` : 'New campaign'}
-            </p>
-            <input
-              className="w-full rounded border px-3 py-2"
-              placeholder="Campaign name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <select
-                className="rounded border px-3 py-2"
-                value={form.objective}
-                onChange={(e) => setForm({ ...form, objective: e.target.value })}
-              >
-                <option value="ACQUISITION">Acquisition</option>
-                <option value="RETENTION">Retention</option>
-                <option value="REACTIVATION">Reactivation</option>
-                <option value="AWARENESS">Awareness</option>
-              </select>
-              <select
-                className="rounded border px-3 py-2"
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-              >
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s.charAt(0) + s.slice(1).toLowerCase()}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                className="rounded border px-3 py-2"
-                placeholder="Budget (₹, optional)"
-                value={form.budgetStr}
-                onChange={(e) => setForm({ ...form, budgetStr: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <label className="block text-sm">
-                <span className="font-medium">Starts at</span>
-                <input
-                  type="datetime-local"
-                  className="mt-1 w-full rounded border px-3 py-2"
-                  value={form.startsAtLocal}
-                  onChange={(e) => setForm({ ...form, startsAtLocal: e.target.value })}
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="font-medium">Ends at</span>
-                <input
-                  type="datetime-local"
-                  className="mt-1 w-full rounded border px-3 py-2"
-                  value={form.endsAtLocal}
-                  onChange={(e) => setForm({ ...form, endsAtLocal: e.target.value })}
-                />
-              </label>
-            </div>
 
-            <div className="space-y-2 border-t pt-3">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium">Targets (segment → promotion)</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setTargetsState((prev) => [...prev, { segmentId: '', promotionId: '' }])
-                  }
-                >
-                  Add target
-                </Button>
-              </div>
-              {targets.length === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  No targets yet. Add audience segments (create them under Segments first).
-                </p>
-              )}
-              {targets.map((t, idx) => (
-                <div key={idx} className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-2">
-                  <select
-                    className="rounded border px-3 py-2 text-sm"
-                    value={t.segmentId}
-                    onChange={(e) => {
-                      const next = [...targets]
-                      next[idx] = { ...next[idx], segmentId: e.target.value }
-                      setTargetsState(next)
-                    }}
-                  >
-                    <option value="">Select segment…</option>
-                    {segments.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.code} — {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="rounded border px-3 py-2 text-sm"
-                    value={t.promotionId}
-                    onChange={(e) => {
-                      const next = [...targets]
-                      next[idx] = { ...next[idx], promotionId: e.target.value }
-                      setTargetsState(next)
-                    }}
-                  >
-                    <option value="">Any / no promo</option>
-                    {promotions.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.code} — {p.title || 'Untitled'}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTargetsState(targets.filter((_, i) => i !== idx))}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ))}
-            </div>
+      <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Total Campaigns"
+          value={rows.length}
+          icon={Bell}
+          variant="blue"
+          loading={isLoading}
+          subtitle="All campaign records"
+        />
+        <InfoCard
+          label="Running Now"
+          value={runningCount}
+          icon={Play}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Actively serving offers"
+        />
+        <InfoCard
+          label="Scheduled Queue"
+          value={scheduledCount}
+          icon={Target}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Awaiting start window"
+        />
+        <InfoCard
+          label="Allocated Budget"
+          value={`₹${totalBudget.toLocaleString('en-IN')}`}
+          icon={DollarSign}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Combined campaign caps"
+        />
+      </InfoCardGrid>
 
-            {error && <p className="text-sm text-rose-600">{error}</p>}
-            <div className="flex gap-2">
-              <Button disabled={pending || !form.name.trim()} onClick={submit}>
-                {pending ? 'Saving…' : editingId ? 'Save changes' : 'Create'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setShowForm(false)
-                  setEditingId(null)
-                  setError(null)
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-      <div className="mt-4">
-        <DataTable columns={columns} data={rows} isLoading={isLoading} />
-      </div>
+      <PillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as CampaignTab)}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setObjectiveFilter('all')
+          setSearch('')
+        }}
+      >
+        <ExecutiveFilterSelect
+          label="Objective"
+          value={objectiveFilter}
+          onChange={setObjectiveFilter}
+          options={[
+            { value: 'all', label: 'All Objectives' },
+            { value: 'ACQUISITION', label: 'Acquisition' },
+            { value: 'RETENTION', label: 'Retention' },
+            { value: 'REACTIVATION', label: 'Reactivation' },
+            { value: 'AWARENESS', label: 'Awareness' },
+          ]}
+          className="lg:col-span-4"
+        />
+        <ExecutiveSearchInput
+          label="Search Campaigns"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search campaign code, name, or objective..."
+          className="lg:col-span-8"
+        />
+      </ExecutiveFilterBar>
+
+      <SectionCard
+        title={`CAMPAIGNS LEDGER (${filteredRows.length})`}
+        subtitle="Click any campaign row to inspect budget progress and linked segment targets."
+        icon={<Bell className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
+        <DataTable
+          columns={columns}
+          data={filteredRows}
+          compact={true}
+          isLoading={isLoading}
+          isError={isError}
+          onRetry={() => void refetch()}
+          selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setDetailCampaign(row)}
+          resultLabel="campaigns"
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
+      </SectionCard>
+
+      <CampaignFormModal
+        isOpen={formModalOpen}
+        editingCampaign={editingCampaign}
+        segments={segments}
+        promotions={promotions}
+        isPending={pending}
+        onClose={() => {
+          setFormModalOpen(false)
+          setEditingCampaign(null)
+        }}
+        onSave={handleSaveCampaign}
+      />
+
+      <CampaignDetailsModal
+        campaign={detailCampaign}
+        canWrite={canWrite}
+        onClose={() => setDetailCampaign(null)}
+        onEdit={(camp) => {
+          setEditingCampaign(camp)
+          setFormModalOpen(true)
+        }}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(cancelTarget)}
+        title="Cancel Campaign"
+        itemName={cancelTarget?.name}
+        description="Permanently cancel this campaign and stop all linked segment promotions from running."
+        confirmText="Cancel Campaign"
+        variant="danger"
+        loading={update.isPending}
+        onConfirm={() => {
+          if (cancelTarget) applyStatus(cancelTarget, 'CANCELLED')
+        }}
+        onCancel={() => setCancelTarget(null)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+        onPrimaryAction={() => setSuccessNotice(null)}
+      />
     </PageWrapper>
   )
 }

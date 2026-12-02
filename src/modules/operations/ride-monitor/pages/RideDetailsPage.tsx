@@ -370,27 +370,21 @@ export const RideDetailsPage: React.FC = () => {
           label="Distance / Duration"
           value={`${ride.distance.toFixed(1)} km · ${ride.duration} min`}
           icon={Navigation}
-          variant="indigo"
+          variant="blue"
           subtitle={`${ride.vehicleType.toUpperCase()} (${ride.vehiclePlate || 'Pending plate'})`}
         />
         <InfoCard
           label="Payment State"
           value={formatStatusLabel(ride.paymentStatus)}
           icon={CreditCard}
-          variant={
-            ride.paymentStatus === 'completed'
-              ? 'green'
-              : ride.paymentStatus === 'failed'
-                ? 'red'
-                : 'amber'
-          }
+          variant="blue"
           subtitle={`Method: ${ride.paymentMethod.toUpperCase()}`}
         />
         <InfoCard
           label="Linked Cases"
           value={safetyCount + linkedRefunds.length}
           icon={ShieldAlert}
-          variant={safetyCount > 0 ? 'red' : 'green'}
+          variant="blue"
           subtitle={`${linkedSos.length} SOS · ${linkedComplaints.length} Tickets · ${linkedDisputes.length} Disputes`}
         />
       </InfoCardGrid>

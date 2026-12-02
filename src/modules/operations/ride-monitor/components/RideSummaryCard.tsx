@@ -74,7 +74,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
         label="Searching"
         value={searching}
         icon={Search}
-        variant="amber"
+        variant="blue"
         loading={isLoading}
         subtitle="Awaiting driver match"
       />
@@ -90,7 +90,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
         label="In Progress"
         value={inProgress}
         icon={Navigation}
-        variant="green"
+        variant="blue"
         loading={isLoading}
         subtitle={`${paymentPending} payment pending`}
       />
@@ -98,7 +98,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
         label="Completed Today"
         value={completedToday}
         icon={CheckSquare}
-        variant="green"
+        variant="blue"
         loading={isLoading}
         subtitle="Settled rides today"
       />
@@ -106,7 +106,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
         label="Cancelled Today"
         value={cancelledToday}
         icon={XOctagon}
-        variant="red"
+        variant="blue"
         loading={isLoading}
         subtitle={
           paymentPending > 0 ? `${paymentPending} payment pending` : 'Rider / driver / timeout'

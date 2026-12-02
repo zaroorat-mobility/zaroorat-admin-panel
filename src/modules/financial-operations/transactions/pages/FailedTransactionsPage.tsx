@@ -60,7 +60,7 @@ export const FailedTransactionsPage: React.FC = () => {
           label="Failed Today"
           value={metrics?.totalFailedToday || 0}
           icon={Clock}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Last 24 hours"
         />
@@ -68,7 +68,7 @@ export const FailedTransactionsPage: React.FC = () => {
           label="Gateway Timeouts"
           value={metrics?.gatewayTimeouts || 0}
           icon={Activity}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Upstream PG latency"
         />
@@ -76,7 +76,7 @@ export const FailedTransactionsPage: React.FC = () => {
           label="OTP Failures"
           value={metrics?.otpFailures || 0}
           icon={ShieldAlert}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Expired or invalid OTP"
         />
@@ -92,7 +92,7 @@ export const FailedTransactionsPage: React.FC = () => {
           label="Bank Declines"
           value={metrics?.bankDeclines || 0}
           icon={Ban}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Issuer rejection codes"
         />

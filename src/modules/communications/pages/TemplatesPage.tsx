@@ -241,7 +241,7 @@ export const TemplatesPage: React.FC = () => {
           label="Active Templates"
           value={activeCount}
           icon={CheckCircle2}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Enabled for dispatch"
         />
@@ -257,7 +257,7 @@ export const TemplatesPage: React.FC = () => {
           label="Email / WhatsApp / In-App"
           value={otherChannelCount}
           icon={Mail}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Rich notification channels"
         />

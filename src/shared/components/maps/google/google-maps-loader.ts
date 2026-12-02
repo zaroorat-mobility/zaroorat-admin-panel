@@ -84,3 +84,11 @@ export async function loadGooglePlaces(apiKey: string): Promise<google.maps.Plac
   await loadGoogleMapsSdk(apiKey)
   return importLibrary('places')
 }
+
+/** The Visualization library (HeatmapLayer), loaded on first use. */
+export async function loadGoogleVisualization(
+  apiKey: string,
+): Promise<google.maps.VisualizationLibrary> {
+  await loadGoogleMapsSdk(apiKey)
+  return importLibrary('visualization')
+}

@@ -9,6 +9,8 @@ export interface RevenueOverview {
   outstandingRefunds: number
   outstandingSettlements: number
   openDisputesValue: number
+  suspenseBalance?: number
+  pendingPayoutsAmount?: number
 }
 
 export interface ActionRequiredMetrics {
@@ -18,6 +20,12 @@ export interface ActionRequiredMetrics {
   settlementVariances: number
   unreconciledTransactions: number
   transactionsStuck: number
+  openReviewCases?: number
+  initiatedPayouts?: number
+  failedPayouts?: number
+  parkedWebhooks?: number
+  deadLetterEvents?: number
+  pendingBankVerifications?: number
 }
 
 export interface TransactionHealth {
@@ -33,8 +41,13 @@ export interface FinancialDashboardStats {
   health: TransactionHealth
 }
 
-const getDashboardStats = async (): Promise<FinancialDashboardStats> => {
-  const response = await api.get<{ data: FinancialDashboardStats }>(API_ENDPOINTS.finance.dashboard)
+const getDashboardStats = async (params?: {
+  from?: string
+  to?: string
+}): Promise<FinancialDashboardStats> => {
+  const response = await api.get<{ data: FinancialDashboardStats }>(API_ENDPOINTS.finance.dashboard, {
+    params,
+  })
   return response.data.data
 }
 

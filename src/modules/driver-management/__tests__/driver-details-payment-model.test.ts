@@ -128,7 +128,7 @@ describe('DriverDetailsPage — the payment model is the driver’s choice', () 
     assert.ok(text().includes('Not chosen yet'), text().slice(0, 400))
     assert.ok(!/Standard Commission|Commission Model|7% Commission|Auto Monthly Plan/.test(text()))
 
-    await openTab('Subscription')
+    await openTab('Payment Model')
     assert.ok(text().includes('Not chosen yet'))
     assert.ok(!/Auto Monthly Plan|7% Commission Plan/.test(text()))
   })
@@ -152,7 +152,7 @@ describe('DriverDetailsPage — the payment model is the driver’s choice', () 
     await render()
     // Counts, not elements: a failing diff of a DOM node exhausts memory.
     assert.equal(buttons('Manage').length, 0)
-    await openTab('Subscription')
+    await openTab('Payment Model')
     assert.equal(buttons('Change Plan').length, 0)
     assert.ok(!text().includes('Change Monetization Plan'))
 

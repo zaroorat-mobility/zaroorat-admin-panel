@@ -9,7 +9,7 @@ export type MaskedSecret = '********' | ''
 
 export type FeatureFlagStatus = 'ON' | 'OFF' | 'PARTIAL'
 
-export type MapProviderName = 'google' | 'mappls'
+export type MapProviderName = 'google'
 
 export type PaymentGatewayName = 'mock' | 'razorpay' | 'stripe'
 
@@ -17,7 +17,7 @@ export type SmsProviderName = 'mock' | 'airtel'
 
 export type PushProviderName = 'mock'
 
-export type EmailProviderName = 'smtp'
+export type EmailProviderName = 'smtp' | 'mock'
 
 export type IntegrationKind = 'payment' | 'sms' | 'push' | 'email' | 'maps'
 
@@ -25,6 +25,8 @@ export type IntegrationHealthStatus = 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'DOWN
 
 export interface GeneralSettings {
   platformName: SettingField<string>
+  customerAppName?: SettingField<string>
+  driverAppName?: SettingField<string>
   logoUrl: SettingField<string>
   customerLogoUrl?: SettingField<string>
   driverLogoUrl?: SettingField<string>
@@ -37,6 +39,8 @@ export interface GeneralSettings {
 
 export interface UpdateGeneralSettingsBody {
   platformName?: string
+  customerAppName?: string
+  driverAppName?: string
   logoUrl?: string
   customerLogoUrl?: string
   driverLogoUrl?: string
@@ -173,11 +177,10 @@ export interface MapProviderConfigView {
 }
 
 export interface MapSettingsView {
-  primaryProvider: string
+  primaryProvider: MapProviderName
   version: number
   providers: {
     google: MapProviderConfigView
-    mappls: MapProviderConfigView
   }
 }
 
@@ -189,23 +192,12 @@ export interface UpdateMapSettingsBody {
     // It is write-only here on purpose: the backend accepts it but never returns
     // it on `MapSettingsView`, so it has no place on that type.
     google?: { enabled?: boolean; apiKey?: string; clientSdkKey?: string; baseUrl?: string }
-    mappls?: {
-      enabled?: boolean
-      restApiKey?: string
-      clientId?: string
-      clientSecret?: string
-      clientSdkKey?: string
-      baseUrl?: string
-    }
   }
 }
 
 export interface TestProviderHealthBody {
   providerName: MapProviderName
   apiKey?: string
-  restApiKey?: string
-  clientId?: string
-  clientSecret?: string
   baseUrl?: string
 }
 
@@ -233,10 +225,23 @@ export interface PaymentSettingsView {
   configured?: boolean
   webhookConfigured?: boolean
   providers?: {
-    razorpay: PaymentProviderView & { keyId: MaskedSecret; keySecret: MaskedSecret; webhookSecret: MaskedSecret }
+    razorpay: PaymentProviderView & {
+      keyId: MaskedSecret
+      keySecret: MaskedSecret
+      webhookSecret: MaskedSecret
+      previousWebhookSecret?: MaskedSecret
+      previousWebhookSecretExpiresAt?: string | null
+    }
     stripe: PaymentProviderView & { secretKey: MaskedSecret; webhookSecret: MaskedSecret }
   }
-  razorpay?: Partial<PaymentProviderView> & { keyId: MaskedSecret; keySecret: MaskedSecret; configured: boolean; webhookSecret?: MaskedSecret }
+  razorpay?: Partial<PaymentProviderView> & {
+    keyId: MaskedSecret
+    keySecret: MaskedSecret
+    configured: boolean
+    webhookSecret?: MaskedSecret
+    previousWebhookSecret?: MaskedSecret
+    previousWebhookSecretExpiresAt?: string | null
+  }
   stripe?: Partial<PaymentProviderView> & { secretKey: MaskedSecret; configured: boolean; webhookSecret?: MaskedSecret }
   /** Company email sent with every driver payment ('' = not set) and the
    *  Driver App's method switches; UPI is always on, so it has none. */
@@ -246,6 +251,7 @@ export interface PaymentSettingsView {
 export interface DriverPaymentsSettings {
   checkoutEmail: string
   methods: { netbanking: boolean; wallet: boolean; card: boolean }
+  pilotDriverIds?: string[]
 }
 
 export interface UpdatePaymentSettingsBody {
@@ -259,6 +265,8 @@ export interface UpdatePaymentSettingsBody {
       keyId?: string
       keySecret?: string
       webhookSecret?: string
+      previousWebhookSecret?: string
+      previousWebhookSecretExpiresAt?: string | null
     }
     stripe?: {
       enabled?: boolean

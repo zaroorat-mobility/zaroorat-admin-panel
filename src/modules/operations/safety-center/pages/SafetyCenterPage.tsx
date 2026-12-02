@@ -337,14 +337,14 @@ export const SafetyCenterPage: React.FC = () => {
           label="Critical SOS Alarms"
           value={criticalOpenCount}
           icon={BellRing}
-          variant={criticalOpenCount > 0 ? 'red' : 'blue'}
+          variant="blue"
           subtitle="Immediate escalation priority"
         />
         <InfoCard
           label="Unacknowledged Alerts"
           value={unackCount}
           icon={AlertTriangle}
-          variant={unackCount > 0 ? 'orange' : 'green'}
+          variant="blue"
           subtitle="Awaiting dispatcher pickup"
         />
         <InfoCard
@@ -358,7 +358,7 @@ export const SafetyCenterPage: React.FC = () => {
           label="Resolved Incidents"
           value={resolvedCount}
           icon={CheckCircle}
-          variant="green"
+          variant="blue"
           subtitle="Safely closed tickets"
         />
       </InfoCardGrid>

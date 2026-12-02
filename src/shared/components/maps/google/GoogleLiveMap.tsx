@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useRef, useState, useCallback } from 'react'
-import { loadGoogleMapsSdk, onGoogleMapsAuthError } from './google-maps-loader'
+import { loadGoogleMapsSdk, loadGoogleVisualization, onGoogleMapsAuthError } from './google-maps-loader'
 import { useGoogleMapsKey } from '@/shared/hooks/useGoogleMapsKey'
-import type { LiveMapProps } from '../LiveMap'
+import type { LiveMapProps, LiveMapZoneOverlay } from '../LiveMap'
 import { Navigation, AlertTriangle, Layers, LocateFixed } from 'lucide-react'
 import { cn } from '@/shared/utils'
 
@@ -51,9 +51,19 @@ function createMarkerIconSvg(color: string, kind: string = 'default', stale: boo
 
 export type GoogleLiveMapProps = LiveMapProps
 
+const ZONE_COLORS: Record<LiveMapZoneOverlay['kind'], { stroke: string; fill: string }> = {
+  SERVICE: { stroke: '#1F2B6D', fill: '#3B82F6' },
+  AIRPORT: { stroke: '#7C3AED', fill: '#8B5CF6' },
+  RESTRICTED: { stroke: '#DC2626', fill: '#EF4444' },
+  SURGE: { stroke: '#EA580C', fill: '#F97316' },
+}
+
 export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
   markers = [],
   routes = [],
+  heatmapPoints = [],
+  zones = [],
+  showMarkers = true,
   center,
   zoom = 13,
   height = '480px',
@@ -65,8 +75,13 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<google.maps.Map | null>(null)
   const trafficLayerRef = useRef<google.maps.TrafficLayer | null>(null)
+  const heatmapLayerRef = useRef<{
+    setMap: (map: google.maps.Map | null) => void
+    setData: (data: Array<{ location: google.maps.LatLng; weight: number }>) => void
+  } | null>(null)
   const markersRef = useRef<Map<string, google.maps.Marker>>(new Map())
   const polylinesRef = useRef<google.maps.Polyline[]>([])
+  const polygonsRef = useRef<google.maps.Polygon[]>([])
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null)
 
   const [isLoading, setIsLoading] = useState(true)
@@ -94,8 +109,16 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
         const google = await loadGoogleMapsSdk(apiKey)
         if (isCancelled || !containerRef.current) return
 
-        const derivedLat = markers?.[0]?.lat ?? routes?.[0]?.pickup.lat
-        const derivedLng = markers?.[0]?.lng ?? routes?.[0]?.pickup.lng
+        const derivedLat =
+          markers?.[0]?.lat ??
+          routes?.[0]?.pickup.lat ??
+          heatmapPoints?.[0]?.lat ??
+          zones?.[0]?.paths?.[0]?.[0]?.lat
+        const derivedLng =
+          markers?.[0]?.lng ??
+          routes?.[0]?.pickup.lng ??
+          heatmapPoints?.[0]?.lng ??
+          zones?.[0]?.paths?.[0]?.[0]?.lng
         const initialCenter = center
           ? { lat: center[0], lng: center[1] }
           : derivedLat !== undefined && derivedLng !== undefined
@@ -166,8 +189,23 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
     let hasPoints = false
 
     markers.forEach((m) => {
+      if (!showMarkers) return
       bounds.extend({ lat: m.lat, lng: m.lng })
       hasPoints = true
+    })
+
+    heatmapPoints.forEach((p) => {
+      bounds.extend({ lat: p.lat, lng: p.lng })
+      hasPoints = true
+    })
+
+    zones.forEach((z) => {
+      z.paths.forEach((ring) => {
+        ring.forEach((pt) => {
+          bounds.extend(pt)
+          hasPoints = true
+        })
+      })
     })
 
     routes.forEach((r) => {
@@ -191,7 +229,7 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
       map.setCenter({ lat: center[0], lng: center[1] })
       map.setZoom(zoom)
     }
-  }, [markers, routes, center, zoom])
+  }, [markers, showMarkers, heatmapPoints, zones, routes, center, zoom])
 
   // Update Markers
   useEffect(() => {
@@ -200,8 +238,9 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
 
     const currentMarkers = markersRef.current
     const activeMarkerIds = new Set<string>()
+    const visibleMarkers = showMarkers ? markers : []
 
-    markers.forEach((m) => {
+    visibleMarkers.forEach((m) => {
       activeMarkerIds.add(m.id)
       const color = m.color || MARKER_COLORS[m.kind || 'default'] || MARKER_COLORS.default
       const iconUrl = createMarkerIconSvg(color, m.kind, m.stale)
@@ -247,14 +286,130 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
       }
     })
 
-    // Clean up removed markers
+    // Clean up removed/hidden markers
     currentMarkers.forEach((marker, id) => {
       if (!activeMarkerIds.has(id)) {
         marker.setMap(null)
         currentMarkers.delete(id)
       }
     })
-  }, [markers, isLoading])
+  }, [markers, showMarkers, isLoading])
+
+  // Update Zones Polygon Overlay
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || isLoading) return
+
+    polygonsRef.current.forEach((p) => p.setMap(null))
+    polygonsRef.current = []
+
+    if (zones.length === 0) return
+
+    const bounds = new google.maps.LatLngBounds()
+    let hasZonePoints = false
+
+    zones.forEach((zone) => {
+      const palette = ZONE_COLORS[zone.kind] ?? ZONE_COLORS.SERVICE
+      zone.paths.forEach((ring) => {
+        if (ring.length < 3) return
+        ring.forEach((pt) => {
+          bounds.extend(pt)
+          hasZonePoints = true
+        })
+        const polygon = new google.maps.Polygon({
+          paths: ring,
+          strokeColor: palette.stroke,
+          strokeOpacity: 0.9,
+          strokeWeight: 2,
+          fillColor: palette.fill,
+          fillOpacity: zone.kind === 'RESTRICTED' ? 0.28 : 0.2,
+          map,
+        })
+        polygon.addListener('click', (e: google.maps.MapMouseEvent) => {
+          if (!infoWindowRef.current || !e.latLng) return
+          const surgeText =
+            zone.surgeMultiplier && zone.surgeMultiplier > 1
+              ? `<div style="font-size:12px;color:#EA580C;font-weight:700;margin-top:2px;">Surge: ${zone.surgeMultiplier.toFixed(2)}x</div>`
+              : ''
+          infoWindowRef.current.setContent(`
+            <div style="font-family:system-ui,sans-serif;padding:4px 6px;">
+              <div style="font-weight:700;font-size:13px;color:#0F172A;">${zone.name} (${zone.code})</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">${zone.kind} · ${zone.cityName}</div>
+              <div style="font-size:11px;color:#64748B;margin-top:2px;">Pickup: ${zone.allowsPickup ? 'Allowed' : 'Blocked'} · Drop-off: ${zone.allowsDropoff ? 'Allowed' : 'Blocked'}</div>
+              ${surgeText}
+            </div>
+          `)
+          infoWindowRef.current.setPosition(e.latLng)
+          infoWindowRef.current.open(map)
+        })
+        polygonsRef.current.push(polygon)
+      })
+    })
+
+    if (hasZonePoints && (!showMarkers || markers.length === 0)) {
+      map.fitBounds(bounds, { top: 36, right: 36, bottom: 36, left: 36 })
+    }
+  }, [zones, showMarkers, markers.length, isLoading])
+
+  // Update Heatmap Layer
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || isLoading) return
+
+    let cancelled = false
+
+    if (heatmapPoints.length === 0) {
+      if (heatmapLayerRef.current) {
+        heatmapLayerRef.current.setMap(null)
+      }
+      return
+    }
+
+    void (async () => {
+      try {
+        const viz = await loadGoogleVisualization(apiKey)
+        if (cancelled || !mapRef.current) return
+
+        const weightedData = heatmapPoints.map((pt) => ({
+          location: new google.maps.LatLng(pt.lat, pt.lng),
+          weight: typeof pt.weight === 'number' ? pt.weight : 1,
+        }))
+
+        if (!heatmapLayerRef.current) {
+          const HeatmapCtor = viz.HeatmapLayer as unknown as new (opts: {
+            data: Array<{ location: google.maps.LatLng; weight: number }>
+            map: google.maps.Map
+            radius: number
+            opacity: number
+          }) => {
+            setMap: (map: google.maps.Map | null) => void
+            setData: (data: Array<{ location: google.maps.LatLng; weight: number }>) => void
+          }
+          heatmapLayerRef.current = new HeatmapCtor({
+            data: weightedData,
+            map: mapRef.current,
+            radius: 26,
+            opacity: 0.78,
+          })
+        } else {
+          heatmapLayerRef.current.setData(weightedData)
+          heatmapLayerRef.current.setMap(mapRef.current)
+        }
+
+        if (!showMarkers || markers.length === 0) {
+          const bounds = new google.maps.LatLngBounds()
+          heatmapPoints.forEach((pt) => bounds.extend({ lat: pt.lat, lng: pt.lng }))
+          mapRef.current.fitBounds(bounds, { top: 36, right: 36, bottom: 36, left: 36 })
+        }
+      } catch (err) {
+        console.warn('[GoogleMaps] Unable to load HeatmapLayer visualization library', err)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [heatmapPoints, apiKey, showMarkers, markers.length, isLoading])
 
   // Update Routes / Polylines
   useEffect(() => {

@@ -4,6 +4,21 @@ import { useDrivers, useUpdateDriver, useSuspendDriver, useBlockDriver, useActiv
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Button } from '@/shared/components/ui/Button'
+import {
+  ExecutiveDateInput,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -16,7 +31,6 @@ import {
   Ban,
   ShieldCheck,
   Star,
-  RefreshCw,
   Check,
   Pencil,
   Car,
@@ -32,22 +46,24 @@ import { FileImage } from '@/shared/components/FileImage'
 import { cn } from '@/shared/utils'
 import type { DriverEntity } from '../../types'
 
+type DriverTab = 'all' | 'active' | 'offline' | 'suspended' | 'blocked'
+
 export const DriversListPage: React.FC = () => {
   const navigate = useNavigate()
-  const { success: showSuccess, error: showError } = useToast()
+  const { error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
   const canSuspend = hasPermission(user, 'drivers:write')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
-  // Last updated timestamp matching Geographic Dashboard
-  const [lastUpdated, setLastUpdated] = useState(() => {
-    const now = new Date()
-    return (
-      now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
-      ', ' +
-      now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-    )
-  })
+  // Executive filter states
+  const [activeTab, setActiveTab] = useState<DriverTab>('all')
+  const [search, setSearch] = useState('')
+  const [vehicleFilter, setVehicleFilter] = useState('all')
+  const [planFilter, setPlanFilter] = useState('all')
+  const [joinedFrom, setJoinedFrom] = useState('')
+  const [joinedTo, setJoinedTo] = useState('')
+
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   // Action modal states
   const [activeDriver, setActiveDriver] = useState<DriverEntity | null>(null)
@@ -59,8 +75,9 @@ export const DriversListPage: React.FC = () => {
   const [isSuspendModalOpen, setIsSuspendModalOpen] = useState(false)
   const [isReactivateModalOpen, setIsReactivateModalOpen] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
-  const { data, isLoading, isError, refetch } = useDrivers({ limit: 100 })
+  const { data, isLoading, isFetching, isError, refetch } = useDrivers({ limit: 100 })
   const { mutateAsync: updateDrv, isPending: isUpdatingDrv } = useUpdateDriver()
   const { mutate: suspendDrv, isPending: isSuspending } = useSuspendDriver()
   const { mutate: blockDrv, isPending: isBlocking } = useBlockDriver()
@@ -69,23 +86,13 @@ export const DriversListPage: React.FC = () => {
   // Keep last updated timestamp synchronized whenever realtime data arrives
   useEffect(() => {
     if (data) {
-      const now = new Date()
-      setLastUpdated(
-        now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
-          ', ' +
-          now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-      )
+      setLastUpdated(formatExecutiveTimestamp())
     }
   }, [data])
 
   const handleRefresh = () => {
     void refetch()
-    const now = new Date()
-    setLastUpdated(
-      now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
-        ', ' +
-        now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-    )
+    setLastUpdated(formatExecutiveTimestamp())
   }
 
   // Vehicle Icon Helper
@@ -99,9 +106,9 @@ export const DriversListPage: React.FC = () => {
       m.includes('pulsar') ||
       m.includes('scooter')
     ) {
-      return <Bike className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+      return <Bike className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
     }
-    return <Car className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+    return <Car className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
   }
 
   const getMakeModelText = (row: DriverEntity) => {
@@ -358,7 +365,7 @@ export const DriversListPage: React.FC = () => {
       width: '145px',
       render: (_, row) => (
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-6 rounded bg-slate-50 dark:bg-slate-800/80 p-0.5 flex items-center justify-center flex-shrink-0 border border-slate-100 dark:border-slate-800">
+          <div className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center flex-shrink-0">
             {renderVehicleIcon(row.vehicleType, row.vehicleMake, row.vehicleModel)}
           </div>
           <div className="flex flex-col text-left min-w-0 leading-tight">
@@ -440,12 +447,12 @@ export const DriversListPage: React.FC = () => {
         const actions = [
           {
             label: 'View Profile',
-            icon: <Eye className="h-3.5 w-3.5 text-slate-500" />,
+            icon: <Eye className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />,
             onClick: () => navigate(`/driver-management/drivers/${row.id}`),
           },
           {
             label: 'Edit Driver',
-            icon: <Pencil className="h-3.5 w-3.5 text-blue-600" />,
+            icon: <Pencil className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />,
             onClick: () => {
               setActiveDriver(row)
               setIsEditModalOpen(true)
@@ -457,7 +464,7 @@ export const DriversListPage: React.FC = () => {
           if (isSuspendedOrBlocked) {
             actions.push({
               label: 'Reactivate Driver',
-              icon: <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />,
+              icon: <ShieldCheck className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />,
               onClick: () => {
                 setActiveDriver(row)
                 setIsReactivateModalOpen(true)
@@ -467,7 +474,7 @@ export const DriversListPage: React.FC = () => {
             actions.push(
               {
                 label: 'Suspend Driver',
-                icon: <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />,
+                icon: <ShieldAlert className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                 onClick: () => {
                   setActiveDriver(row)
                   setIsSuspendModalOpen(true)
@@ -475,7 +482,7 @@ export const DriversListPage: React.FC = () => {
               },
               {
                 label: 'Block Partner',
-                icon: <Ban className="h-3.5 w-3.5 text-rose-600" />,
+                icon: <Ban className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                 onClick: () => {
                   setActiveDriver(row)
                   setActionType('block')
@@ -490,13 +497,15 @@ export const DriversListPage: React.FC = () => {
             className="flex items-center justify-center gap-1.5"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
+              icon={<Eye className="w-3.5 h-3.5" />}
               onClick={() => navigate(`/driver-management/drivers/${row.id}`)}
-              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] transition shadow-2xs cursor-pointer"
             >
               View
-            </button>
+            </Button>
             <ActionDropdown actions={actions} />
           </div>
         )
@@ -520,14 +529,99 @@ export const DriversListPage: React.FC = () => {
 
   // Summary counts for KPI cards
   const totalDrivers = data?.meta?.totalCount ?? enrichedData.length
-  const activeCount = enrichedData.filter(
-    (d) =>
-      d.driverStatus === 'active' ||
-      d.driverStatus === 'online' ||
-      d.driverStatus === 'on_trip',
-  ).length
-  const suspendedCount = enrichedData.filter((d) => d.driverStatus === 'suspended').length
-  const blockedCount = enrichedData.filter((d) => d.driverStatus === 'blocked').length
+  const activeCount = useMemo(
+    () =>
+      enrichedData.filter(
+        (d) =>
+          d.driverStatus === 'active' ||
+          d.driverStatus === 'online' ||
+          d.driverStatus === 'on_trip',
+      ).length,
+    [enrichedData],
+  )
+  const suspendedCount = useMemo(
+    () => enrichedData.filter((d) => d.driverStatus === 'suspended').length,
+    [enrichedData],
+  )
+  const blockedCount = useMemo(
+    () => enrichedData.filter((d) => d.driverStatus === 'blocked').length,
+    [enrichedData],
+  )
+  const offlineCount = useMemo(
+    () =>
+      enrichedData.filter((d) => {
+        const s = (d.driverStatus || '').toLowerCase()
+        return s === 'offline' || s === 'inactive'
+      }).length,
+    [enrichedData],
+  )
+
+  const filteredData = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const fromBound = joinedFrom ? new Date(`${joinedFrom}T00:00:00`) : null
+    const toBound = joinedTo ? new Date(`${joinedTo}T23:59:59.999`) : null
+
+    return enrichedData.filter((d) => {
+      const s = (d.driverStatus || '').toLowerCase()
+      if (activeTab === 'active' && s !== 'active' && s !== 'online' && s !== 'on_trip') {
+        return false
+      }
+      if (activeTab === 'offline' && s !== 'offline' && s !== 'inactive') return false
+      if (activeTab === 'suspended' && s !== 'suspended') return false
+      if (activeTab === 'blocked' && s !== 'blocked') return false
+
+      if (vehicleFilter !== 'all' && (d.vehicleType || '').toLowerCase() !== vehicleFilter) {
+        return false
+      }
+
+      if (planFilter !== 'all') {
+        const isCommission = d.paymentModel === 'COMMISSION'
+        const subStatus = (d.subscription?.status || '').toLowerCase()
+        if (planFilter === 'commission' && !isCommission) return false
+        if (planFilter === 'active' && (isCommission || subStatus !== 'active')) return false
+        if (planFilter === 'expired' && (isCommission || subStatus !== 'expired')) return false
+        if (
+          planFilter === 'none' &&
+          (isCommission || subStatus === 'active' || subStatus === 'expired')
+        ) {
+          return false
+        }
+      }
+
+      if (fromBound || toBound) {
+        const joinedDate = d.joinedAt ? new Date(d.joinedAt) : null
+        if (!joinedDate || Number.isNaN(joinedDate.getTime())) return false
+        if (fromBound && joinedDate < fromBound) return false
+        if (toBound && joinedDate > toBound) return false
+      }
+
+      if (q) {
+        const hit =
+          (d.driverName || '').toLowerCase().includes(q) ||
+          (d.driverCode || '').toLowerCase().includes(q) ||
+          (d.mobileNumber || '').toLowerCase().includes(q) ||
+          (d.registrationPlate || '').toLowerCase().includes(q)
+        if (!hit) return false
+      }
+
+      return true
+    })
+  }, [enrichedData, activeTab, vehicleFilter, planFilter, joinedFrom, joinedTo, search])
+
+  const tabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Drivers', count: enrichedData.length, icon: Users },
+      { id: 'active', label: 'Active', count: activeCount, icon: UserCheck },
+      { id: 'offline', label: 'Offline', count: offlineCount, icon: Car },
+      { id: 'suspended', label: 'Suspended', count: suspendedCount, icon: ShieldAlert },
+      { id: 'blocked', label: 'Blocked', count: blockedCount, icon: UserX },
+    ],
+    [enrichedData.length, activeCount, offlineCount, suspendedCount, blockedCount],
+  )
+
+  const hasFilters = Boolean(
+    search.trim() || vehicleFilter !== 'all' || planFilter !== 'all' || joinedFrom || joinedTo,
+  )
 
   // Custom Modal Handlers for Edit, Suspend, and Reactivate
   const handleEditSave = async (updatedData: any) => {
@@ -535,13 +629,13 @@ export const DriversListPage: React.FC = () => {
     setIsUpdating(true)
     try {
       await updateDrv({ id: activeDriver.id, data: updatedData })
-      showSuccess(
-        'Driver details saved',
-        `${updatedData.driverName || 'Driver'} profile updated successfully.`,
-      )
       setIsEditModalOpen(false)
       setActiveDriver(null)
       void refetch()
+      setSuccessNotice({
+        title: 'Driver Profile Updated',
+        message: `${updatedData.driverName || 'Driver'} profile details have been saved successfully.`,
+      })
     } catch (err: unknown) {
       showError('Failed to update driver', err instanceof Error ? err.message : 'Request failed')
     } finally {
@@ -556,13 +650,14 @@ export const DriversListPage: React.FC = () => {
       { id: activeDriver.id, notes: formattedNotes },
       {
         onSuccess: () => {
-          showSuccess(
-            'Driver suspended',
-            `Account for ${activeDriver.driverName} has been suspended.`,
-          )
+          const driverLabel = activeDriver.driverName
           setIsSuspendModalOpen(false)
           setActiveDriver(null)
           void refetch()
+          setSuccessNotice({
+            title: 'Driver Suspended',
+            message: `Account for ${driverLabel} has been suspended.`,
+          })
         },
         onError: (err: unknown) => {
           showError('Could not suspend driver', err instanceof Error ? err.message : 'Request failed')
@@ -578,13 +673,14 @@ export const DriversListPage: React.FC = () => {
       { id: activeDriver.id, notes: formattedNotes },
       {
         onSuccess: () => {
-          showSuccess(
-            'Driver reactivated',
-            `Account for ${activeDriver.driverName} is now active and ready for dispatch.`,
-          )
+          const driverLabel = activeDriver.driverName
           setIsReactivateModalOpen(false)
           setActiveDriver(null)
           void refetch()
+          setSuccessNotice({
+            title: 'Driver Reactivated',
+            message: `Account for ${driverLabel} is now active and ready for dispatch.`,
+          })
         },
         onError: (err: unknown) => {
           showError('Could not reactivate driver', err instanceof Error ? err.message : 'Request failed')
@@ -599,14 +695,21 @@ export const DriversListPage: React.FC = () => {
     const payload = { id: activeDriver.id, notes: actionNotes || undefined }
     const callback = {
       onSuccess: () => {
-        showSuccess(
-          'Driver updated',
-          `Account marked as ${actionType === 'activate' ? 'active' : actionType}.`,
-        )
+        const verb =
+          actionType === 'activate'
+            ? 'Reactivated'
+            : actionType === 'block'
+              ? 'Blocked'
+              : 'Suspended'
+        const driverLabel = activeDriver.driverName
         setActiveDriver(null)
         setActionType(null)
         setActionNotes('')
         void refetch()
+        setSuccessNotice({
+          title: `Driver ${verb}`,
+          message: `Account for ${driverLabel} has been marked as ${actionType === 'activate' ? 'active' : actionType}.`,
+        })
       },
       onError: (err: unknown) => {
         showError('Could not update driver', err instanceof Error ? err.message : 'Request failed')
@@ -637,139 +740,142 @@ export const DriversListPage: React.FC = () => {
   }
 
   return (
-    <PageWrapper className="space-y-4 pt-1 pb-6 px-3 sm:px-5">
-      {/* ─── 1. Header with Geographic Dashboard Styling ───────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2B6D] dark:text-white">
-            Drivers Directory
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Monitor verified partners, ratings, duty statuses, subscriptions, and manage operational
-            suspensions.
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 shadow-2xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Live
-          </span>
-          <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
-            Last updated {lastUpdated}
-          </span>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            title="Refresh data"
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition shadow-2xs cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-[#1F2B6D]' : ''}`} />
-          </button>
-        </div>
-      </div>
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Drivers Directory"
+        description="Monitor verified partners, ratings, duty statuses, subscriptions, and manage operational suspensions."
+        liveIndicator
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
+      />
 
-      {/* ─── 2. Top 4 Metric KPI Cards ─────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {isLoading ? '...' : totalDrivers}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Total Partners
-                </p>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {activeCount} active • {suspendedCount + blockedCount} inactive
-          </p>
-        </div>
+      {/* ─── 2. Top 4 Metric KPI Cards (Single-Color Brand Navy) ────────────── */}
+      <InfoCardGrid cols={4} className="gap-3.5">
+        <InfoCard
+          label="Total Partners"
+          value={totalDrivers}
+          icon={Users}
+          variant="blue"
+          loading={isLoading}
+          subtitle={`${activeCount} active • ${suspendedCount + blockedCount} inactive`}
+        />
+        <InfoCard
+          label="Operable & Active"
+          value={activeCount}
+          icon={UserCheck}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Verified driver partners"
+        />
+        <InfoCard
+          label="Suspended"
+          value={suspendedCount}
+          icon={ShieldAlert}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Temporary compliance holds"
+        />
+        <InfoCard
+          label="Blocked Partners"
+          value={blockedCount}
+          icon={UserX}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Flagged • Needs attention"
+        />
+      </InfoCardGrid>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {isLoading ? '...' : activeCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Operable & Active
-                </p>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            Verified driver partners
-          </p>
-        </div>
+      <PillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as DriverTab)}
+      />
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-amber-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {isLoading ? '...' : suspendedCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Suspended
-                </p>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            Temporary compliance holds
-          </p>
-        </div>
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch('')
+          setVehicleFilter('all')
+          setPlanFilter('all')
+          setJoinedFrom('')
+          setJoinedTo('')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by driver name, code, mobile, or plate..."
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Vehicle Type"
+          value={vehicleFilter}
+          onChange={setVehicleFilter}
+          options={[
+            { value: 'all', label: 'All vehicles' },
+            { value: 'cab', label: 'Cab' },
+            { value: 'auto', label: 'Auto' },
+            { value: 'bike', label: 'Bike' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Subscription / Model"
+          value={planFilter}
+          onChange={setPlanFilter}
+          options={[
+            { value: 'all', label: 'All models' },
+            { value: 'active', label: 'Active Plan' },
+            { value: 'commission', label: 'Commission' },
+            { value: 'expired', label: 'Expired' },
+            { value: 'none', label: 'Not Subscribed' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="Joined From"
+          placeholder="From date"
+          value={joinedFrom}
+          onChange={setJoinedFrom}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="Joined To"
+          placeholder="To date"
+          value={joinedTo}
+          onChange={setJoinedTo}
+          className="lg:col-span-2"
+        />
+      </ExecutiveFilterBar>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-rose-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <UserX className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {isLoading ? '...' : blockedCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Blocked Partners
-                </p>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            Flagged • Needs attention
-          </p>
-        </div>
-      </div>
-
-      {/* ─── 3. Previous DataTable with Template Columns ────────────────────── */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden p-1">
+      {/* ─── 3. Drivers Table ───────────────────────────────────────────────── */}
+      <SectionCard
+        title={`Drivers Directory (${filteredData.length})`}
+        subtitle="Click any partner row to inspect documents, trips, wallet balance, and operational status"
+        icon={<Users className="w-4 h-4" />}
+      >
         <DataTable
-          data={enrichedData}
+          data={filteredData}
           columns={columns}
-          compact={true}
+          hideToolbar
+          compact
           isLoading={isLoading}
           isError={isError}
+          onRetry={handleRefresh}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
-          searchPlaceholder="Search by name, driver ID or phone number..."
           onRowClick={(row) => navigate(`/driver-management/drivers/${row.id}`)}
           resultLabel="drivers"
+          emptyState={{
+            title: 'No drivers found',
+            description: hasFilters
+              ? 'No driver partners match the active search or filter criteria.'
+              : 'Approved driver partners will appear here once onboarded.',
+          }}
         />
-      </div>
+      </SectionCard>
 
       {/* Confirmation Modal for Suspend/Block/Activate */}
       <ConfirmationModal
@@ -839,6 +945,14 @@ export const DriversListPage: React.FC = () => {
         driver={activeDriver}
         onConfirm={handleCustomReactivateConfirm}
         loading={isActivating}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Drivers"
       />
     </PageWrapper>
   )

@@ -1,5 +1,6 @@
 import React from 'react'
-import { X, ZoomIn, ZoomOut, Download, ExternalLink, FileText } from 'lucide-react'
+import { ZoomIn, ZoomOut, Download, ExternalLink, FileText, Image as ImageIcon } from 'lucide-react'
+import { Modal } from '@/shared/components/ui/Modal'
 import { Button } from '@/shared/components/ui/Button'
 import { isPdfUrl } from '@/shared/utils/file-ref'
 
@@ -22,40 +23,41 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
     if (isOpen) setScale(1)
   }, [isOpen, imageUrl])
 
-  if (!isOpen) return null
-
   const isPdf = isPdfUrl(imageUrl)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 animate-fadeIn">
-      <div className="relative bg-white dark:bg-slate-900 rounded-2xl w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800">
-        
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <div className="flex items-center gap-2">
-            {isPdf && <FileText className="h-4 w-4 text-rose-500" />}
-            <span className="font-bold text-slate-800 dark:text-slate-100 text-sm tracking-wide uppercase">{title}</span>
-          </div>
-          <div className="flex items-center gap-3">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="2xl"
+      className="max-w-4xl"
+      icon={isPdf ? <FileText className="w-5 h-5" /> : <ImageIcon className="w-5 h-5" />}
+      title={title}
+      subtitle={isPdf ? 'PDF document viewer' : `Zoom: ${Math.round(scale * 100)}%`}
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {!isPdf && (
               <>
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setScale((prev) => Math.max(0.5, prev - 0.2))}
-                  className="h-10 w-10 p-0 rounded-xl"
-                  title="Zoom Out"
+                  onClick={() => setScale((prev) => Math.max(0.5, Number((prev - 0.2).toFixed(1))))}
+                  disabled={scale <= 0.5}
+                  icon={<ZoomOut className="h-4 w-4" />}
                 >
-                  <ZoomOut className="h-5 w-5" strokeWidth={2.25} />
+                  Zoom Out
                 </Button>
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setScale((prev) => Math.min(3, prev + 0.2))}
-                  className="h-10 w-10 p-0 rounded-xl"
-                  title="Zoom In"
+                  onClick={() => setScale((prev) => Math.min(3, Number((prev + 0.2).toFixed(1))))}
+                  disabled={scale >= 3}
+                  icon={<ZoomIn className="h-4 w-4" />}
                 >
-                  <ZoomIn className="h-5 w-5" strokeWidth={2.25} />
+                  Zoom In
                 </Button>
               </>
             )}
@@ -63,55 +65,48 @@ export const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
               href={imageUrl}
               target="_blank"
               rel="noreferrer"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-border hover:bg-slate-50 dark:hover:bg-slate-850"
-              title="Open in new tab"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#1F2B6D] dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 transition"
             >
-              <ExternalLink className="h-5 w-5 text-slate-700 dark:text-slate-200" strokeWidth={2.25} />
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open Tab
             </a>
             <a
               href={imageUrl}
               target="_blank"
               rel="noreferrer"
               download
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-border hover:bg-slate-50 dark:hover:bg-slate-850"
-              title="Download File"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#1F2B6D] dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 transition"
             >
-              <Download className="h-5 w-5 text-slate-700 dark:text-slate-200" strokeWidth={2.25} />
+              <Download className="h-3.5 w-3.5" />
+              Download
             </a>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={onClose}
-              className="h-10 w-10 p-0 rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-colors"
-              title="Close"
-            >
-              <X className="h-5 w-5" strokeWidth={2.25} />
-            </Button>
           </div>
+          <Button type="button" variant="primary" size="sm" onClick={onClose}>
+            Close
+          </Button>
         </div>
-
-        {/* Modal Content */}
-        <div className="flex-1 overflow-auto bg-slate-950 flex items-center justify-center p-4 min-h-[400px]">
-          {isPdf ? (
-            <div className="w-full h-[70vh] rounded-lg overflow-hidden bg-white shadow-lg">
-              <iframe
-                src={imageUrl}
-                title={title}
-                className="w-full h-full border-0"
-              />
-            </div>
-          ) : (
-            <div className="transition-transform duration-200 ease-out" style={{ transform: `scale(${scale})` }}>
-              <img
-                src={imageUrl}
-                alt={title}
-                className="max-w-full max-h-[70vh] rounded-lg object-contain shadow-lg"
-              />
-            </div>
-          )}
-        </div>
+      }
+    >
+      <div className="bg-slate-950 rounded-xl flex items-center justify-center p-4 min-h-[420px] max-h-[72vh] overflow-auto">
+        {isPdf ? (
+          <div className="w-full h-[66vh] rounded-lg overflow-hidden bg-white shadow-lg">
+            <iframe src={imageUrl} title={title} className="w-full h-full border-0" />
+          </div>
+        ) : (
+          <div
+            className="transition-transform duration-200 ease-out"
+            style={{ transform: `scale(${scale})` }}
+          >
+            <img
+              src={imageUrl}
+              alt={title}
+              className="max-w-full max-h-[66vh] rounded-lg object-contain shadow-lg"
+            />
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   )
 }
 
+export default ImagePreviewModal

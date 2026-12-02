@@ -233,7 +233,7 @@ export const PushHistoryPage: React.FC = () => {
           label="Sent"
           value={sentCount}
           icon={CheckCircle2}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Dispatched successfully"
         />
@@ -241,7 +241,7 @@ export const PushHistoryPage: React.FC = () => {
           label="Scheduled"
           value={scheduledCount}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Queued for dispatch"
         />
@@ -249,7 +249,7 @@ export const PushHistoryPage: React.FC = () => {
           label="Failed"
           value={failedCount}
           icon={AlertCircle}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Eligible for retry"
         />

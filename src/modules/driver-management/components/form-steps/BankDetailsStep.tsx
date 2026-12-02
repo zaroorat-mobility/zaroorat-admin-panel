@@ -1,7 +1,7 @@
 import type { UseFormRegister } from 'react-hook-form'
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/shared/components/ui/Card'
+import { SectionCard } from '@/shared/components/executive'
 import { Input } from '@/shared/components/ui/Input'
-import { CreditCard } from 'lucide-react'
+import { CreditCard, Landmark } from 'lucide-react'
 import type { DriverKycFormData } from '../../schemas'
 
 interface BankDetailsStepProps {
@@ -14,17 +14,21 @@ export const BankDetailsStep: React.FC<BankDetailsStepProps> = ({
   errors,
 }) => {
   return (
-    <Card className="premium-card text-left">
-      <CardHeader>
-        <CardTitle>Payout & Banking Details</CardTitle>
-        <CardDescription>Enter bank account particulars, confirmation matching, IFSC, and UPI addresses.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="flex items-center gap-2">
-          <CreditCard className="h-5 w-5 text-primary" />
-          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Settlement Account Details</h3>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <SectionCard
+      title="Payout & Banking Details"
+      subtitle="Enter bank account particulars, confirmation matching, IFSC, and UPI addresses."
+      icon={<Landmark className="w-4 h-4" />}
+      bodyClassName="p-5 sm:p-6 space-y-5"
+    >
+      <div className="flex items-center gap-2.5">
+        <span className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+          <CreditCard className="h-3.5 w-3.5" />
+        </span>
+        <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+          Settlement Account Details
+        </h3>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <Input
             label="Account Holder Name *"
             placeholder="Enter holder name matching passbook"
@@ -67,8 +71,7 @@ export const BankDetailsStep: React.FC<BankDetailsStepProps> = ({
             error={errors.upiId?.message}
             {...register('upiId')}
           />
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+    </SectionCard>
   )
 }

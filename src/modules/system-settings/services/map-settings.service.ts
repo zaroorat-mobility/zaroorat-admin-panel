@@ -1,6 +1,6 @@
 import { api as apiClient, API_ENDPOINTS } from '@/infrastructure/api';
 
-export type MapProviderName = 'google' | 'mappls';
+export type MapProviderName = 'google';
 
 export type MapCapability =
   | 'autocomplete'
@@ -11,14 +11,6 @@ export type MapCapability =
   | 'route_matrix'
   | 'snap_to_road';
 
-/**
- * Mirrors the backend `MapProviderConfigView`.
- *
- * No credential fields on purpose: GET /admin/settings/maps never returns a
- * secret, only whether one is stored. The previous shape declared
- * `apiKey`/`clientId`/`clientSecret` and the page read them into its inputs —
- * they were always `undefined`.
- */
 export interface MapProviderConfigView {
   enabled: boolean;
   configured: boolean;
@@ -28,13 +20,11 @@ export interface MapProviderConfigView {
   lastHealthAt?: string;
 }
 
-/// Exactly one provider is active; there is no fallback chain.
 export interface MapSettingsView {
   primaryProvider: MapProviderName;
   version: number;
   providers: {
     google: MapProviderConfigView;
-    mappls: MapProviderConfigView;
   };
 }
 
@@ -43,22 +33,12 @@ export interface UpdateMapSettingsPayload {
   expectedVersion?: number;
   providers?: {
     google?: { apiKey?: string; clientSdkKey?: string; baseUrl?: string };
-    mappls?: {
-      restApiKey?: string;
-      clientId?: string;
-      clientSecret?: string;
-      clientSdkKey?: string;
-      baseUrl?: string;
-    };
   };
 }
 
 export interface TestProviderHealthInput {
   providerName: MapProviderName;
   apiKey?: string;
-  restApiKey?: string;
-  clientId?: string;
-  clientSecret?: string;
   baseUrl?: string;
 }
 
@@ -76,9 +56,6 @@ export const mapSettingsService = {
   },
 
   async updateMapSettings(payload: UpdateMapSettingsPayload): Promise<MapSettingsView> {
-    // `fallbackProviders: []` used to be forced in here. The backend body schema
-    // has no such field, so zod stripped it from every request; the single-active-
-    // provider rule is enforced server-side by MapSettingsValidator regardless.
     const response = await apiClient.put<{ data: MapSettingsView }>(
       API_ENDPOINTS.settings.maps,
       payload,

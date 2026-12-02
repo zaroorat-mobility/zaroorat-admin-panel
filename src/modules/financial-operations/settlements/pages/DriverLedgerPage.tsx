@@ -1,11 +1,12 @@
 import React, { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useDriverLedger } from '../hooks'
+import { useDriverLedger, useSearchDrivers } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import {
   FinancePageHeader,
+  FinanceSearchInput,
   FinanceSectionCard,
   FinanceStatusPill,
   formatStatusLabel,
@@ -14,7 +15,7 @@ import {
   formatFinanceTimestamp,
   type FinancePillTone,
 } from '../../components'
-import { ArrowLeft, BookOpen, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Search, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import type { LedgerEntryType, DriverLedgerEntry } from '../types'
 
 const LEDGER_TONE: Record<LedgerEntryType, FinancePillTone> = {
@@ -31,9 +32,80 @@ const LEDGER_TONE: Record<LedgerEntryType, FinancePillTone> = {
 export const DriverLedgerPage: React.FC = () => {
   const { driverId } = useParams<{ driverId: string }>()
   const navigate = useNavigate()
+  const [driverSearch, setDriverSearch] = useState('')
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
-  const { data: entries = [], isLoading, isFetching, isError, refetch } = useDriverLedger(driverId!)
+  const { data: entries = [], isLoading, isFetching, isError, refetch } = useDriverLedger(driverId ?? '')
+  const { data: searchResults = [], isFetching: isSearchingDrivers } = useSearchDrivers(driverSearch.trim())
+
+  if (!driverId) {
+    return (
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <FinancePageHeader
+          title="Driver Ledger"
+          description="Search for a driver partner to inspect their combined earnings wallet, commission deductions, and payout history."
+          backTo="/financial-operations/settlements"
+          backTitle="Back to Settlements"
+          actions={
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/settlements')}
+              className={FINANCE_OUTLINE_BTN_CLASS}
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>View Settlements</span>
+            </button>
+          }
+        />
+
+        <FinanceSectionCard
+          title="Select a Driver Partner"
+          subtitle="Enter a driver name, code, or phone number to open their chronological financial ledger."
+          icon={<Search className="w-[18px] h-[18px]" />}
+          bodyClassName="p-4 sm:p-5 space-y-4"
+        >
+          <FinanceSearchInput
+            label="Search Drivers"
+            value={driverSearch}
+            onChange={setDriverSearch}
+            placeholder="Search by driver name or ID..."
+          />
+
+          {!driverSearch.trim() ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Start typing to find a driver, or click <span className="font-semibold">View Full Ledger</span> from any driver inside Settlements or Driver Wallets & Plans.
+            </p>
+          ) : isSearchingDrivers ? (
+            <p className="text-xs text-slate-400">Searching drivers…</p>
+          ) : searchResults.length === 0 ? (
+            <p className="text-xs text-slate-400">No drivers matched &ldquo;{driverSearch.trim()}&rdquo;.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+              {searchResults.map((d) => (
+                <button
+                  key={d.driverId}
+                  type="button"
+                  onClick={() => navigate(`/financial-operations/settlements/drivers/${d.driverId}`)}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                >
+                  <div>
+                    <span className="block text-xs font-bold text-[#1F2B6D] dark:text-white">
+                      {d.driverName}
+                    </span>
+                    <span className="block text-[11px] font-mono text-slate-400">{d.driverId}</span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F2B6D] dark:text-blue-400">
+                    <span>Open Ledger</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </FinanceSectionCard>
+      </PageWrapper>
+    )
+  }
 
   const handleRefresh = async () => {
     await refetch()
@@ -84,6 +156,18 @@ export const DriverLedgerPage: React.FC = () => {
           />
         )
       },
+    },
+    {
+      key: 'walletKind',
+      label: 'Wallet',
+      align: 'center',
+      render: (val: 'earnings' | 'commission' | undefined) => (
+        <FinanceStatusPill
+          label={val === 'commission' ? 'Commission' : 'Earnings'}
+          tone={val === 'commission' ? 'purple' : 'blue'}
+          showDot={false}
+        />
+      ),
     },
     {
       key: 'description',
@@ -156,7 +240,7 @@ export const DriverLedgerPage: React.FC = () => {
           label="Total Credits"
           value={`₹${totalEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
           icon={TrendingUp}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Ride earnings & incentives"
         />
@@ -164,7 +248,7 @@ export const DriverLedgerPage: React.FC = () => {
           label="Total Deductions"
           value={`₹${totalDeductions.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
           icon={TrendingDown}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Commissions, refunds & payouts"
         />

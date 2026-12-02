@@ -384,7 +384,7 @@ export const TransactionsListPage: React.FC = () => {
           label="Net Collection"
           value={`₹${netCollection.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
           icon={Landmark}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="GTV minus refunds"
         />
@@ -392,7 +392,7 @@ export const TransactionsListPage: React.FC = () => {
           label="Total Refunded"
           value={`₹${refundTotal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Processed refunds"
         />
@@ -400,7 +400,7 @@ export const TransactionsListPage: React.FC = () => {
           label="Failed Attempts"
           value={`₹${failedTotalAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
           icon={ShieldAlert}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Declined or timed out"
         />

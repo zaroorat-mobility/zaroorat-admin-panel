@@ -1,4 +1,5 @@
 import React from 'react'
+import { RequirePermission } from '@/app/guards'
 import { CommissionRulesPage } from '../commission/CommissionRulesPage'
 import { Routes, Route } from 'react-router-dom'
 import { PricingDashboardPage } from '../dashboard'
@@ -60,7 +61,14 @@ export const PricingManagementRoutes: React.FC = () => {
       <Route path="invoices" element={<InvoiceGenerationPage />} />
 
       {/* Finance Settlement Failures & Daily Reconciliation */}
-      <Route path="settlement-failures" element={<SettlementFailuresPage />} />
+      <Route
+        path="settlement-failures"
+        element={
+          <RequirePermission requiredPermission="finance:execute">
+            <SettlementFailuresPage />
+          </RequirePermission>
+        }
+      />
     </Routes>
   )
 }

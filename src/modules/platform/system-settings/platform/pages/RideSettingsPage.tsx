@@ -1,150 +1,491 @@
-import React, { useEffect, useState } from "react"
-import { Card, CardContent } from "@/shared/components/ui/Card"
-import { Input } from "@/shared/components/ui/Input"
-import { useToast } from "@/shared/context/toast"
-import { useRideSettings, useUpdateRideSettings } from "@/modules/platform/system-settings/hooks"
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { MapPin, Navigation, Pencil, ShieldAlert, Wallet } from 'lucide-react'
+import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { Button } from '@/shared/components/ui/Button'
+import { SectionCard, StatusPill } from '@/shared/components/executive'
+import { hasPermission } from '@/infrastructure/permissions'
+import { useToast } from '@/shared/context/toast'
+import { useAuthStore } from '@/store/auth.store'
+import { usePlatformPageActions } from '@/modules/platform/layout/platform-page-context'
 import {
-  SettingFieldRow,
+  RideDispatchPreview,
+  RideSettingsEditModal,
+  SETTINGS_STUDIO_GRID_CLASS,
+  SettingSourceBadge,
   SettingsError,
-  SettingsFormActions,
   SettingsLoading,
-} from "@/modules/platform/system-settings/components"
+  SettingsSectionRail,
+  type RidePreviewDraft,
+  type RidePreviewMode,
+  type RideSectionKey,
+  type SettingsSectionRailItem,
+} from '@/modules/platform/system-settings/components'
+import {
+  usePaymentSettings,
+  useRideSettings,
+  useUpdateRideSettings,
+} from '@/modules/platform/system-settings/hooks'
+import type { RideSettings } from '@/modules/platform/system-settings/types'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+interface RideSettingRow {
+  id: string
+  section: RideSectionKey
+  label: string
+  description: string
+  value: string
+  source: 'database' | 'default'
+}
+
+// ─── Map API data → form draft ────────────────────────────────────────────────
+
+function mapRideSettingsToForm(data: RideSettings): RidePreviewDraft {
+  return {
+    requestExpiryMinutes: data.requestExpiryMinutes.value,
+    dispatchTimeoutSeconds: data.dispatchTimeoutSeconds.value,
+    dispatchBatchSize: data.dispatchBatchSize.value,
+    searchRadiusMeters: data.searchRadiusMeters.value,
+    maxSearchRadiusMeters: data.maxSearchRadiusMeters.value,
+    cancellationGraceMinutes: data.cancellationGraceMinutes.value,
+    defaultCancellationFee: data.defaultCancellationFee.value,
+    pickupGeofenceMeters: data.pickupGeofenceMeters?.value ?? 100,
+    dropGeofenceMeters: data.dropGeofenceMeters?.value ?? 100,
+    arrivalMaxAccuracyMeters: data.arrivalMaxAccuracyMeters?.value ?? 50,
+    arrivalRequiredFixes: data.arrivalRequiredFixes?.value ?? 3,
+    dispatchMaxRounds: data.dispatchMaxRounds?.value ?? 5,
+    dispatchMaxAttemptedDrivers: data.dispatchMaxAttemptedDrivers?.value ?? 20,
+    commissionMinOnlineBalance: data.commissionMinOnlineBalance?.value ?? 50,
+  }
+}
+
+function buildRideRows(data: RideSettings, currency: string): RideSettingRow[] {
+  const src = (s?: { source?: string }): 'database' | 'default' =>
+    s?.source === 'database' ? 'database' : 'default'
+
+  return [
+    // Dispatch
+    {
+      id: 'requestExpiry',
+      section: 'dispatch',
+      label: 'Request Expiry',
+      description: 'Minutes before an unmatched ride request closes',
+      value: `${data.requestExpiryMinutes.value} min`,
+      source: src(data.requestExpiryMinutes),
+    },
+    {
+      id: 'dispatchTimeout',
+      section: 'dispatch',
+      label: 'Dispatch Timeout',
+      description: 'Seconds a driver has to respond per offer wave',
+      value: `${data.dispatchTimeoutSeconds.value} sec`,
+      source: src(data.dispatchTimeoutSeconds),
+    },
+    {
+      id: 'dispatchBatch',
+      section: 'dispatch',
+      label: 'Batch Size',
+      description: 'Drivers pinged simultaneously per wave',
+      value: `${data.dispatchBatchSize.value} drivers`,
+      source: src(data.dispatchBatchSize),
+    },
+    {
+      id: 'dispatchRounds',
+      section: 'dispatch',
+      label: 'Max Rounds',
+      description: 'Maximum wave expansions before dispatch halts',
+      value: `${data.dispatchMaxRounds?.value ?? 5} rounds`,
+      source: src(data.dispatchMaxRounds),
+    },
+    {
+      id: 'dispatchMaxDrivers',
+      section: 'dispatch',
+      label: 'Max Attempted Drivers',
+      description: 'Hard cap on unique drivers per trip request',
+      value: `${data.dispatchMaxAttemptedDrivers?.value ?? 20} drivers`,
+      source: src(data.dispatchMaxAttemptedDrivers),
+    },
+    // Geofence
+    {
+      id: 'searchRadius',
+      section: 'geofence',
+      label: 'Initial Search Radius',
+      description: 'Starting pickup perimeter in wave 1',
+      value: `${data.searchRadiusMeters.value} m`,
+      source: src(data.searchRadiusMeters),
+    },
+    {
+      id: 'maxSearchRadius',
+      section: 'geofence',
+      label: 'Max Search Radius',
+      description: 'Outer expansion ceiling across later rounds',
+      value: `${data.maxSearchRadiusMeters.value} m`,
+      source: src(data.maxSearchRadiusMeters),
+    },
+    {
+      id: 'pickupGeofence',
+      section: 'geofence',
+      label: 'Pickup Geofence',
+      description: 'Proximity radius to mark driver arrival at pickup',
+      value: `${data.pickupGeofenceMeters?.value ?? 100} m`,
+      source: src(data.pickupGeofenceMeters),
+    },
+    {
+      id: 'dropGeofence',
+      section: 'geofence',
+      label: 'Drop-off Geofence',
+      description: 'Proximity radius to allow trip completion',
+      value: `${data.dropGeofenceMeters?.value ?? 100} m`,
+      source: src(data.dropGeofenceMeters),
+    },
+    {
+      id: 'arrivalAccuracy',
+      section: 'geofence',
+      label: 'Arrival GPS Accuracy',
+      description: 'Max acceptable GPS accuracy for arrival lock',
+      value: `${data.arrivalMaxAccuracyMeters?.value ?? 50} m`,
+      source: src(data.arrivalMaxAccuracyMeters),
+    },
+    {
+      id: 'arrivalFixes',
+      section: 'geofence',
+      label: 'Required GPS Fixes',
+      description: 'Consecutive valid readings to lock arrival',
+      value: `${data.arrivalRequiredFixes?.value ?? 3} fixes`,
+      source: src(data.arrivalRequiredFixes),
+    },
+    // Cancellation
+    {
+      id: 'cancelGrace',
+      section: 'cancellation',
+      label: 'Free Cancel Window',
+      description: 'Minutes after acceptance for zero-fee cancellation',
+      value: `${data.cancellationGraceMinutes.value} min`,
+      source: src(data.cancellationGraceMinutes),
+    },
+    {
+      id: 'cancelFee',
+      section: 'cancellation',
+      label: 'Default Cancel Fee',
+      description: 'Fallback fee when no city rule applies',
+      value: `${currency} ${data.defaultCancellationFee.value}`,
+      source: src(data.defaultCancellationFee),
+    },
+    // Wallet
+    {
+      id: 'walletMin',
+      section: 'wallet',
+      label: 'Min Commission Balance',
+      description: 'Minimum wallet balance to remain online',
+      value: `${currency} ${data.commissionMinOnlineBalance?.value ?? 50}`,
+      source: src(data.commissionMinOnlineBalance),
+    },
+  ]
+}
+
+// ─── Section config ───────────────────────────────────────────────────────────
+
+const SECTION_ICONS: Record<RideSectionKey, React.ReactNode> = {
+  dispatch: <Navigation className="w-3.5 h-3.5" />,
+  geofence: <MapPin className="w-3.5 h-3.5" />,
+  cancellation: <ShieldAlert className="w-3.5 h-3.5" />,
+  wallet: <Wallet className="w-3.5 h-3.5" />,
+}
+
+const SECTION_LABEL: Record<RideSectionKey, string> = {
+  dispatch: 'Dispatch & Matching',
+  geofence: 'Radius & Geofence',
+  cancellation: 'Cancellation Policy',
+  wallet: 'Wallet Eligibility',
+}
+
+const SECTION_SUBTITLE: Record<RideSectionKey, string> = {
+  dispatch: 'Broadcast wave sizing, driver offer timeouts, retry rounds, and request expiry.',
+  geofence: 'Driver discovery radius bounds and GPS proximity rules for pickup and drop-off.',
+  cancellation: 'Penalty-free cancellation windows and default fallback cancellation fees.',
+  wallet: 'Minimum commission wallet balance required for drivers to remain online.',
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
+type ActiveSection = RideSectionKey | 'ALL'
 
 export const RideSettingsPage: React.FC = () => {
+  const { user } = useAuthStore()
+  const canWrite = hasPermission(user, 'settings:write')
   const { data, isLoading, isError } = useRideSettings()
-  const { mutate: save, isPending } = useUpdateRideSettings()
-  const { success, error } = useToast()
-  const [form, setForm] = useState({
-    requestExpiryMinutes: 5,
-    dispatchTimeoutSeconds: 30,
-    dispatchBatchSize: 5,
-    searchRadiusMeters: 3000,
-    maxSearchRadiusMeters: 10000,
-    cancellationGraceMinutes: 2,
-    defaultCancellationFee: 0,
-    pickupGeofenceMeters: 100,
-    dropGeofenceMeters: 100,
-    arrivalMaxAccuracyMeters: 50,
-    arrivalRequiredFixes: 3,
-    dispatchMaxRounds: 5,
-    dispatchMaxAttemptedDrivers: 20,
-    commissionMinOnlineBalance: 50,
-  })
+  const { data: paymentData } = usePaymentSettings()
+  const { mutateAsync: saveAsync, isPending } = useUpdateRideSettings()
+  const { error } = useToast()
+
+  const [activeSection, setActiveSection] = useState<ActiveSection>('ALL')
+  const [previewMode, setPreviewMode] = useState<RidePreviewMode>('dispatch')
+  const [editSection, setEditSection] = useState<RideSectionKey | null>(null)
+  const [editModalOpen, setEditModalOpen] = useState(false)
+
+  const savedValues = useMemo(() => (data ? mapRideSettingsToForm(data) : null), [data])
+  const [liveValues, setLiveValues] = useState<RidePreviewDraft | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   useEffect(() => {
-    if (!data) return
-    setForm({
-      requestExpiryMinutes: data.requestExpiryMinutes.value,
-      dispatchTimeoutSeconds: data.dispatchTimeoutSeconds.value,
-      dispatchBatchSize: data.dispatchBatchSize.value,
-      searchRadiusMeters: data.searchRadiusMeters.value,
-      maxSearchRadiusMeters: data.maxSearchRadiusMeters.value,
-      cancellationGraceMinutes: data.cancellationGraceMinutes.value,
-      defaultCancellationFee: data.defaultCancellationFee.value,
-      pickupGeofenceMeters: data.pickupGeofenceMeters?.value ?? 100,
-      dropGeofenceMeters: data.dropGeofenceMeters?.value ?? 100,
-      arrivalMaxAccuracyMeters: data.arrivalMaxAccuracyMeters?.value ?? 50,
-      arrivalRequiredFixes: data.arrivalRequiredFixes?.value ?? 3,
-      dispatchMaxRounds: data.dispatchMaxRounds?.value ?? 5,
-      dispatchMaxAttemptedDrivers: data.dispatchMaxAttemptedDrivers?.value ?? 20,
-      commissionMinOnlineBalance: data.commissionMinOnlineBalance?.value ?? 50,
-    })
-  }, [data])
+    if (savedValues && !liveValues) {
+      setLiveValues(savedValues)
+    }
+  }, [savedValues, liveValues])
 
-  const num = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm({ ...form, [key]: Number(e.target.value) || 0 })
+  const currencyCode = paymentData?.defaultCurrency || 'INR'
+  const allRows = useMemo(() => (data ? buildRideRows(data, currencyCode) : []), [data, currencyCode])
 
-  const handleSave = () => {
-    save(form, {
-      onSuccess: () => success("Settings saved", "Ride settings were updated."),
-      onError: (err) =>
-        error("Save failed", err instanceof Error ? err.message : "Could not save settings"),
+  const visibleRows = useMemo(
+    () => (activeSection === 'ALL' ? allRows : allRows.filter((r) => r.section === activeSection)),
+    [allRows, activeSection],
+  )
+
+  const openEdit = useCallback(
+    (section: RideSectionKey) => {
+      setEditSection(section)
+      setEditModalOpen(true)
+    },
+    [],
+  )
+
+  // Header button wired to edit active section (or dispatch if ALL)
+  const headerActions = useMemo(() => {
+    if (isLoading || isError || !data) return null
+    const targetSection: RideSectionKey = activeSection === 'ALL' ? 'dispatch' : activeSection
+    return (
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        disabled={!canWrite}
+        onClick={() => openEdit(targetSection)}
+        icon={<Pencil className="w-3.5 h-3.5" />}
+      >
+        {activeSection === 'ALL' ? 'Edit Dispatch' : `Edit ${SECTION_LABEL[activeSection]}`}
+      </Button>
+    )
+  }, [activeSection, canWrite, data, isError, isLoading, openEdit])
+
+  usePlatformPageActions(headerActions)
+
+  const handleSave = async (values: RidePreviewDraft) => {
+    const savedSection = editSection ? SECTION_LABEL[editSection] : 'Ride Settings'
+    await saveAsync(values)
+    setLiveValues(values)
+    setEditModalOpen(false)
+    setEditSection(null)
+    setSuccessNotice({
+      title: 'Ride Settings Saved',
+      message: `${savedSection} parameters have been updated successfully.`,
     })
   }
 
   if (isLoading) return <SettingsLoading />
   if (isError || !data) return <SettingsError />
 
-  return (
-    <Card className="premium-card max-w-3xl">
-      <CardContent className="p-6 space-y-6">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-3">
-            Dispatch & Search Boundaries
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <SettingFieldRow label="Request expiry (minutes)" source={data.requestExpiryMinutes.source}>
-              <Input type="number" value={form.requestExpiryMinutes} onChange={num("requestExpiryMinutes")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Dispatch timeout (seconds)" source={data.dispatchTimeoutSeconds.source}>
-              <Input type="number" value={form.dispatchTimeoutSeconds} onChange={num("dispatchTimeoutSeconds")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Dispatch batch size" source={data.dispatchBatchSize.source}>
-              <Input type="number" value={form.dispatchBatchSize} onChange={num("dispatchBatchSize")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Search radius (meters)" source={data.searchRadiusMeters.source}>
-              <Input type="number" value={form.searchRadiusMeters} onChange={num("searchRadiusMeters")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Max search radius (meters)" source={data.maxSearchRadiusMeters.source}>
-              <Input type="number" value={form.maxSearchRadiusMeters} onChange={num("maxSearchRadiusMeters")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Cancellation grace (minutes)" source={data.cancellationGraceMinutes.source}>
-              <Input type="number" value={form.cancellationGraceMinutes} onChange={num("cancellationGraceMinutes")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Default cancellation fee" source={data.defaultCancellationFee.source}>
-              <Input type="number" value={form.defaultCancellationFee} onChange={num("defaultCancellationFee")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Dispatch max rounds" source={data.dispatchMaxRounds?.source ?? "default"}>
-              <Input type="number" value={form.dispatchMaxRounds} onChange={num("dispatchMaxRounds")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Dispatch max attempted drivers" source={data.dispatchMaxAttemptedDrivers?.source ?? "default"}>
-              <Input type="number" value={form.dispatchMaxAttemptedDrivers} onChange={num("dispatchMaxAttemptedDrivers")} />
-            </SettingFieldRow>
+  const SECTION_KEYS: RideSectionKey[] = ['dispatch', 'geofence', 'cancellation', 'wallet']
+
+  const leftNavItems: SettingsSectionRailItem<ActiveSection>[] = [
+    {
+      id: 'ALL',
+      label: 'All Settings',
+      icon: Navigation,
+      count: allRows.length,
+    },
+    ...SECTION_KEYS.map((key) => ({
+      id: key as ActiveSection,
+      label: SECTION_LABEL[key],
+      icon:
+        key === 'dispatch'
+          ? Navigation
+          : key === 'geofence'
+            ? MapPin
+            : key === 'cancellation'
+              ? ShieldAlert
+              : Wallet,
+      count: allRows.filter((r) => r.section === key).length,
+    })),
+  ]
+
+  const currentTitle =
+    activeSection === 'ALL' ? 'All Ride Settings' : SECTION_LABEL[activeSection]
+  const currentSubtitle =
+    activeSection === 'ALL'
+      ? 'All platform ride parameters grouped by category. Click Edit on a section to modify.'
+      : SECTION_SUBTITLE[activeSection]
+  const currentIcon =
+    activeSection === 'ALL' ? (
+      <Navigation className="w-4 h-4" />
+    ) : (
+      SECTION_ICONS[activeSection]
+    )
+
+  const columns: DataTableColumn<RideSettingRow>[] = [
+    {
+      key: 'label',
+      label: 'Setting',
+      align: 'left',
+      render: (_val: string, row) => (
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+            {SECTION_ICONS[row.section]}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate">
+              {row.label}
+            </p>
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+              {row.description}
+            </p>
           </div>
         </div>
-
-        <div>
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-3">
-            Arrival Geofence & Proximity Detection
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <SettingFieldRow label="Pickup Geofence (meters)" source={data.pickupGeofenceMeters?.source ?? "default"}>
-              <Input type="number" value={form.pickupGeofenceMeters} onChange={num("pickupGeofenceMeters")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Drop-off Geofence (meters)" source={data.dropGeofenceMeters?.source ?? "default"}>
-              <Input type="number" value={form.dropGeofenceMeters} onChange={num("dropGeofenceMeters")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Arrival Max GPS Accuracy (meters)" source={data.arrivalMaxAccuracyMeters?.source ?? "default"}>
-              <Input type="number" value={form.arrivalMaxAccuracyMeters} onChange={num("arrivalMaxAccuracyMeters")} />
-            </SettingFieldRow>
-            <SettingFieldRow label="Arrival Required Consecutive Fixes" source={data.arrivalRequiredFixes?.source ?? "default"}>
-              <Input type="number" value={form.arrivalRequiredFixes} onChange={num("arrivalRequiredFixes")} />
-            </SettingFieldRow>
-          </div>
-        </div>
-
-        <div>
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-3">
-            Driver Commission Wallet Eligibility
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <SettingFieldRow
-              label="Minimum Commission Balance to Go Online (INR)"
-              source={data.commissionMinOnlineBalance?.source ?? "default"}
-            >
-              <Input
-                type="number"
-                min={0}
-                value={form.commissionMinOnlineBalance}
-                onChange={num("commissionMinOnlineBalance")}
+      ),
+    },
+    {
+      key: 'value',
+      label: 'Current Value',
+      align: 'left',
+      render: (val: string) => (
+        <span className="text-xs font-bold font-mono text-slate-900 dark:text-white">{val}</span>
+      ),
+    },
+    ...(activeSection === 'ALL'
+      ? [
+          {
+            key: 'section' as keyof RideSettingRow,
+            label: 'Section',
+            align: 'center' as const,
+            render: (val: string) => (
+              <StatusPill
+                label={SECTION_LABEL[val as RideSectionKey]}
+                tone="blue"
+                showDot={false}
               />
-            </SettingFieldRow>
-          </div>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'source',
+      label: 'Source',
+      align: 'center',
+      render: (val: RideSettingRow['source']) => <SettingSourceBadge source={val} />,
+    },
+    {
+      key: 'id',
+      label: 'Actions',
+      align: 'right',
+      render: (_val: string, row) => (
+        <div
+          className="inline-flex items-center justify-end"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canWrite}
+            onClick={() => openEdit(row.section)}
+            icon={<Pencil className="w-3.5 h-3.5" />}
+          >
+            Edit
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <>
+      <div className={SETTINGS_STUDIO_GRID_CLASS}>
+        {/* Column 1: Sub-section rail */}
+        <SettingsSectionRail
+          items={leftNavItems}
+          activeId={activeSection}
+          onSelect={(sec) => {
+            setActiveSection(sec)
+            if (sec !== 'ALL') {
+              setPreviewMode(sec === 'geofence' ? 'geofence' : 'dispatch')
+            }
+          }}
+        />
+
+        {/* Column 2: Settings table */}
+        <div className="min-w-0 space-y-4">
+          <SectionCard
+            title={currentTitle}
+            subtitle={currentSubtitle}
+            icon={currentIcon}
+            hideDividers
+            className="rounded-2xl"
+            bodyClassName="p-0"
+            headerRight={
+              <StatusPill
+                label={`${visibleRows.length} Parameters`}
+                tone="blue"
+                showDot={false}
+              />
+            }
+          >
+            <div className="pt-2">
+              <DataTable
+                columns={columns}
+                data={visibleRows}
+                rowIdKey="id"
+                hideToolbar
+                hidePagination
+                compact
+                onRowClick={(row) => openEdit(row.section)}
+                className="border-0 rounded-none shadow-none"
+              />
+            </div>
+          </SectionCard>
         </div>
 
-        <SettingsFormActions onSave={handleSave} isSaving={isPending} />
-      </CardContent>
-    </Card>
+        {/* Column 3: Sticky live preview */}
+        <div className="lg:sticky lg:top-4">
+          <RideDispatchPreview
+            draft={liveValues ?? mapRideSettingsToForm(data)}
+            mode={previewMode}
+            onModeChange={setPreviewMode}
+            currency={currencyCode}
+          />
+        </div>
+      </div>
+
+      <RideSettingsEditModal
+        isOpen={editModalOpen}
+        section={editSection}
+        values={liveValues ?? mapRideSettingsToForm(data)}
+        currencyCode={currencyCode}
+        isPending={isPending}
+        onClose={() => {
+          setEditModalOpen(false)
+          setEditSection(null)
+        }}
+        onSubmit={async (values) => {
+          try {
+            await handleSave(values)
+          } catch (err) {
+            error(
+              'Save failed',
+              err instanceof Error ? err.message : 'Could not save ride settings',
+            )
+            throw err
+          }
+        }}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+      />
+    </>
   )
 }
 

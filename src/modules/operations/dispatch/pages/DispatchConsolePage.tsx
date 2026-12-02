@@ -256,7 +256,7 @@ export const DispatchConsolePage: React.FC = () => {
           label="Searching"
           value={searchingCount}
           icon={Search}
-          variant="amber"
+          variant="blue"
           loading={isLoadingRequests}
           subtitle="Awaiting driver response"
         />
@@ -264,7 +264,7 @@ export const DispatchConsolePage: React.FC = () => {
           label="Matched"
           value={matchedCount}
           icon={CheckCircle}
-          variant="green"
+          variant="blue"
           loading={isLoadingRequests}
           subtitle="Assigned to driver"
         />
@@ -272,7 +272,7 @@ export const DispatchConsolePage: React.FC = () => {
           label="Expired / Abandoned"
           value={missedCount}
           icon={XCircle}
-          variant="red"
+          variant="blue"
           loading={isLoadingRequests}
           subtitle="Unfulfilled searches"
         />

@@ -170,7 +170,7 @@ export const DeliveryHistoryPage: React.FC = () => {
           label="Delivered & Read"
           value={deliveredCount}
           icon={CheckCircle2}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Confirmed deliveries"
         />
@@ -178,7 +178,7 @@ export const DeliveryHistoryPage: React.FC = () => {
           label="In Flight / Pending"
           value={pendingCount}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Queued or sent"
         />
@@ -186,7 +186,7 @@ export const DeliveryHistoryPage: React.FC = () => {
           label="Failed Dispatches"
           value={failedCount}
           icon={AlertCircle}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Delivery errors recorded"
         />

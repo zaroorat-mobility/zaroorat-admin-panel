@@ -183,7 +183,7 @@ export const SosMonitorPage: React.FC = () => {
           label="Active Alerts"
           value={openAlerts.length}
           icon={BellRing}
-          variant={openAlerts.length > 0 ? 'red' : 'blue'}
+          variant="blue"
           subtitle="Live emergencies"
         />
         <InfoCard
@@ -197,14 +197,14 @@ export const SosMonitorPage: React.FC = () => {
           label="Critical Unresolved"
           value={criticalCount}
           icon={ShieldAlert}
-          variant={criticalCount > 0 ? 'red' : 'blue'}
+          variant="blue"
           subtitle="Priority escalations"
         />
         <InfoCard
           label="Resolved Today"
           value={resolvedTodayAlerts.length}
           icon={CheckCircle}
-          variant="green"
+          variant="blue"
           subtitle="Handled safely"
         />
       </InfoCardGrid>

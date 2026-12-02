@@ -1,15 +1,24 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { PageWrapper } from '@/app/layouts/PageWrapper'
 import {
   AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
   Eye,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Ban,
 } from 'lucide-react'
+import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { Modal } from '@/shared/components/ui/Modal'
+import { Button } from '@/shared/components/ui/Button'
+import { Input } from '@/shared/components/ui/Input'
+import {
+  ExecutivePageHeader,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import {
   usePricingReconciliation,
   useRecoverSettlementFailure,
@@ -18,193 +27,279 @@ import {
   useWaiveSettlementFailure,
 } from '../hooks'
 import type { SettlementFailureDto } from '../api/governance.api'
+import { PricingSuccessModal } from '../components/PricingSuccessModal'
 import { SettlementFailureDetailsModal } from './components/SettlementFailureDetailsModal'
 import { useToast } from '@/shared/context/toast'
 
-export const SettlementFailuresPage: React.FC = () => {
-  const navigate = useNavigate()
-  const toast = useToast()
-  const [statusFilter, setStatusFilter] = useState<'OPEN' | 'RECOVERED' | 'WAIVED'>('OPEN')
-  const [waiveId, setWaiveId] = useState<string | null>(null)
-  const [waiveReason, setWaiveReason] = useState('')
-  const [detailFailure, setDetailFailure] = useState<SettlementFailureDto | null>(null)
+type FailureStatusTab = 'OPEN' | 'RECOVERED' | 'WAIVED'
 
-  const { data: failuresPage, isLoading, refetch } = useSettlementFailures({ status: statusFilter })
-  const { data: reconciliation, refetch: refetchRecon } = usePricingReconciliation()
+export const SettlementFailuresPage: React.FC = () => {
+  const toast = useToast()
+  const [statusFilter, setStatusFilter] = useState<FailureStatusTab>('OPEN')
+  const [waiveTarget, setWaiveTarget] = useState<SettlementFailureDto | null>(null)
+  const [waiveReason, setWaiveReason] = useState('')
+  const [confirmWaiveOpen, setConfirmWaiveOpen] = useState(false)
+  const [recoverTarget, setRecoverTarget] = useState<SettlementFailureDto | null>(null)
+  const [confirmSweepOpen, setConfirmSweepOpen] = useState(false)
+  const [detailFailure, setDetailFailure] = useState<SettlementFailureDto | null>(null)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+  const [successInfo, setSuccessInfo] = useState<{
+    title: string
+    message: string
+  } | null>(null)
+
+  const { data: failuresPage, isLoading, isFetching, refetch } = useSettlementFailures({
+    status: statusFilter,
+  })
+  const {
+    data: reconciliation,
+    isFetching: reconFetching,
+    refetch: refetchRecon,
+  } = usePricingReconciliation()
   const recoverMutation = useRecoverSettlementFailure()
   const waiveMutation = useWaiveSettlementFailure()
   const sweepMutation = useSweepStaleReservations()
 
   const failures = failuresPage?.data ?? []
 
+  const handleRefresh = async () => {
+    await Promise.allSettled([refetch(), refetchRecon()])
+    setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const handleConfirmSweep = () => {
+    sweepMutation.mutate(undefined, {
+      onSuccess: (res) => {
+        setConfirmSweepOpen(false)
+        setSuccessInfo({
+          title: 'Reservation Sweep Complete',
+          message: `Released ${res.releasedCancelledCount} cancelled reservations; ${res.alertedCompletedRideIds.length} completed ride alerts processed.`,
+        })
+        void handleRefresh()
+      },
+      onError: (err) => {
+        setConfirmSweepOpen(false)
+        const e = err as { message?: string; response?: { data?: { error?: { message?: string } } } }
+        toast.error(
+          'Sweep Failed',
+          e?.response?.data?.error?.message || e?.message || 'Could not complete reservation sweep.',
+        )
+      },
+    })
+  }
+
+  const handleConfirmRecover = () => {
+    if (!recoverTarget) return
+    const target = recoverTarget
+    recoverMutation.mutate(target.id, {
+      onSuccess: () => {
+        setRecoverTarget(null)
+        setSuccessInfo({
+          title: 'Settlement Recovered',
+          message: `Ride ${target.rideId.slice(0, 8)} (${target.kind}) recovered and wallet/ledger cleared atomically.`,
+        })
+        void handleRefresh()
+      },
+      onError: (err) => {
+        setRecoverTarget(null)
+        const e = err as { message?: string; response?: { data?: { error?: { message?: string } } } }
+        toast.error(
+          'Recovery Failed',
+          e?.response?.data?.error?.message || e?.message || 'Error recovering failure.',
+        )
+      },
+    })
+  }
+
+  const handleConfirmWaive = () => {
+    if (!waiveTarget || waiveReason.trim().length < 3) return
+    const target = waiveTarget
+    const reason = waiveReason.trim()
+    waiveMutation.mutate(
+      { id: target.id, reason },
+      {
+        onSuccess: () => {
+          setConfirmWaiveOpen(false)
+          setWaiveTarget(null)
+          setWaiveReason('')
+          setSuccessInfo({
+            title: 'Settlement Failure Waived',
+            message: `Waiver audit record written for ride ${target.rideId.slice(0, 8)}.`,
+          })
+          void handleRefresh()
+        },
+        onError: (err) => {
+          setConfirmWaiveOpen(false)
+          const e = err as { message?: string; response?: { data?: { error?: { message?: string } } } }
+          toast.error(
+            'Waiver Failed',
+            e?.response?.data?.error?.message || e?.message || 'Could not record waiver.',
+          )
+        },
+      },
+    )
+  }
+
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'OPEN', label: 'Open Failures' },
+    { id: 'RECOVERED', label: 'Recovered' },
+    { id: 'WAIVED', label: 'Waived' },
+  ]
+
   return (
-    <PageWrapper className="space-y-4 pt-1 pb-6 px-3 sm:px-5 w-full max-w-full overflow-x-hidden text-xs">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Settlement Failures & Daily Reconciliation"
+        description="Atomic ACID recovery for failed commission / GST recovery debits and live 6-invariant ledger verification."
+        backTo="/pricing-management"
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetching || reconFetching}
+        actions={
+          <Button
             type="button"
-            onClick={() => navigate('/pricing-management')}
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 text-[#1F2B6D] dark:text-white" />
-          </button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2B6D] dark:text-white">
-              Settlement Failures &amp; Daily Reconciliation
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Atomic ACID recovery for failed commission / GST recovery debits and live 6-invariant ledger verification.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              sweepMutation.mutate(undefined, {
-                onSuccess: (res) =>
-                  toast.success(
-                    'Reservation Sweep Complete',
-                    `Released ${res.releasedCancelledCount} cancelled reservations; ${res.alertedCompletedRideIds.length} completed alerts.`,
-                  ),
-              })
-            }
-            disabled={sweepMutation.isPending}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmSweepOpen(true)}
+            loading={sweepMutation.isPending}
+            icon={<RotateCcw className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
           >
             Sweep Stale Reservations
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void refetch()
-              void refetchRecon()
-            }}
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+          </Button>
+        }
+      />
 
       {/* Live 6-Invariant Reconciliation Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold text-sm text-[#1F2B6D] dark:text-white flex items-center gap-1.5">
-            {reconciliation?.allPassed ? (
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-            )}
-            Daily Reconciliation Invariants (All 6)
-          </h2>
-          <span
-            className={`px-2 py-0.5 rounded font-bold text-[11px] ${
-              reconciliation?.allPassed
-                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                : 'bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
-            }`}
-          >
-            {reconciliation ? (reconciliation.allPassed ? 'ALL 6 GREEN' : 'DRIFT DETECTED') : 'LOADING'}
-          </span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {(reconciliation?.invariants ?? []).map((inv) => (
-            <div
-              key={inv.id}
-              className={`p-3 rounded-lg border ${
-                inv.passed
-                  ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/20'
-                  : 'border-rose-300 bg-rose-50/50 dark:border-rose-900/50 dark:bg-rose-950/20'
+      <SectionCard
+        title="Daily Reconciliation Invariants (All 6)"
+        subtitle="Real-time accounting consistency checks across ledger entries"
+        icon={
+          reconciliation?.allPassed ? (
+            <ShieldCheck className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
+          )
+        }
+        headerRight={
+          reconciliation ? (
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                reconciliation.allPassed
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'
+                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400'
               }`}
             >
-              <div className="font-semibold text-slate-900 dark:text-white">
-                #{inv.id} · {inv.name}
+              {reconciliation.allPassed ? 'ALL 6 INVARIANTS PASS' : 'ATTENTION REQUIRED'}
+            </span>
+          ) : undefined
+        }
+        bodyClassName="p-4 sm:p-5"
+      >
+        {reconciliation ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {reconciliation.invariants.map((inv) => (
+              <div
+                key={inv.name}
+                className={`p-3 rounded-xl border text-xs ${
+                  inv.passed
+                    ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/15'
+                    : 'border-rose-300 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/20'
+                }`}
+              >
+                <div className="font-semibold text-slate-900 dark:text-slate-100">{inv.name}</div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                  Drift: ₹{inv.driftAmount.toFixed(2)} · Violations: {inv.violationCount}
+                </div>
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
-                Status: <strong>{inv.passed ? 'PASS' : 'FAIL'}</strong> · Drift: ₹{inv.driftAmount.toFixed(2)} · Violations: {inv.violationCount}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400">Checking reconciliation invariants...</p>
+        )}
+      </SectionCard>
 
-      {/* Settlement Failures Worklist */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-bold text-sm text-[#1F2B6D] dark:text-white">
-            Collection Failures Worklist ({failures.length})
-          </h2>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold"
-          >
-            <option value="OPEN">OPEN</option>
-            <option value="RECOVERED">RECOVERED</option>
-            <option value="WAIVED">WAIVED</option>
-          </select>
-        </div>
+      <PillTabs
+        tabs={tabs}
+        activeTab={statusFilter}
+        onChange={(id) => setStatusFilter(id as FailureStatusTab)}
+      />
 
+      <SectionCard
+        title="Settlement Failure Queue"
+        description="Audit and recover pending commission or GST settlement debits"
+        count={failures.length}
+        bodyClassName="p-4 sm:p-5"
+      >
         {isLoading ? (
-          <p className="text-slate-500">Loading failures...</p>
+          <div className="py-10 text-center text-xs text-slate-400">
+            Loading settlement failures...
+          </div>
         ) : failures.length === 0 ? (
-          <p className="text-slate-500">No {statusFilter} settlement collection failures.</p>
+          <div className="py-10 text-center text-xs text-slate-400">
+            No {statusFilter.toLowerCase()} settlement failures found.
+          </div>
         ) : (
           <div className="space-y-2.5">
             {failures.map((f) => (
               <div
                 key={f.id}
                 onClick={() => setDetailFailure(f)}
-                className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 cursor-pointer hover:border-[#1F2B6D]/40 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
               >
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    {f.kind} · ₹{f.amount.toFixed(2)}{' '}
-                    <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">
-                      {f.status}
+                <div className="space-y-1 text-left">
+                  <div className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-2">
+                    <span className="font-mono text-[#1F2B6D] dark:text-blue-400">
+                      Ride {f.rideId.slice(0, 8)}
                     </span>
+                    <span className="text-slate-300">·</span>
+                    <span>{f.kind}</span>
+                    <span className="text-slate-300">·</span>
+                    <span>₹{f.amount.toFixed(2)}</span>
                   </div>
-                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                    Ride: {f.rideId} · Driver: {f.driverId} · Balance at attempt: ₹{f.balanceAtAttempt.toFixed(2)}
+                  <div className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                    Balance at attempt: ₹{f.balanceAtAttempt.toFixed(2)}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Status: {f.status} · Driver: {f.driverId.slice(0, 8)} ·{' '}
+                    {new Date(f.createdAt).toLocaleString()}
                   </div>
                 </div>
                 <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => setDetailFailure(f)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    icon={<Eye className="w-3.5 h-3.5" />}
                   >
-                    <Eye className="w-3.5 h-3.5" /> Details
-                  </button>
+                    Details
+                  </Button>
                   {f.status === 'OPEN' && (
                     <>
-                      <button
+                      <Button
                         type="button"
+                        variant="primary"
+                        size="sm"
+                        loading={recoverMutation.isPending && recoverTarget?.id === f.id}
                         disabled={recoverMutation.isPending}
-                        onClick={() =>
-                          recoverMutation.mutate(f.id, {
-                            onSuccess: () => toast.success('Recovered', 'Wallet debited & ledger cleared atomically.'),
-                            onError: (err) => {
-                              const e = err as { message?: string; response?: { data?: { error?: { message?: string } } } }
-                              toast.error('Recovery Failed', e?.response?.data?.error?.message || e?.message || 'Error')
-                            },
-                          })
-                        }
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                        onClick={() => setRecoverTarget(f)}
+                        icon={<RotateCcw className="w-3.5 h-3.5" />}
                       >
-                        <RotateCcw className="w-3.5 h-3.5" /> Recover
-                      </button>
-                      <button
+                        Recover
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => {
-                          setWaiveId(f.id)
+                          setWaiveTarget(f)
                           setWaiveReason('')
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 font-semibold cursor-pointer"
+                        icon={<Ban className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />}
+                        className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                       >
                         Waive
-                      </button>
+                      </Button>
                     </>
                   )}
                 </div>
@@ -212,65 +307,126 @@ export const SettlementFailuresPage: React.FC = () => {
             ))}
           </div>
         )}
+      </SectionCard>
 
-        {waiveId && (
-          <div className="p-3 rounded-lg border border-amber-300 bg-amber-50/50 dark:bg-amber-950/20 space-y-2">
-            <div className="font-semibold">Provide Audit Reason to Waive Failure</div>
-            <input
-              type="text"
-              value={waiveReason}
-              onChange={(e) => setWaiveReason(e.target.value)}
-              placeholder="Mandatory finance waiver justification"
-              className="w-full px-3 py-1.5 rounded border border-slate-300 bg-white dark:bg-slate-800"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={waiveReason.trim().length < 3 || waiveMutation.isPending}
-                onClick={() =>
-                  waiveMutation.mutate(
-                    { id: waiveId, reason: waiveReason.trim() },
-                    {
-                      onSuccess: () => {
-                        toast.success('Failure Waived', 'Audit record written.')
-                        setWaiveId(null)
-                      },
-                    },
-                  )
-                }
-                className="px-3 py-1.5 rounded bg-rose-600 text-white font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Waiver
-              </button>
-              <button
-                type="button"
-                onClick={() => setWaiveId(null)}
-                className="px-3 py-1.5 rounded border border-slate-300 cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Waiver Reason Modal */}
+      <Modal
+        isOpen={Boolean(waiveTarget)}
+        onClose={() => {
+          if (!waiveMutation.isPending && !confirmWaiveOpen) {
+            setWaiveTarget(null)
+            setWaiveReason('')
+          }
+        }}
+        size="md"
+        icon={<Ban className="w-5 h-5" />}
+        title="Waive Settlement Failure"
+        subtitle={
+          waiveTarget
+            ? `Ride ${waiveTarget.rideId.slice(0, 8)} · ₹${waiveTarget.amount.toFixed(2)}`
+            : 'Provide audit justification'
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setWaiveTarget(null)
+                setWaiveReason('')
+              }}
+              disabled={waiveMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={waiveReason.trim().length < 3 || waiveMutation.isPending}
+              loading={waiveMutation.isPending}
+              onClick={() => setConfirmWaiveOpen(true)}
+            >
+              Confirm Waiver
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-left">
+          <Input
+            label="Mandatory Finance Waiver Justification *"
+            placeholder="e.g. Manual adjustment settled externally via finance ticket #402"
+            value={waiveReason}
+            onChange={(e) => setWaiveReason(e.target.value)}
+            disabled={waiveMutation.isPending}
+          />
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            This justification is written permanently to the financial reconciliation audit log.
+          </p>
+        </div>
+      </Modal>
 
       <SettlementFailureDetailsModal
         failure={detailFailure}
         recoverPending={recoverMutation.isPending}
         onClose={() => setDetailFailure(null)}
-        onRecover={(f) =>
-          recoverMutation.mutate(f.id, {
-            onSuccess: () => toast.success('Recovered', 'Wallet debited & ledger cleared atomically.'),
-            onError: (err) => {
-              const e = err as { message?: string; response?: { data?: { error?: { message?: string } } } }
-              toast.error('Recovery Failed', e?.response?.data?.error?.message || e?.message || 'Error')
-            },
-          })
-        }
+        onRecover={(f) => setRecoverTarget(f)}
         onWaive={(f) => {
-          setWaiveId(f.id)
+          setDetailFailure(null)
+          setWaiveTarget(f)
           setWaiveReason('')
         }}
+      />
+
+      <ConfirmationModal
+        isOpen={confirmSweepOpen}
+        title="Sweep Stale Reservations?"
+        description="Scans and releases stale cancelled commission reservations and flags any pending completed ride ledger alerts."
+        confirmText="Run Sweep"
+        variant="warning"
+        loading={sweepMutation.isPending}
+        onConfirm={handleConfirmSweep}
+        onCancel={() => setConfirmSweepOpen(false)}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(recoverTarget)}
+        title="Recover Settlement Failure?"
+        description="Attempts an atomic wallet debit and ledger clearance for this failed settlement entry."
+        itemName={
+          recoverTarget
+            ? `Ride ${recoverTarget.rideId.slice(0, 8)} · ₹${recoverTarget.amount.toFixed(2)}`
+            : undefined
+        }
+        confirmText="Recover Atomically"
+        variant="warning"
+        loading={recoverMutation.isPending}
+        onConfirm={handleConfirmRecover}
+        onCancel={() => setRecoverTarget(null)}
+      />
+
+      <ConfirmationModal
+        isOpen={confirmWaiveOpen}
+        title="Permanently Waive Failure?"
+        description="Marks this settlement failure as waived and writes an immutable audit log entry."
+        itemName={
+          waiveTarget
+            ? `Ride ${waiveTarget.rideId.slice(0, 8)} · ₹${waiveTarget.amount.toFixed(2)}`
+            : undefined
+        }
+        confirmText="Waive Failure"
+        variant="danger"
+        loading={waiveMutation.isPending}
+        onConfirm={handleConfirmWaive}
+        onCancel={() => setConfirmWaiveOpen(false)}
+      />
+
+      <PricingSuccessModal
+        isOpen={Boolean(successInfo)}
+        onClose={() => setSuccessInfo(null)}
+        onPrimaryAction={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        message={successInfo?.message}
+        primaryButtonText="Done"
       />
     </PageWrapper>
   )

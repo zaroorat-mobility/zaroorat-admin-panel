@@ -1,413 +1,416 @@
-import React, { useEffect, useState } from 'react'
-import { Card, CardContent } from '@/shared/components/ui/Card'
-import { Input } from '@/shared/components/ui/Input'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Activity, KeyRound, MapPin, Pencil, ShieldCheck } from 'lucide-react'
+import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { Button } from '@/shared/components/ui/Button'
+import { SectionCard, StatusPill } from '@/shared/components/executive'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useToast } from '@/shared/context/toast'
-import { useMapSettings, useTestMapProvider, useUpdateMapSettings } from '@/modules/platform/system-settings/hooks'
-import type { MapProviderName } from '@/modules/platform/system-settings/types'
+import { useAuthStore } from '@/store/auth.store'
+import { usePlatformPageActions } from '@/modules/platform/layout/platform-page-context'
 import {
   ConfiguredBadge,
   MASKED_SECRET,
-  SecretField,
-  SettingFieldRow,
   SettingsError,
-  SettingsFormActions,
   SettingsLoading,
+  SettingsSectionRail,
   secretForUpdate,
+  type SettingsSectionRailItem,
 } from '@/modules/platform/system-settings/components'
-import { MapStudioPreview, MapTestConsole } from '../components'
-import { Globe, Cpu } from 'lucide-react'
+import { useMapSettings, useUpdateMapSettings } from '@/modules/platform/system-settings/hooks'
+import {
+  MapSettingsEditModal,
+  MapStudioPreview,
+  MapTestConsole,
+  type MapCredentialsDraft,
+} from '../components'
 
-const PROVIDER_METADATA: Record<MapProviderName, { label: string; badge: string; hint: string }> = {
-  google: {
-    label: 'Google Maps Platform',
-    badge: 'Primary / Recommended',
-    hint: 'Worldwide tile coverage, satellite view imagery, real-time routing, and global place geocoding.',
-  },
-  mappls: {
-    label: 'Mappls (MapmyIndia)',
-    badge: 'House-Level GIS',
-    hint: 'Advanced Indian house-number level GIS and door-to-door navigation.',
-  },
+type MapSection = 'credentials' | 'capabilities' | 'diagnostics'
+
+interface MapCredentialRow {
+  id: string
+  label: string
+  description: string
+  value: string
+  configuredBadge?: boolean
 }
 
-/**
- * What the platform routes through each provider. Mirrors the backend
- * DEFAULT_PROVIDER_CAPABILITIES; it is declared support, not a live probe, so it
- * is labelled as such. Use the Health Probe tab to test a provider for real.
- */
-const PROVIDER_CAPABILITIES: Record<MapProviderName, string[]> = {
-  google: ['Autocomplete', 'Geocoding', 'Reverse geocoding', 'Routing', 'Distance matrix', 'Snap to road'],
-  mappls: ['Autocomplete', 'Geocoding', 'Reverse geocoding', 'Routing', 'Distance matrix', 'Snap to road'],
+interface MapCapabilityRow {
+  id: string
+  label: string
+  category: string
+  status: string
+  tone: 'blue' | 'emerald' | 'slate'
 }
 
-const PROVIDERS: MapProviderName[] = ['google', 'mappls']
-
-type ProviderForm = {
-  apiKey: string
-  restApiKey: string
-  clientId: string
-  clientSecret: string
-  clientSdkKey: string
-  baseUrl: string
-}
-
-const emptyProvider = (): ProviderForm => ({
-  apiKey: '',
-  restApiKey: '',
-  clientId: '',
-  clientSecret: '',
-  clientSdkKey: '',
-  baseUrl: '',
-})
+const GOOGLE_CAPABILITIES = [
+  'Places Autocomplete',
+  'Place Details Lookup',
+  'Forward Geocoding',
+  'Reverse Geocoding',
+  'Directions & Route Polyline',
+  'Distance Matrix',
+  'Snap to Road',
+]
 
 export const MapSettingsPage: React.FC = () => {
+  const { user } = useAuthStore()
+  const canWrite = hasPermission(user, 'settings:write')
   const { data, isLoading, isError } = useMapSettings()
-  const { mutate: save, isPending } = useUpdateMapSettings()
-  const { mutate: test, isPending: isTesting } = useTestMapProvider()
-  const { success, error } = useToast()
-  const [primaryProvider, setPrimaryProvider] = useState<MapProviderName>('google')
-  const [providers, setProviders] = useState<Record<MapProviderName, ProviderForm>>({
-    google: emptyProvider(),
-    mappls: emptyProvider(),
-  })
+  const { mutateAsync: saveAsync, isPending } = useUpdateMapSettings()
+  const { error } = useToast()
 
-  useEffect(() => {
-    if (!data) return
-    const activeKey = (data.primaryProvider === 'mappls' ? 'mappls' : 'google') as MapProviderName
-    setPrimaryProvider(activeKey)
-    setProviders({
-      google: {
-        apiKey: data.providers.google?.configured ? MASKED_SECRET : '',
-        restApiKey: '',
-        clientId: '',
-        clientSecret: '',
-        clientSdkKey: '',
-        baseUrl: data.providers.google?.baseUrl ?? '',
-      },
-      mappls: {
-        apiKey: '',
-        restApiKey: data.providers.mappls?.configured ? MASKED_SECRET : '',
-        clientId: '',
-        clientSecret: '',
-        clientSdkKey: '',
-        baseUrl: data.providers.mappls?.baseUrl ?? '',
-      },
-    })
+  const [activeSection, setActiveSection] = useState<MapSection>('credentials')
+  const [editModalOpen, setEditModalOpen] = useState(false)
+  const [liveDraft, setLiveDraft] = useState<MapCredentialsDraft | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
+
+  const savedDraft = useMemo<MapCredentialsDraft | null>(() => {
+    if (!data) return null
+    return {
+      apiKey: data.providers.google?.configured ? MASKED_SECRET : '',
+      clientSdkKey: '',
+      baseUrl: data.providers.google?.baseUrl ?? '',
+    }
   }, [data])
 
-  const updateProvider = (name: MapProviderName, patch: Partial<ProviderForm>) => {
-    setProviders((prev) => ({ ...prev, [name]: { ...prev[name], ...patch } }))
-  }
+  useEffect(() => {
+    setLiveDraft(null)
+  }, [data])
 
-  const handleSave = () => {
-    const active = providers[primaryProvider]
-    const providersPayload =
-      primaryProvider === 'mappls'
-        ? {
-            mappls: {
-              restApiKey: secretForUpdate(
-                active.restApiKey,
-                data?.providers.mappls?.configured ? MASKED_SECRET : '',
-              ),
-              clientId: active.clientId || undefined,
-              clientSecret: secretForUpdate(
-                active.clientSecret,
-                data?.providers.mappls?.configured ? MASKED_SECRET : '',
-              ),
-              clientSdkKey: active.clientSdkKey || undefined,
-              baseUrl: active.baseUrl || undefined,
-            },
-          }
-        : {
+  const currentDraft = liveDraft ?? savedDraft
+
+  const openEdit = useCallback(() => {
+    if (!canWrite) return
+    setEditModalOpen(true)
+  }, [canWrite])
+
+  const headerActions = useMemo(() => {
+    if (isLoading || isError || !data) return null
+    return (
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        disabled={!canWrite}
+        onClick={openEdit}
+        icon={<Pencil className="w-3.5 h-3.5" />}
+      >
+        Edit Credentials
+      </Button>
+    )
+  }, [canWrite, data, isError, isLoading, openEdit])
+  usePlatformPageActions(headerActions)
+
+  const handleSave = useCallback(
+    async (values: MapCredentialsDraft) => {
+      if (!savedDraft) return
+      try {
+        const updated = await saveAsync({
+          primaryProvider: 'google',
+          expectedVersion: data?.version,
+          providers: {
             google: {
-              apiKey: secretForUpdate(
-                active.apiKey,
-                data?.providers.google?.configured ? MASKED_SECRET : '',
-              ),
-              clientSdkKey: active.clientSdkKey || undefined,
-              baseUrl: active.baseUrl || undefined,
+              apiKey: secretForUpdate(values.apiKey, savedDraft.apiKey),
+              clientSdkKey: values.clientSdkKey.trim() || undefined,
+              baseUrl: values.baseUrl.trim() || undefined,
             },
-          }
+          },
+        })
+        setLiveDraft({
+          apiKey: updated.providers.google?.configured ? MASKED_SECRET : '',
+          clientSdkKey: '',
+          baseUrl: updated.providers.google?.baseUrl ?? '',
+        })
+        setEditModalOpen(false)
+        setSuccessNotice({
+          title: 'Map Settings Saved',
+          message: 'Google Maps Platform API credentials and endpoint configuration updated.',
+        })
+      } catch (err) {
+        error('Save failed', err instanceof Error ? err.message : 'Could not save settings')
+        throw err
+      }
+    },
+    [data?.version, savedDraft, saveAsync, error],
+  )
 
-    save(
+  const credentialRows: MapCredentialRow[] = useMemo(() => {
+    if (!currentDraft || !data) return []
+    const configured = Boolean(data.providers.google?.configured)
+    return [
       {
-        primaryProvider,
-        expectedVersion: data?.version,
-        providers: providersPayload,
+        id: 'apiKey',
+        label: 'Server API Key (Private)',
+        description: 'Backend-only key for Directions, Geocoding, and Places API',
+        value: '',
+        configuredBadge: configured,
       },
       {
-        onSuccess: () => {
-          setProviders((prev) => ({
-            ...prev,
-            [primaryProvider]: {
-              ...prev[primaryProvider],
-              apiKey:
-                primaryProvider !== 'mappls' && data?.providers[primaryProvider].configured
-                  ? MASKED_SECRET
-                  : '',
-              restApiKey:
-                primaryProvider === 'mappls' && data?.providers.mappls.configured
-                  ? MASKED_SECRET
-                  : '',
-              clientId: '',
-              clientSecret:
-                primaryProvider === 'mappls' && data?.providers.mappls.configured
-                  ? MASKED_SECRET
-                  : '',
-              clientSdkKey: '',
-            },
-          }))
-          success('Settings saved', `Active map provider set to ${PROVIDER_METADATA[primaryProvider].label}.`)
-        },
-        onError: (err) =>
-          error('Save failed', err instanceof Error ? err.message : 'Could not save settings'),
+        id: 'clientSdkKey',
+        label: 'Client SDK Key (Browser)',
+        description: 'HTTP-referrer-restricted publishable key for web map tiles',
+        value: configured ? 'Write-only (stored)' : 'Not configured',
       },
-    )
-  }
+      {
+        id: 'baseUrl',
+        label: 'Base URL Override',
+        description: 'Optional enterprise proxy or gateway URL',
+        value: currentDraft.baseUrl || 'https://maps.googleapis.com/maps/api (Default)',
+      },
+    ]
+  }, [currentDraft, data])
 
-  const handleTest = () => {
-    const provider = providers[primaryProvider]
-    test(
+  const capabilityRows: MapCapabilityRow[] = useMemo(
+    () => [
       {
-        providerName: primaryProvider,
-        ...(provider.apiKey ? { apiKey: provider.apiKey } : {}),
-        ...(provider.restApiKey ? { restApiKey: provider.restApiKey } : {}),
-        ...(provider.clientId ? { clientId: provider.clientId } : {}),
-        ...(provider.clientSecret ? { clientSecret: provider.clientSecret } : {}),
-        ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
+        id: 'policy-engine',
+        label: 'Active Provider Policy',
+        category: 'Policy',
+        status: 'Google Maps Exclusive',
+        tone: 'blue',
       },
       {
-        onSuccess: (result) =>
-          result.ok
-            ? success('Test passed', result.message)
-            : error('Test failed', result.message),
-        onError: (err) =>
-          error('Test failed', err instanceof Error ? err.message : 'Could not test provider'),
+        id: 'policy-attribution',
+        label: 'Attribution',
+        category: 'Policy',
+        status: '© Google',
+        tone: 'slate',
       },
-    )
-  }
+      {
+        id: 'policy-fallback',
+        label: 'Fallback Policy',
+        category: 'Policy',
+        status: 'Single Engine',
+        tone: 'slate',
+      },
+      ...GOOGLE_CAPABILITIES.map((cap, idx) => ({
+        id: `cap-${idx}`,
+        label: cap,
+        category: 'GIS API',
+        status: 'Supported',
+        tone: 'emerald' as const,
+      })),
+    ],
+    [],
+  )
 
   if (isLoading) return <SettingsLoading />
-  if (isError || !data) return <SettingsError />
+  if (isError || !data || !currentDraft) return <SettingsError />
 
-  const active = providers[primaryProvider]
+  const leftNavItems: SettingsSectionRailItem<MapSection>[] = [
+    { id: 'credentials', label: 'Google Maps Keys', icon: KeyRound, count: credentialRows.length },
+    { id: 'capabilities', label: 'Capabilities & Policy', icon: ShieldCheck, count: GOOGLE_CAPABILITIES.length },
+    { id: 'diagnostics', label: 'Probe & Geocode Test', icon: Activity },
+  ]
+
+  const centerMeta: Record<MapSection, { title: string; subtitle: string; icon: React.ReactNode }> = {
+    credentials: {
+      title: 'Google Maps Platform Credentials',
+      subtitle: 'Configure server-side routing/places credentials, browser tile SDK key, and proxy URL.',
+      icon: <KeyRound className="w-4 h-4" />,
+    },
+    capabilities: {
+      title: 'Engine Capabilities & Routing Policy',
+      subtitle: 'Declared capabilities and security isolation policy for the exclusive Google Maps engine.',
+      icon: <ShieldCheck className="w-4 h-4" />,
+    },
+    diagnostics: {
+      title: 'Live Health Probe & Geocode Console',
+      subtitle: 'Verify Google Maps API connectivity, test forward geocoding, and inspect public SDK config.',
+      icon: <Activity className="w-4 h-4" />,
+    },
+  }
+
+  const credentialColumns: DataTableColumn<MapCredentialRow>[] = [
+    {
+      key: 'label',
+      label: 'Credential',
+      align: 'left',
+      render: (_val: string, row) => (
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+            <KeyRound className="w-3.5 h-3.5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate">{row.label}</p>
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+              {row.description}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'value',
+      label: 'Current Status',
+      align: 'left',
+      render: (val: string, row) =>
+        row.configuredBadge !== undefined ? (
+          <ConfiguredBadge configured={row.configuredBadge} />
+        ) : (
+          <span className="text-xs font-bold font-mono text-slate-900 dark:text-white">{val}</span>
+        ),
+    },
+    {
+      key: 'id',
+      label: 'Actions',
+      align: 'right',
+      render: () => (
+        <div
+          className="inline-flex items-center justify-end"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canWrite}
+            onClick={openEdit}
+            icon={<Pencil className="w-3.5 h-3.5" />}
+          >
+            Edit
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  const capabilityColumns: DataTableColumn<MapCapabilityRow>[] = [
+    {
+      key: 'label',
+      label: 'Capability / Rule',
+      align: 'left',
+      render: (val: string) => (
+        <span className="text-xs font-bold text-[#1F2B6D] dark:text-white">{val}</span>
+      ),
+    },
+    {
+      key: 'category',
+      label: 'Category',
+      align: 'center',
+      render: (val: string) => <StatusPill label={val} tone="blue" showDot={false} />,
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      align: 'right',
+      render: (val: string, row) => (
+        <StatusPill label={val} tone={row.tone} showDot={false} />
+      ),
+    },
+  ]
+
+  const currentMeta = centerMeta[activeSection]
 
   return (
-    <div className="space-y-6 w-full pb-10">
-      {/* TOP CARD: Active Provider Tile Selector */}
-      <Card className="premium-card">
-        <CardContent className="p-6 space-y-4">
-          <SettingFieldRow
-            label="Active Map Provider"
-            hint="Select the primary engine for route distance, fare calculation, address search, and ETAs. System policy requires exactly ONE active provider."
+    <>
+      <div className="w-full grid grid-cols-1 lg:grid-cols-[215px_minmax(0,1fr)_360px] xl:grid-cols-[225px_minmax(0,1fr)_440px] gap-5 items-start">
+        {/* Column 1: Inner Vertical Sub-Section Rail */}
+        <SettingsSectionRail
+          items={leftNavItems}
+          activeId={activeSection}
+          onSelect={(sec) => setActiveSection(sec)}
+        />
+
+        {/* Column 2: Focused Google Maps Studio Card */}
+        <div className="min-w-0 space-y-4">
+          <SectionCard
+            title={currentMeta.title}
+            subtitle={currentMeta.subtitle}
+            icon={currentMeta.icon}
+            hideDividers
+            className="rounded-2xl"
+            bodyClassName={activeSection === 'diagnostics' ? 'p-5 pt-4 space-y-4' : 'p-0'}
+            headerRight={
+              <div className="flex flex-wrap items-center gap-2">
+                <ConfiguredBadge configured={Boolean(data.providers.google?.configured)} />
+                <StatusPill label="Google Maps Only" tone="blue" showDot={false} />
+                <StatusPill label={`v${data.version}`} tone="slate" showDot={false} />
+              </div>
+            }
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-              {PROVIDERS.map((name) => {
-                const meta = PROVIDER_METADATA[name]
-                const isSelected = primaryProvider === name
-                const isConfigured = data.providers[name]?.configured ?? false
-
-                return (
-                  <div
-                    key={name}
-                    onClick={() => setPrimaryProvider(name)}
-                    className={`p-4 rounded-xl border transition-all cursor-pointer select-none space-y-2 relative ${
-                      isSelected
-                        ? 'border-primary bg-primary/5 dark:bg-primary/10 shadow-sm ring-2 ring-primary/10'
-                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-slate-900'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name="primaryProvider"
-                          value={name}
-                          checked={isSelected}
-                          onChange={() => setPrimaryProvider(name)}
-                          className="accent-primary cursor-pointer"
-                        />
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          {meta.label}
-                        </span>
-                      </div>
-                      <ConfiguredBadge configured={isConfigured} />
+            {activeSection === 'credentials' && (
+              <>
+                <div className="px-5 pt-3 pb-2">
+                  <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/50 bg-blue-50/60 dark:bg-blue-950/20 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MapPin className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400 shrink-0" />
+                      <span className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate">
+                        Exclusive GIS Engine: Google Maps Platform
+                      </span>
                     </div>
-
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                      {meta.hint}
-                    </p>
-
-                    <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider text-primary">
-                      {meta.badge}
-                    </span>
+                    <StatusPill label="Active" tone="emerald" pulse />
                   </div>
-                )
-              })}
-            </div>
-          </SettingFieldRow>
-        </CardContent>
-      </Card>
-
-      {/* DYNAMIC 2-COLUMN GRID LAYOUT */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* LEFT COLUMN: Credentials & Provider Configuration (5 cols) */}
-        <div className="xl:col-span-5 space-y-6">
-          <Card className="premium-card">
-            <CardContent className="p-6 space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-primary" />
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    {PROVIDER_METADATA[primaryProvider].label} Credentials & Keys
-                  </h3>
                 </div>
-                <ConfiguredBadge configured={data.providers[primaryProvider].configured} />
+
+                <DataTable
+                  key="credentials"
+                  columns={credentialColumns}
+                  data={credentialRows}
+                  rowIdKey="id"
+                  pageSizeOptions={[20]}
+                  hideToolbar
+                  hidePagination
+                  compact
+                  onRowClick={openEdit}
+                  className="border-0 rounded-none shadow-none"
+                />
+              </>
+            )}
+
+            {activeSection === 'capabilities' && (
+              <div className="pt-2">
+                <DataTable
+                  key="capabilities"
+                  columns={capabilityColumns}
+                  data={capabilityRows}
+                  rowIdKey="id"
+                  pageSizeOptions={[20]}
+                  hideToolbar
+                  hidePagination
+                  compact
+                  className="border-0 rounded-none shadow-none"
+                />
               </div>
+            )}
 
-              {primaryProvider === 'mappls' ? (
-                <div className="space-y-4">
-                  <SecretField
-                    label="REST API Key"
-                    value={active.restApiKey}
-                    onChange={(v) => updateProvider('mappls', { restApiKey: v })}
-                    configured={data.providers.mappls.configured}
-                    hint="Obtained from auth.mappls.com/console → Credentials."
-                  />
-
-                  <SettingFieldRow
-                    label="OAuth Client ID (Optional)"
-                    hint="Only required if using OAuth 2.0 authentication instead of REST key."
-                  >
-                    <Input
-                      type="text"
-                      value={active.clientId}
-                      onChange={(e) => updateProvider('mappls', { clientId: e.target.value })}
-                      placeholder="Enter Mappls OAuth Client ID"
-                      autoComplete="off"
-                    />
-                  </SettingFieldRow>
-
-                  <SecretField
-                    label="OAuth Client Secret (Optional)"
-                    value={active.clientSecret}
-                    onChange={(v) => updateProvider('mappls', { clientSecret: v })}
-                    configured={data.providers.mappls.configured}
-                    hint="Do not combine REST API key with OAuth credentials."
-                  />
-                </div>
-              ) : (
-                <SecretField
-                  label="Server API Key (Private)"
-                  value={active.apiKey}
-                  onChange={(v) => updateProvider(primaryProvider, { apiKey: v })}
-                  configured={data.providers[primaryProvider].configured}
-                  hint="Server-side API key used for backend routing, distance matrix, and geocoding probes."
-                />
-              )}
-
-              <SettingFieldRow
-                label="Client SDK Key — Served to Browsers"
-                hint="Publishable SDK key for rendering map tiles in web and mobile apps. Non-secret publishable key."
-              >
-                <Input
-                  type="text"
-                  value={active.clientSdkKey}
-                  onChange={(e) => updateProvider(primaryProvider, { clientSdkKey: e.target.value })}
-                  placeholder="Leave blank to keep stored publishable SDK key"
-                  autoComplete="off"
-                />
-              </SettingFieldRow>
-
-              <SettingFieldRow
-                label="Base URL Endpoint Override"
-                hint="Custom endpoint Base URL if using a private enterprise proxy or staging environment."
-              >
-                <Input
-                  value={active.baseUrl}
-                  onChange={(e) => updateProvider(primaryProvider, { baseUrl: e.target.value })}
-                  placeholder={
-                    primaryProvider === 'google'
-                      ? 'e.g. https://maps.googleapis.com/maps/api (Optional)'
-                      : 'e.g. https://route.mappls.com/route/direction (Optional)'
-                  }
-                />
-              </SettingFieldRow>
-
-              <SettingsFormActions
-                onSave={handleSave}
-                isSaving={isPending}
-                onTest={handleTest}
-                isTesting={isTesting}
-                testLabel={`Test ${PROVIDER_METADATA[primaryProvider].label}`}
+            {activeSection === 'diagnostics' && (
+              <MapTestConsole
+                embedded
+                primaryProvider="google"
+                activeCredentials={{
+                  apiKey: currentDraft.apiKey,
+                  baseUrl: currentDraft.baseUrl,
+                }}
               />
-            </CardContent>
-          </Card>
-
-          {/* Provider Capability Overview Card */}
-          <Card className="premium-card bg-slate-50/50 dark:bg-slate-900/50">
-            <CardContent className="p-5 space-y-3">
-              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                {PROVIDER_METADATA[primaryProvider].label} — declared capabilities
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                What the platform routes through this provider. Not a live status check — run the
-                Health Probe to test it.
-              </p>
-              <div className="space-y-2.5 text-xs">
-                {PROVIDER_CAPABILITIES[primaryProvider].map((capability) => (
-                  <div
-                    key={capability}
-                    className="flex items-center justify-between py-1 border-b border-slate-200/60 dark:border-slate-800 last:border-0"
-                  >
-                    <span className="text-slate-500">{capability}</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300">Supported</span>
-                  </div>
-                ))}
-                <div className="flex items-center justify-between py-1">
-                  <span className="text-slate-500">Fallback policy</span>
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    None — single active provider
-                  </span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+            )}
+          </SectionCard>
         </div>
 
-        {/* RIGHT COLUMN: Interactive Live Map Studio & Probe Test Console (7 cols) */}
-        <div className="xl:col-span-7 space-y-6">
-          {/* Interactive Map Studio Preview */}
-          <Card className="premium-card">
-            <CardContent className="p-5 space-y-4">
-              <div className="space-y-1">
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-primary" /> Interactive Map Preview & Tile Studio
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Live tile preview, style switcher, draggable pickup/dropoff pins, and distance calculation simulator.
-                </p>
-              </div>
-              <div className="h-[480px]">
-                <MapStudioPreview providerName={primaryProvider} />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* SDK Probe & Test Console */}
-          <MapTestConsole
-            primaryProvider={primaryProvider}
-            activeCredentials={{
-              apiKey: active.apiKey,
-              restApiKey: active.restApiKey,
-              clientId: active.clientId,
-              clientSecret: active.clientSecret,
-              baseUrl: active.baseUrl,
-            }}
-          />
+        {/* Column 3: Sticky Right Interactive Google Map Studio */}
+        <div className="lg:sticky lg:top-4">
+          <MapStudioPreview />
         </div>
       </div>
-    </div>
+
+      <MapSettingsEditModal
+        isOpen={editModalOpen}
+        values={currentDraft}
+        googleConfigured={Boolean(data.providers.google?.configured)}
+        isPending={isPending}
+        onClose={() => setEditModalOpen(false)}
+        onSubmit={handleSave}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+      />
+    </>
   )
 }
 

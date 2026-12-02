@@ -48,5 +48,8 @@ export interface RefundRequest extends BaseEntity {
   notes?: string
   approvalLevel: RefundApprovalLevel
   refundSource: RefundSource
+  purpose?: string
+  isGatewayRefundable?: boolean
+  remainingRefundable?: number
   timeline: RefundTimelineEvent[]
 }

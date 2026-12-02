@@ -32,18 +32,21 @@ function isAuthAttempt(url: string): boolean {
 export const responseErrorInterceptor = async (error: AxiosError): Promise<AxiosResponse | never> => {
   const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
 
-  if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+  if (error.response?.status === 401 && originalRequest) {
     const url = originalRequest.url ?? ''
     if (!isAuthAttempt(url)) {
-      originalRequest._retry = true
-      const newToken = await refreshSession({ force: true })
-      if (newToken) {
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${newToken}`
+      if (!originalRequest._retry) {
+        originalRequest._retry = true
+        const newToken = await refreshSession({ force: true })
+        if (newToken) {
+          if (originalRequest.headers) {
+            originalRequest.headers.Authorization = `Bearer ${newToken}`
+          }
+          const { default: apiClient } = await import('./axios')
+          return apiClient.request(originalRequest)
         }
-        const { default: apiClient } = await import('./axios')
-        return apiClient.request(originalRequest)
       }
+      useAuthStore.getState().clearCredentials()
     }
   }
 

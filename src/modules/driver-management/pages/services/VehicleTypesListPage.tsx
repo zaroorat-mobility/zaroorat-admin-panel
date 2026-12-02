@@ -1,8 +1,21 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { Button, IconButton } from '@/shared/components/ui/Button'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import { APP_CONFIG } from '@/app/config'
 import { VehicleTypeModal, type VehicleTypeFormData } from './VehicleTypeModal'
@@ -12,7 +25,6 @@ import {
   Car,
   Bike,
   Plus,
-  RefreshCw,
   Edit2,
   Trash2,
   Power,
@@ -26,6 +38,7 @@ import {
   Snowflake,
   Wind,
   CheckCircle2,
+  MapPin,
 } from 'lucide-react'
 
 export interface VehicleTypeItem {
@@ -47,6 +60,59 @@ export interface VehicleTypeItem {
   perKmRate?: number | null
 }
 
+type ServiceTab = 'all' | 'ac' | 'non_ac' | 'other'
+
+function classifyVehicleService(item: VehicleTypeItem): 'ac' | 'non_ac' | 'other' {
+  const code = (item.code || '').toUpperCase()
+  const cat = (item.category || '').toLowerCase()
+  if (cat === 'bike' || cat === 'auto' || code.includes('BIKE') || code.includes('AUTO')) {
+    return 'other'
+  }
+  if (item.hasAc || (item.badge && item.badge.toUpperCase() === 'AC') || code.includes('_AC')) {
+    return 'ac'
+  }
+  return 'non_ac'
+}
+
+function resolveCategoryKey(item: VehicleTypeItem): 'bike' | 'auto' | 'car' {
+  const code = (item.code || '').toUpperCase()
+  const cat = (item.category || '').toLowerCase()
+  if (code.includes('BIKE') || cat === 'bike') return 'bike'
+  if (code.includes('AUTO') || cat === 'auto') return 'auto'
+  return 'car'
+}
+
+function resolveCategoryLabel(item: VehicleTypeItem): string {
+  const key = resolveCategoryKey(item)
+  if (key === 'bike') return 'Bike'
+  if (key === 'auto') return 'Auto'
+  return 'Cab / Car'
+}
+
+function resolveBadge(item: VehicleTypeItem): string | null {
+  const code = (item.code || '').toUpperCase()
+  const key = resolveCategoryKey(item)
+  if (key === 'bike' || key === 'auto') {
+    if (item.badge && item.badge !== 'AC' && item.badge !== 'NON AC') {
+      return item.badge
+    }
+    return null
+  }
+  if (item.badge) return item.badge
+  if (item.hasAc || code.includes('_AC')) return 'AC'
+  if (code.includes('NON_AC')) return 'NON AC'
+  return null
+}
+
+function resolveImage(item: VehicleTypeItem): string | null {
+  if (!item.imageUrl) return null
+  if (item.imageUrl.startsWith('http') || item.imageUrl.startsWith('data:')) {
+    return item.imageUrl
+  }
+  const apiHost = APP_CONFIG.api.baseUrl.replace(/\/api\/v1\/?$/, '')
+  return `${apiHost}${item.imageUrl.startsWith('/') ? '' : '/'}${item.imageUrl}`
+}
+
 const VehicleImageThumbnail: React.FC<{
   src: string | null
   alt: string
@@ -58,7 +124,7 @@ const VehicleImageThumbnail: React.FC<{
   alt,
   category,
   className = 'w-full h-full object-contain p-0.5',
-  fallbackClassName = 'w-4 h-4 text-slate-400',
+  fallbackClassName = 'w-4 h-4 text-[#1F2B6D] dark:text-blue-400',
 }) => {
   const [error, setError] = useState(false)
 
@@ -92,11 +158,18 @@ export const VehicleTypesListPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null)
   const [selectedService, setSelectedService] = useState<VehicleTypeFormData | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [toggleConfirmItem, setToggleConfirmItem] = useState<VehicleTypeItem | null>(null)
+  const [toggling, setToggling] = useState(false)
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<VehicleTypeItem | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('table')
   const [reordering, setReordering] = useState(false)
-  const [filterTab, setFilterTab] = useState<'all' | 'ac' | 'non_ac' | 'other'>('all')
+  const [filterTab, setFilterTab] = useState<ServiceTab>('all')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const fetchServices = async () => {
     setLoading(true)
@@ -111,6 +184,7 @@ export const VehicleTypesListPage: React.FC = () => {
       const data = response.data?.data || response.data || []
       const sorted = [...data].sort((a, b) => a.displayOrder - b.displayOrder)
       setServices(sorted)
+      setLastUpdated(formatExecutiveTimestamp())
     } catch (err: any) {
       setError(err?.message || 'Failed to load vehicle services.')
     } finally {
@@ -119,115 +193,66 @@ export const VehicleTypesListPage: React.FC = () => {
   }
 
   useEffect(() => {
-    fetchServices()
+    void fetchServices()
   }, [])
 
-  // Resolve category intelligently
-  const resolveCategoryLabel = (item: VehicleTypeItem) => {
-    const code = (item.code || '').toUpperCase()
-    const cat = (item.category || '').toLowerCase()
-    if (code.includes('BIKE') || cat === 'bike') return 'Bike'
-    if (code.includes('AUTO') || cat === 'auto') return 'Auto'
-    return 'Cab / Car'
-  }
-
-  // Resolve badge label
-  const resolveBadge = (item: VehicleTypeItem) => {
-    const code = (item.code || '').toUpperCase()
-    const cat = (item.category || '').toLowerCase()
-    const isTwoWheelerOrAuto =
-      code.includes('BIKE') || cat === 'bike' || code.includes('AUTO') || cat === 'auto'
-
-    // Bikes and Autos never carry AC or NON AC tags
-    if (isTwoWheelerOrAuto) {
-      if (item.badge && item.badge !== 'AC' && item.badge !== 'NON AC') {
-        return item.badge
-      }
-      return null
-    }
-
-    if (item.badge) return item.badge
-    if (item.hasAc || code.includes('_AC')) return 'AC'
-    if (code.includes('NON_AC')) return 'NON AC'
-    return null
-  }
-
-  // Consistent stats matching the dashboard
   const stats = useMemo(() => {
-    const total = services.length
-    const active = services.filter((s) => s.isActive).length
-    const other = services.filter(
-      (s) =>
-        s.category === 'bike' ||
-        s.category === 'auto' ||
-        (s.code && (s.code.includes('BIKE') || s.code.includes('AUTO'))),
-    ).length
-    const ac = services.filter(
-      (s) =>
-        !s.code.includes('BIKE') &&
-        !s.code.includes('AUTO') &&
-        s.category !== 'bike' &&
-        s.category !== 'auto' &&
-        (s.hasAc || (s.badge && s.badge.toUpperCase() === 'AC') || s.code.includes('_AC')),
-    ).length
-    const nonAc = services.filter(
-      (s) =>
-        !s.code.includes('BIKE') &&
-        !s.code.includes('AUTO') &&
-        s.category !== 'bike' &&
-        s.category !== 'auto' &&
-        (!s.hasAc || s.badge === 'NON AC' || s.code.includes('NON_AC')),
-    ).length
-    return { total, active, ac, nonAc, other }
+    let ac = 0
+    let nonAc = 0
+    let other = 0
+    for (const s of services) {
+      const kind = classifyVehicleService(s)
+      if (kind === 'ac') ac += 1
+      else if (kind === 'non_ac') nonAc += 1
+      else other += 1
+    }
+    return { total: services.length, ac, nonAc, other }
   }, [services])
 
-  // Filter services by selected ride tab (All / AC Rides / Non-AC Rides / Other)
-  const displayedServices = useMemo(() => {
-    if (filterTab === 'all') return services
-    if (filterTab === 'other') {
-      return services.filter(
-        (s) =>
-          s.category === 'bike' ||
-          s.category === 'auto' ||
-          (s.code && (s.code.includes('BIKE') || s.code.includes('AUTO'))),
-      )
-    }
-    if (filterTab === 'ac') {
-      return services.filter(
-        (s) =>
-          !s.code.includes('BIKE') &&
-          !s.code.includes('AUTO') &&
-          s.category !== 'bike' &&
-          s.category !== 'auto' &&
-          (s.hasAc || (s.badge && s.badge.toUpperCase() === 'AC') || s.code.includes('_AC')),
-      )
-    }
-    if (filterTab === 'non_ac') {
-      return services.filter(
-        (s) =>
-          !s.code.includes('BIKE') &&
-          !s.code.includes('AUTO') &&
-          s.category !== 'bike' &&
-          s.category !== 'auto' &&
-          (!s.hasAc || s.badge === 'NON AC' || s.code.includes('NON_AC')),
-      )
-    }
-    return services
-  }, [services, filterTab])
+  const hasFilters = Boolean(search.trim() || statusFilter !== 'all' || categoryFilter !== 'all')
+  const canReorder = filterTab === 'all' && !hasFilters
 
-  const handleToggle = async (item: VehicleTypeItem) => {
+  const displayedServices = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return services.filter((item) => {
+      if (filterTab !== 'all' && classifyVehicleService(item) !== filterTab) return false
+      if (statusFilter === 'active' && !item.isActive) return false
+      if (statusFilter === 'inactive' && item.isActive) return false
+      if (categoryFilter !== 'all' && resolveCategoryKey(item) !== categoryFilter) return false
+
+      if (q) {
+        const hay = [item.name, item.code, item.description, item.badge, resolveCategoryLabel(item)]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [services, filterTab, search, statusFilter, categoryFilter])
+
+  const handleConfirmToggle = async () => {
+    if (!toggleConfirmItem) return
+    const item = toggleConfirmItem
     try {
+      setToggling(true)
       await api.patch(API_ENDPOINTS.vehicleTypes.toggle(item.id))
       const willBeActive = !item.isActive
       setServices((prev) =>
         prev.map((s) => (s.id === item.id ? { ...s, isActive: willBeActive } : s)),
       )
-      toast.success(
-        willBeActive ? 'Service Activated' : 'Service Deactivated',
-        `"${item.name}" is now ${willBeActive ? 'available' : 'hidden'} in mobile apps.`,
-      )
+      setToggleConfirmItem(null)
+      setSuccessNotice({
+        title: willBeActive ? 'Fleet Service Activated' : 'Fleet Service Deactivated',
+        message: `"${item.name}" is now ${willBeActive ? 'available' : 'hidden'} in mobile apps.`,
+      })
     } catch (err: any) {
-      toast.error('Action Failed', err?.response?.data?.message || err?.message || 'Failed to toggle service status.')
+      toast.error(
+        'Action Failed',
+        err?.response?.data?.message || err?.message || 'Failed to toggle service status.',
+      )
+    } finally {
+      setToggling(false)
     }
   }
 
@@ -236,20 +261,26 @@ export const VehicleTypesListPage: React.FC = () => {
     try {
       setDeleting(true)
       await api.delete(API_ENDPOINTS.vehicleTypes.delete(deleteConfirmItem.id))
+      const deletedName = deleteConfirmItem.name
       setServices((prev) => prev.filter((s) => s.id !== deleteConfirmItem.id))
-      toast.success(
-        'Service Deleted',
-        `"${deleteConfirmItem.name}" has been permanently removed.`,
-      )
       setDeleteConfirmItem(null)
+      setSuccessNotice({
+        title: 'Fleet Service Deleted',
+        message: `"${deletedName}" has been permanently removed from the catalog.`,
+      })
     } catch (err: any) {
-      toast.error('Delete Failed', err?.response?.data?.message || err?.message || 'Failed to delete service.')
+      toast.error(
+        'Delete Failed',
+        err?.response?.data?.message || err?.message || 'Failed to delete service.',
+      )
     } finally {
       setDeleting(false)
     }
   }
 
-  const handleMoveOrder = async (index: number, direction: 'up' | 'down') => {
+  const handleMoveOrder = async (itemId: string, direction: 'up' | 'down') => {
+    const index = services.findIndex((s) => s.id === itemId)
+    if (index === -1) return
     const targetIndex = direction === 'up' ? index - 1 : index + 1
     if (targetIndex < 0 || targetIndex >= services.length) return
 
@@ -272,25 +303,18 @@ export const VehicleTypesListPage: React.FC = () => {
           displayOrder: item.displayOrder,
         })),
       })
-    toast.info('Priority Order Saved', 'Fleet display order updated.')
+      toast.info('Priority Order Saved', 'Fleet display order updated.')
     } catch (err: any) {
       toast.error('Reorder Failed', 'Could not save priority order.')
       console.error('Failed to save reordering:', err)
-      fetchServices()
+      void fetchServices()
     } finally {
       setReordering(false)
     }
   }
 
   const handleEdit = (item: VehicleTypeItem) => {
-    const code = (item.code || '').toUpperCase()
-    const cat = (item.category || '').toLowerCase()
-
-    let inferredCategory = item.category || 'car'
-    if (code.includes('BIKE') || cat === 'bike') inferredCategory = 'bike'
-    else if (code.includes('AUTO') || cat === 'auto') inferredCategory = 'auto'
-    else inferredCategory = 'car'
-
+    const inferredCategory = resolveCategoryKey(item)
     const isTwoWheelerOrAuto = inferredCategory === 'bike' || inferredCategory === 'auto'
 
     let cleanBadge = item.badge || ''
@@ -326,47 +350,229 @@ export const VehicleTypesListPage: React.FC = () => {
     setIsModalOpen(true)
   }
 
-  const resolveImage = (item: VehicleTypeItem) => {
-    if (item.imageUrl) {
-      if (item.imageUrl.startsWith('http') || item.imageUrl.startsWith('data:')) {
-        return item.imageUrl
-      }
-      const apiHost = APP_CONFIG.api.baseUrl.replace(/\/api\/v1\/?$/, '')
-      return `${apiHost}${item.imageUrl.startsWith('/') ? '' : '/'}${item.imageUrl}`
-    }
-    return null
-  }
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Services', count: stats.total },
+    { id: 'ac', label: 'AC Rides', count: stats.ac },
+    { id: 'non_ac', label: 'Non-AC Rides', count: stats.nonAc },
+    { id: 'other', label: 'Other (Auto & Bike)', count: stats.other },
+  ]
+
+  const columns: DataTableColumn<VehicleTypeItem>[] = [
+    {
+      key: 'displayOrder',
+      label: 'Order',
+      sortable: true,
+      render: (_, item) => {
+        const serviceIndex = services.findIndex((s) => s.id === item.id)
+        return (
+          <div className="flex items-center gap-1 font-mono font-bold text-xs text-slate-600 dark:text-slate-300">
+            <span>#{item.displayOrder}</span>
+            <div className="flex flex-col">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void handleMoveOrder(item.id, 'up')
+                }}
+                disabled={!canReorder || serviceIndex <= 0 || reordering}
+                className="text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                title={canReorder ? 'Move up' : 'Clear filters to reorder'}
+              >
+                <ChevronUp className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void handleMoveOrder(item.id, 'down')
+                }}
+                disabled={!canReorder || serviceIndex >= services.length - 1 || reordering}
+                className="text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                title={canReorder ? 'Move down' : 'Clear filters to reorder'}
+              >
+                <ChevronDown className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'name',
+      label: 'Service',
+      sortable: true,
+      align: 'left',
+      render: (_, item) => {
+        const imgSrc = resolveImage(item)
+        const hasCustomMapIcon = Boolean(
+          item.icon && (item.icon.startsWith('http') || item.icon.startsWith('/')),
+        )
+        return (
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-[#1F2B6D]/[0.04] dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+              <VehicleImageThumbnail
+                src={imgSrc}
+                alt={item.name}
+                category={item.category}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                  {item.name}
+                </span>
+                {hasCustomMapIcon && (
+                  <span
+                    className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-[#1F2B6D]/[0.07] text-[#1F2B6D] dark:bg-slate-800 dark:text-blue-400 font-semibold"
+                    title="Custom Top-View GPS Marker Active"
+                  >
+                    <MapPin className="w-2.5 h-2.5" />
+                    Map Icon
+                  </span>
+                )}
+              </div>
+              {item.description && (
+                <span className="text-[11px] text-slate-400 truncate max-w-xs block">
+                  {item.description}
+                </span>
+              )}
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'code',
+      label: 'Code',
+      sortable: true,
+      render: (value) => (
+        <span className="font-mono font-semibold text-xs text-slate-700 dark:text-slate-300">
+          {value}
+        </span>
+      ),
+    },
+    {
+      key: 'category',
+      label: 'Category',
+      sortable: true,
+      render: (_, item) => (
+        <span className="font-medium text-xs text-slate-700 dark:text-slate-300">
+          {resolveCategoryLabel(item)}
+        </span>
+      ),
+    },
+    {
+      key: 'badge',
+      label: 'Badge',
+      align: 'center',
+      render: (_, item) => {
+        const badge = resolveBadge(item)
+        return badge ? (
+          <span className="font-semibold text-xs text-[#1F2B6D] dark:text-blue-400">
+            {badge}
+          </span>
+        ) : (
+          <span className="text-slate-400 text-[11px]">—</span>
+        )
+      },
+    },
+    {
+      key: 'passengerCapacity',
+      label: 'Seats',
+      sortable: true,
+      align: 'center',
+      render: (value) => (
+        <span className="text-xs text-slate-600 dark:text-slate-300">{value ?? 4} seats</span>
+      ),
+    },
+    {
+      key: 'isActive',
+      label: 'Status',
+      sortable: true,
+      align: 'center',
+      render: (value) => (
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 font-semibold text-xs',
+            value ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400',
+          )}
+        >
+          <span
+            className={cn(
+              'w-1.5 h-1.5 rounded-full',
+              value ? 'bg-emerald-500' : 'bg-slate-400',
+            )}
+          />
+          {value ? 'Active' : 'Inactive'}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      label: 'Actions',
+      align: 'right',
+      render: (_, item) => (
+        <div
+          className="flex items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => handleEdit(item)}
+            icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+          >
+            Edit
+          </Button>
+          <IconButton
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setToggleConfirmItem(item)}
+            title={item.isActive ? 'Deactivate' : 'Activate'}
+            className={cn(
+              'h-8 w-8',
+              item.isActive
+                ? 'text-[#1F2B6D] dark:text-blue-400'
+                : 'text-slate-400',
+            )}
+            icon={<Power className="w-3.5 h-3.5" />}
+          />
+          <IconButton
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setDeleteConfirmItem(item)}
+            title="Delete Service"
+            className="h-8 w-8 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+          />
+        </div>
+      ),
+    },
+  ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title="Fleet Services & Vehicle Types"
         description="Manage the customer app 2x4 service cards, real image assets, AC/NON AC tags, capacities, and display priority."
+        lastUpdated={lastUpdated}
+        onRefresh={() => void fetchServices()}
+        isRefreshing={loading}
         actions={
           <div className="flex items-center gap-2.5">
-            {/* Consistent Refresh Button from shared Button component */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchServices}
-              loading={loading}
-              className="text-xs font-semibold"
-              title="Refresh services"
-              icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-            >
-              Refresh
-            </Button>
-
-            {/* View Mode Toggle */}
             <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
+                className={cn(
+                  'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
                   viewMode === 'grid'
                     ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+                )}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
                 Grid
@@ -374,23 +580,23 @@ export const VehicleTypesListPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
+                className={cn(
+                  'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
                   viewMode === 'table'
                     ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+                )}
               >
                 <TableIcon className="w-3.5 h-3.5" />
                 Table
               </button>
             </div>
 
-            {/* Custom Brand Button matching the rest of the Dashboard */}
             <Button
+              type="button"
               variant="primary"
               size="sm"
               onClick={handleCreateNew}
-              className="text-xs font-bold shadow-sm"
               icon={<Plus className="w-4 h-4" />}
             >
               Add New Service
@@ -399,370 +605,264 @@ export const VehicleTypesListPage: React.FC = () => {
         }
       />
 
-      {/* ───── METRIC STATS (Consistent Brand Palette & Distinct Meaningful Icons) ───── */}
-      <InfoCardGrid cols={4} className="mb-6">
+      {/* ───── METRIC STATS (Single-Color Brand Navy) ───── */}
+      <InfoCardGrid cols={4} className="gap-3.5">
         <InfoCard
           label="Total Fleet"
           value={stats.total}
-          icon={<Car className="w-5 h-5 text-white" />}
-          variant="default"
+          icon={Car}
+          variant="blue"
           subtitle="Registered fleet services"
+          loading={loading}
         />
         <InfoCard
           label="AC Rides"
           value={stats.ac}
-          icon={<Snowflake className="w-5 h-5 text-white" />}
-          variant="info"
+          icon={Snowflake}
+          variant="blue"
           subtitle="Air-conditioned cab options"
+          loading={loading}
         />
         <InfoCard
           label="Non-AC Rides"
           value={stats.nonAc}
-          icon={<Wind className="w-5 h-5 text-white" />}
-          variant="warning"
+          icon={Wind}
+          variant="blue"
           subtitle="Economical cab options"
+          loading={loading}
         />
         <InfoCard
           label="Other Rides"
           value={stats.other}
-          icon={<CheckCircle2 className="w-5 h-5 text-white" />}
-          variant="success"
+          icon={CheckCircle2}
+          variant="blue"
           subtitle="Auto Rickshaws & Bikes"
+          loading={loading}
         />
       </InfoCardGrid>
 
-      {/* ───── RIDE CLASSIFICATION TABS (ALL / AC / NON-AC / OTHER) ───── */}
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {[
-            { key: 'all', label: 'All Services', count: stats.total },
-            { key: 'ac', label: 'AC Rides', count: stats.ac },
-            { key: 'non_ac', label: 'Non-AC Rides', count: stats.nonAc },
-            { key: 'other', label: 'Other (Auto & Bike)', count: stats.other },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilterTab(tab.key as any)}
-              className={cn(
-                'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shrink-0',
-                filterTab === tab.key
-                  ? 'bg-[#1F2B6D] text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-              )}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={cn(
-                  'text-[10px] font-bold px-1.5 py-0.5 rounded-full',
-                  filterTab === tab.key
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500'
-                )}
-              >
-                {tab.count}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <PillTabs
+        tabs={tabs}
+        activeTab={filterTab}
+        onChange={(id) => setFilterTab(id as ServiceTab)}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch('')
+          setStatusFilter('all')
+          setCategoryFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by service name, code, badge, or description..."
+          className="lg:col-span-6"
+        />
+        <ExecutiveFilterSelect
+          label="Category"
+          value={categoryFilter}
+          onChange={setCategoryFilter}
+          options={[
+            { value: 'all', label: 'All categories' },
+            { value: 'car', label: 'Cab / Car' },
+            { value: 'auto', label: 'Auto' },
+            { value: 'bike', label: 'Bike' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
 
       {error && (
-        <div className="mb-6 p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-900">
+        <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-900">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
-          <button
-            onClick={fetchServices}
-            className="text-xs font-bold underline hover:no-underline"
-          >
+          <Button type="button" variant="outline" size="sm" onClick={() => void fetchServices()}>
             Retry
-          </button>
+          </Button>
         </div>
       )}
 
-      {loading ? (
+      {viewMode === 'table' ? (
+        <SectionCard
+          title="Fleet Services Catalog"
+          description="Configured mobile app vehicle tiers, capacities, and display priority"
+          count={displayedServices.length}
+        >
+          <DataTable
+            data={displayedServices}
+            columns={columns}
+            isLoading={loading}
+            isError={Boolean(error)}
+            hideToolbar
+            compact
+            emptyMessage="No vehicle services match the selected filters."
+          />
+        </SectionCard>
+      ) : loading ? (
         <div className="flex flex-col items-center justify-center py-20 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
           <Loader2 className="w-8 h-8 animate-spin text-[#1F2B6D] mb-2" />
           <p className="text-sm text-slate-500">Loading fleet services catalog...</p>
         </div>
-      ) : services.length === 0 ? (
+      ) : displayedServices.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-center">
-          <Car className="w-12 h-12 text-slate-300 mb-3" />
+          <Car className="w-12 h-12 text-[#1F2B6D]/40 mb-3" />
           <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">
             No Services Found
           </h3>
           <p className="text-sm text-slate-500 max-w-sm mt-1">
-            Get started by adding your first service (e.g. Auto, Cab Mini, Bike, Cab Economy).
+            {services.length === 0
+              ? 'Get started by adding your first service (e.g. Auto, Cab Mini, Bike, Cab Economy).'
+              : 'No vehicle services match the active tab or filters.'}
           </p>
-          <div className="mt-4">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleCreateNew}
-              icon={<Plus className="w-4 h-4" />}
-            >
-              Add Service
-            </Button>
-          </div>
-        </div>
-      ) : viewMode === 'grid' ? (
-        /* ───── VISUAL CARD GRID VIEW (MATCHES APP CARDS) ───── */
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-          {displayedServices.map((item, idx) => {
-            const imgSrc = resolveImage(item)
-            const badge = resolveBadge(item)
-            return (
-              <div
-                key={item.id}
-                className={cn(
-                  'relative flex flex-col justify-between p-4 bg-white dark:bg-slate-900 rounded-2xl border transition-all duration-200 hover:shadow-md',
-                  item.isActive
-                    ? 'border-slate-200 dark:border-slate-800'
-                    : 'border-slate-200/60 dark:border-slate-800/60 opacity-60 bg-slate-50/50',
-                )}
+          {services.length === 0 && (
+            <div className="mt-4">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={handleCreateNew}
+                icon={<Plus className="w-4 h-4" />}
               >
-                {/* Order & Reorder Controls */}
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                      #{item.displayOrder}
-                    </span>
-                    <span className="text-xs font-mono font-bold text-slate-400">
-                      {item.code}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleMoveOrder(idx, 'up')}
-                      disabled={idx === 0 || reordering}
-                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30"
-                      title="Move up"
-                    >
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMoveOrder(idx, 'down')}
-                      disabled={idx === services.length - 1 || reordering}
-                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30"
-                      title="Move down"
-                    >
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Mobile Preview Visual Card */}
-                <div className="flex flex-col items-center justify-center py-4 bg-slate-50/70 dark:bg-slate-950/40 rounded-xl mb-4">
-                  <div className="relative w-[74px] h-[61px] rounded-xl border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-900 overflow-hidden shadow-xs">
-                    {badge && (
-                      <span className="absolute top-1.5 right-2 font-semibold text-[8.5px] text-[#233464] dark:text-[#93C5FD] tracking-tight z-10 leading-none">
-                        {badge}
-                      </span>
-                    )}
-
-                    <VehicleImageThumbnail
-                      src={imgSrc}
-                      alt={item.name}
-                      category={item.category}
-                      className="w-full h-full object-contain p-1"
-                      fallbackClassName="w-7 h-7 text-slate-400"
-                    />
-                  </div>
-                  <h4 className="mt-1.5 text-[11px] font-medium leading-none tracking-normal text-[#1E2756] dark:text-slate-100 text-center truncate w-full">
-                    {item.name}
-                  </h4>
-                </div>
-
-                {/* Details */}
-                <div className="space-y-2 mb-4 text-xs text-slate-600 dark:text-slate-400">
-                  <div className="flex items-center justify-between">
-                    <span>Category:</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {resolveCategoryLabel(item)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-slate-400" />
-                      Seats:
-                    </span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {item.passengerCapacity ?? 4}
-                    </span>
-                  </div>
-                  
-                  <div className="flex items-center justify-between">
-                    <span>Map Marker:</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
-                      {item.icon && (item.icon.startsWith('http') || item.icon.startsWith('/')) ? (
-                        <span className="text-blue-600 dark:text-blue-400 font-medium">Custom Top-View</span>
-                      ) : (
-                        <span className="text-slate-400 font-normal">Native Vector</span>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span>Status:</span>
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold',
-                        item.isActive
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900'
-                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'w-1.5 h-1.5 rounded-full',
-                          item.isActive ? 'bg-emerald-500' : 'bg-slate-400',
-                        )}
-                      />
-                      {item.isActive ? 'Active' : 'Disabled'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Action Buttons using custom Button and IconButton */}
-                <div className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleEdit(item)}
-                    icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D]" />}
-                    className="flex-1 text-xs font-semibold text-slate-700 hover:text-[#1F2B6D] hover:border-[#1F2B6D]/40"
-                  >
-                    Edit
-                  </Button>
-                  <IconButton
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleToggle(item)}
-                    title={item.isActive ? 'Deactivate' : 'Activate'}
-                    className={cn(
-                      item.isActive
-                        ? 'text-emerald-600 border-emerald-200 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950/30'
-                        : 'text-slate-400 border-slate-200 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800',
-                    )}
-                    icon={<Power className="w-3.5 h-3.5" />}
-                  />
-                  <IconButton
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDeleteConfirmItem(item)}
-                    title="Delete Service"
-                    className="text-red-500 border-red-200 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
-                    icon={<Trash2 className="w-3.5 h-3.5" />}
-                  />
-                </div>
-              </div>
-            )
-          })}
+                Add Service
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
-        /* ───── DATA TABLE VIEW ───── */
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
-              <tr>
-                <th className="px-4 py-3">Order</th>
-                <th className="px-4 py-3">Service</th>
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Badge</th>
-                <th className="px-4 py-3">Seats</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {displayedServices.map((item, idx) => {
-                const imgSrc = resolveImage(item)
-                const badge = resolveBadge(item)
-                return (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1 font-mono font-bold text-slate-500">
-                        <span>#{item.displayOrder}</span>
-                        <div className="flex flex-col">
-                          <button
-                            type="button"
-                            onClick={() => handleMoveOrder(idx, 'up')}
-                            disabled={idx === 0 || reordering}
-                            className="text-slate-400 hover:text-slate-700 disabled:opacity-20"
-                          >
-                            <ChevronUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveOrder(idx, 'down')}
-                            disabled={idx === services.length - 1 || reordering}
-                            className="text-slate-400 hover:text-slate-700 disabled:opacity-20"
-                          >
-                            <ChevronDown className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden flex-shrink-0 flex items-center justify-center">
-                          <VehicleImageThumbnail
-                            src={imgSrc}
-                            alt={item.name}
-                            category={item.category}
-                          />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-slate-900 dark:text-slate-100 block">
-                              {item.name}
-                            </span>
-                            {item.icon && (item.icon.startsWith('http') || item.icon.startsWith('/')) ? (
-                              <span className="inline-flex items-center gap-0.5 text-[9.5px] px-1.5 py-0.2 rounded bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300 font-semibold" title="Custom Top-View GPS Marker Active">
-                                📍 Map Icon
-                              </span>
-                            ) : null}
-                          </div>
-                          {item.description && (
-                            <span className="text-[11px] text-slate-400 truncate max-w-xs block">
-                              {item.description}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-slate-600 dark:text-slate-300">
-                      {item.code}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-slate-700 dark:text-slate-300">
-                      {resolveCategoryLabel(item)}
-                    </td>
-                    <td className="px-4 py-3">
-                      {badge ? (
-                        <span className="font-semibold text-xs text-[#233464] dark:text-blue-400">
+        <SectionCard
+          title="Fleet Services Preview"
+          description="Customer app visual service cards and display priority"
+          count={displayedServices.length}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 p-4">
+            {displayedServices.map((item) => {
+              const imgSrc = resolveImage(item)
+              const badge = resolveBadge(item)
+              const serviceIndex = services.findIndex((s) => s.id === item.id)
+              const hasCustomMapIcon = Boolean(
+                item.icon && (item.icon.startsWith('http') || item.icon.startsWith('/')),
+              )
+              return (
+                <div
+                  key={item.id}
+                  className={cn(
+                    'relative flex flex-col justify-between p-4 bg-white dark:bg-slate-900 rounded-2xl border transition-all duration-200 hover:shadow-md',
+                    item.isActive
+                      ? 'border-slate-200 dark:border-slate-800'
+                      : 'border-slate-200/60 dark:border-slate-800/60 opacity-60 bg-slate-50/50',
+                  )}
+                >
+                  {/* Order & Reorder Controls */}
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                        #{item.displayOrder}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-slate-400">
+                        {item.code}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveOrder(item.id, 'up')}
+                        disabled={!canReorder || serviceIndex <= 0 || reordering}
+                        className="p-1 text-slate-400 hover:text-[#1F2B6D] dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer"
+                        title={canReorder ? 'Move up' : 'Clear filters to reorder'}
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveOrder(item.id, 'down')}
+                        disabled={!canReorder || serviceIndex >= services.length - 1 || reordering}
+                        className="p-1 text-slate-400 hover:text-[#1F2B6D] dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer"
+                        title={canReorder ? 'Move down' : 'Clear filters to reorder'}
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Mobile Preview Visual Card */}
+                  <div className="flex flex-col items-center justify-center py-4 bg-slate-50/70 dark:bg-slate-950/40 rounded-xl mb-4">
+                    <div className="relative w-[74px] h-[61px] rounded-xl border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-900 overflow-hidden shadow-xs">
+                      {badge && (
+                        <span className="absolute top-1.5 right-2 font-semibold text-[8.5px] text-[#1F2B6D] dark:text-[#93C5FD] tracking-tight z-10 leading-none">
                           {badge}
                         </span>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">—</span>
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                      {item.passengerCapacity ?? 4} seats
-                    </td>
-                    <td className="px-4 py-3">
+
+                      <VehicleImageThumbnail
+                        src={imgSrc}
+                        alt={item.name}
+                        category={item.category}
+                        className="w-full h-full object-contain p-1"
+                        fallbackClassName="w-7 h-7 text-[#1F2B6D]/60 dark:text-blue-400"
+                      />
+                    </div>
+                    <h4 className="mt-1.5 text-[11px] font-medium leading-none tracking-normal text-[#1F2B6D] dark:text-slate-100 text-center truncate w-full px-2">
+                      {item.name}
+                    </h4>
+                  </div>
+
+                  {/* Details */}
+                  <div className="space-y-2 mb-4 text-xs text-slate-600 dark:text-slate-400">
+                    <div className="flex items-center justify-between">
+                      <span>Category:</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {resolveCategoryLabel(item)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+                        Seats:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {item.passengerCapacity ?? 4}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span>Map Marker:</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
+                        {hasCustomMapIcon ? (
+                          <span className="text-[#1F2B6D] dark:text-blue-400 font-medium">
+                            Custom Top-View
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 font-normal">Native Vector</span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span>Status:</span>
                       <span
                         className={cn(
-                          'inline-flex items-center gap-1.5 font-semibold text-xs',
-                          item.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-400',
+                          'inline-flex items-center gap-1.5 text-xs font-semibold',
+                          item.isActive
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400',
                         )}
                       >
                         <span
@@ -771,49 +871,51 @@ export const VehicleTypesListPage: React.FC = () => {
                             item.isActive ? 'bg-emerald-500' : 'bg-slate-400',
                           )}
                         />
-                        {item.isActive ? 'Active' : 'Inactive'}
+                        {item.isActive ? 'Active' : 'Disabled'}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleEdit(item)}
-                          icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D]" />}
-                          className="h-8 px-2.5 text-xs text-slate-700 hover:text-[#1F2B6D] hover:border-[#1F2B6D]/40"
-                        >
-                          Edit
-                        </Button>
-                        <IconButton
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleToggle(item)}
-                          title={item.isActive ? 'Deactivate' : 'Activate'}
-                          className={cn(
-                            'h-8 w-8',
-                            item.isActive
-                              ? 'text-emerald-600 border-emerald-200 hover:bg-emerald-50'
-                              : 'text-slate-400 border-slate-200 hover:bg-slate-100',
-                          )}
-                          icon={<Power className="w-3.5 h-3.5" />}
-                        />
-                        <IconButton
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setDeleteConfirmItem(item)}
-                          title="Delete Service"
-                          className="h-8 w-8 text-red-500 border-red-200 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
-                          icon={<Trash2 className="w-3.5 h-3.5" />}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleEdit(item)}
+                      icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+                      className="flex-1"
+                    >
+                      Edit
+                    </Button>
+                    <IconButton
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setToggleConfirmItem(item)}
+                      title={item.isActive ? 'Deactivate' : 'Activate'}
+                      className={cn(
+                        item.isActive
+                          ? 'text-[#1F2B6D] dark:text-blue-400'
+                          : 'text-slate-400',
+                      )}
+                      icon={<Power className="w-3.5 h-3.5" />}
+                    />
+                    <IconButton
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDeleteConfirmItem(item)}
+                      title="Delete Service"
+                      className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                      icon={<Trash2 className="w-3.5 h-3.5" />}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </SectionCard>
       )}
 
       {/* ───── DRAWER FOR ADD / EDIT ───── */}
@@ -823,44 +925,58 @@ export const VehicleTypesListPage: React.FC = () => {
         vehicleType={selectedService}
         servicesCount={services.length}
         existingCodes={services.map((s) => s.code)}
-        onSuccess={fetchServices}
+        onSuccess={(info) => {
+          void fetchServices()
+          setSuccessNotice({
+            title: info?.isEditing ? 'Fleet Service Updated' : 'Fleet Service Created',
+            message: info?.name
+              ? `"${info.name}" has been ${info.isEditing ? 'updated' : 'created'} successfully.`
+              : 'Fleet service configuration saved successfully.',
+          })
+        }}
+      />
+
+      {/* ───── CONFIRM TOGGLE MODAL ───── */}
+      <ConfirmationModal
+        isOpen={Boolean(toggleConfirmItem)}
+        title={toggleConfirmItem?.isActive ? 'Deactivate Fleet Service' : 'Activate Fleet Service'}
+        description={
+          toggleConfirmItem?.isActive
+            ? 'Deactivating hides this vehicle service type from riders in the Customer App.'
+            : 'Activating makes this vehicle service type visible and bookable in the Customer App.'
+        }
+        itemName={
+          toggleConfirmItem ? `${toggleConfirmItem.name} (${toggleConfirmItem.code})` : undefined
+        }
+        confirmText={toggleConfirmItem?.isActive ? 'Deactivate' : 'Activate'}
+        variant={toggleConfirmItem?.isActive ? 'warning' : 'info'}
+        loading={toggling}
+        onConfirm={handleConfirmToggle}
+        onCancel={() => setToggleConfirmItem(null)}
       />
 
       {/* ───── CONFIRM DELETE MODAL ───── */}
-      {deleteConfirmItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-3 text-red-600 mb-4">
-              <div className="p-2 bg-red-50 dark:bg-red-950/50 rounded-xl">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Delete Fleet Service</h3>
-            </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mb-6">
-              Are you sure you want to delete <span className="font-semibold text-slate-900 dark:text-white">&ldquo;{deleteConfirmItem.name}&rdquo;</span> ({deleteConfirmItem.code})? This will remove the service and its rate cards from the system.
-            </p>
-            <div className="flex items-center justify-end gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setDeleteConfirmItem(null)}
-                disabled={deleting}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleDelete}
-                loading={deleting}
-                className="bg-red-600 hover:bg-red-700 text-white"
-              >
-                {deleting ? 'Deleting...' : 'Delete Service'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmationModal
+        isOpen={Boolean(deleteConfirmItem)}
+        title="Delete Fleet Service"
+        description="Deleting removes this vehicle service type and its associated rate cards from the catalog."
+        itemName={
+          deleteConfirmItem ? `${deleteConfirmItem.name} (${deleteConfirmItem.code})` : undefined
+        }
+        confirmText="Delete Service"
+        variant="danger"
+        loading={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteConfirmItem(null)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Services"
+      />
     </PageWrapper>
   )
 }

@@ -1,6 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { platformSections } from "@/modules/platform/platform-nav";
+import {
+  collectActiveGroupIds,
+  FINANCIAL_OPERATIONS_GROUP_IDS,
+  financialOperationsNavGroup,
+  filterVisibleNavItems,
+  hasActiveNavChild,
+  isNavItemActive,
+  type SidebarNavItem,
+} from "@/modules/financial-operations/navigation";
 import {
   LayoutDashboard,
   Users,
@@ -16,8 +25,6 @@ import {
   Bell,
   LifeBuoy,
   Landmark,
-  RefreshCw,
-  AlertTriangle,
   CreditCard,
   Tag,
   Gift,
@@ -32,21 +39,13 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/store/app.store";
 import { useAuthStore } from "@/store/auth.store";
-import { hasPermission } from "@/infrastructure/permissions";
+import { useTranslation } from "@/store/i18n.store";
+import { hasPermission, roleDisplayName } from "@/infrastructure/permissions";
 import navbarLogo from "@/assets/images/navbar_logo.jpg";
 import heroLogo from "@/assets/images/hero-logo.jpg";
 import { cn } from "@/shared/utils";
 
-interface NavItem {
-  icon: React.ElementType;
-  label: string;
-  href: string;
-  permission?: string;
-  badge?: string | number;
-  badgeVariant?: "danger" | "warning" | "info";
-  children?: NavItem[];
-  matchActive?: (pathname: string) => boolean;
-}
+type NavItem = SidebarNavItem;
 
 const navItems: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -64,7 +63,17 @@ const navItems: NavItem[] = [
     href: "rider-management",
     icon: Users,
     children: [
-      { href: "/riders", label: "Customers Directory", icon: Users, permission: "riders:read" },
+      { href: "/riders/overview", label: "Overview", icon: LayoutDashboard, permission: "riders:read" },
+      {
+        href: "/riders",
+        label: "Customers Directory",
+        icon: Users,
+        permission: "riders:read",
+        matchActive: (path: string) =>
+          path === "/riders" ||
+          (/^\/riders\/[^/]+$/.test(path) && path !== "/riders/overview" && path !== "/riders/deletion-requests"),
+      },
+      { href: "/riders/deletion-requests", label: "Deletion Requests", icon: ShieldAlert, permission: "riders:read" },
     ],
   },
   {
@@ -155,21 +164,7 @@ const navItems: NavItem[] = [
       { href: "/operations/safety-center", label: "Safety Center", icon: ShieldAlert, permission: "operations:read" }
     ],
   },
-  {
-    label: "Financial Operations",
-    href: "financial-operations",
-    icon: DollarSign,
-    children: [
-      { href: "/financial-operations/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "finance:read" },
-      { href: "/financial-operations/transactions", label: "Transactions", icon: FileText },
-      { href: "/financial-operations/failed-transactions", label: "Failed Transactions", icon: AlertTriangle },
-      { href: "/financial-operations/reconciliation", label: "Reconciliation", icon: Activity },
-      { href: "/financial-operations/disputes", label: "Disputes", icon: ShieldCheck },
-      { href: "/financial-operations/refunds", label: "Refunds", icon: RefreshCw },
-      { href: "/financial-operations/settlements", label: "Settlements", icon: Landmark },
-      { href: "/financial-operations/audit-logs", label: "Finance Audit Logs", icon: FileText },
-    ],
-  },
+  financialOperationsNavGroup,
   {
     label: "Promotions & Campaigns",
     href: "promotions-management",
@@ -196,7 +191,6 @@ const navItems: NavItem[] = [
       { href: "/referral-management/driver/history", label: "Driver history", icon: History, permission: "referrals:read" },
     ],
   },
-  { href: "/carpooling", label: "Carpooling Rules", icon: Car, permission: "carpooling:read" },
   { href: "/audit-log", label: "Audit Log", icon: FileText, permission: "audit:read" },
   {
     label: "Platform",
@@ -223,15 +217,8 @@ export const Sidebar: React.FC = () => {
   const location = useLocation();
   const { isSidebarOpen } = useAppStore();
   const { user } = useAuthStore();
-  const itemVisible = (item: NavItem, inherited?: string): boolean => {
-    const required = item.permission ?? inherited;
-    if (item.children?.length) {
-      const next = item.children.find((child) => child.permission)?.permission ?? required;
-      return item.children.some((child) => itemVisible(child, next));
-    }
-    if (!required) return true;
-    return hasPermission(user, required);
-  };
+  const { t } = useTranslation();
+
   const navWithPlatform = useMemo(() => {
     const platformChildren = buildPlatformNavChildren(user);
     return navItems.map((item) =>
@@ -239,50 +226,125 @@ export const Sidebar: React.FC = () => {
     );
   }, [user]);
 
-  const visibleNav = navWithPlatform
-    .map((item) => {
-      if (!item.children) return itemVisible(item) ? item : null;
-      const inherited = item.children.find((child) => child.permission)?.permission;
-      const children = item.children.filter((child) => itemVisible(child, inherited));
-      if (children.length === 0) return null;
-      return { ...item, children };
-    })
-    .filter((item): item is NavItem => item != null);
+  const visibleNav = useMemo(
+    () => filterVisibleNavItems(navWithPlatform, user),
+    [navWithPlatform, user],
+  );
+
   const [expandedSections, setExpandedSections] = useState<string[]>([
-    "access-control", "user-management", "rider-management", "driver-management", "vehicle-management", "geographic-management", "pricing-management",
-    "promotions-management", "referral-management", "communications", "operations", "financial-operations", "platform"
+    "access-control",
+    "user-management",
+    "rider-management",
+    "driver-management",
+    "vehicle-management",
+    "geographic-management",
+    "pricing-management",
+    "promotions-management",
+    "referral-management",
+    "communications",
+    "operations",
+    ...FINANCIAL_OPERATIONS_GROUP_IDS,
+    "platform",
   ]);
 
+  useEffect(() => {
+    const activeGroupIds = collectActiveGroupIds(visibleNav, location.pathname, location.search);
+    if (activeGroupIds.length === 0) return;
+    setExpandedSections((prev) => {
+      const missing = activeGroupIds.filter((id) => !prev.includes(id));
+      return missing.length > 0 ? [...prev, ...missing] : prev;
+    });
+  }, [location.pathname, location.search, visibleNav]);
+
   const toggleSection = (href: string) => {
-    setExpandedSections(prev =>
-      prev.includes(href) ? prev.filter(item => item !== href) : [...prev, href]
+    setExpandedSections((prev) =>
+      prev.includes(href) ? prev.filter((item) => item !== href) : [...prev, href],
     );
   };
 
-  const isItemActive = (item: NavItem, siblings?: NavItem[]): boolean => {
-    if (item.matchActive) return item.matchActive(location.pathname);
-    const href = item.href;
-    if (href === "/dashboard") return location.pathname === "/dashboard";
-    if (location.pathname === href) return true;
-    if (location.pathname.startsWith(href + "/")) {
-      if (siblings) {
-        const hasMoreSpecificSibling = siblings.some(
-          (s) =>
-            s !== item &&
-            ((s.matchActive && s.matchActive(location.pathname)) ||
-              location.pathname === s.href ||
-              (s.href.startsWith(href + "/") && location.pathname.startsWith(s.href)))
-        );
-        if (hasMoreSpecificSibling) return false;
-      }
-      return true;
-    }
-    return false;
-  };
+  const renderNavItem = (item: NavItem, siblings: NavItem[], depth = 0): React.ReactNode => {
+    const Icon = item.icon;
+    const hasChildren = Boolean(item.children?.length);
+    const isExpanded = expandedSections.includes(item.href);
+    const hasActiveChild = hasChildren && hasActiveNavChild(item, location.pathname, location.search);
+    const active = !hasChildren && isNavItemActive(item, location.pathname, location.search, siblings);
 
-  const isChildActive = (item: NavItem): boolean => {
-    if (!item.children) return false;
-    return item.children.some((child) => isItemActive(child, item.children));
+    const buttonClasses = cn(
+      "w-full flex items-center gap-3 rounded-lg transition-all cursor-pointer",
+      depth === 0
+        ? "px-3 py-2.5 text-sm font-medium"
+        : depth === 1
+          ? "px-3 py-2 text-xs"
+          : "px-2.5 py-1.5 text-[11.5px] gap-2.5",
+      hasChildren
+        ? hasActiveChild
+          ? "text-[#2B317A] bg-[#2B317A]/[0.06] font-semibold dark:text-[#4F5FBF] dark:bg-[#4F5FBF]/[0.15]"
+          : depth === 0
+            ? "text-slate-600 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            : "text-slate-600 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white font-medium"
+        : active
+          ? depth === 0
+            ? "bg-[#2B317A] text-white font-bold shadow-sm"
+            : "bg-[#2B317A] text-white font-semibold shadow-sm ring-1 ring-[#2B317A]/20"
+          : depth === 0
+            ? "text-slate-600 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            : "text-slate-500 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white",
+    );
+
+    const iconSize = depth === 0 ? "w-4 h-4 flex-shrink-0" : "w-3.5 h-3.5 flex-shrink-0";
+
+    return (
+      <div key={item.href}>
+        <button
+          type="button"
+          onClick={() => {
+            if (hasChildren) {
+              toggleSection(item.href);
+            } else {
+              navigate(item.href);
+            }
+          }}
+          className={buttonClasses}
+        >
+          <Icon className={iconSize} />
+          {isSidebarOpen && (
+            <>
+              <span className="flex-1 text-left">{t(`nav.${item.label}`, item.label)}</span>
+              {item.badge && (
+                <span
+                  className={cn(
+                    depth === 0 ? "text-[10px]" : "text-[9px]",
+                    "px-1.5 py-0.5 rounded font-semibold border",
+                    active
+                      ? "bg-white/20 text-white border-white/20"
+                      : "bg-[#2B317A]/[0.06] text-[#2B317A] border-[#2B317A]/15 dark:bg-[#4F5FBF]/[0.15] dark:text-[#4F5FBF] dark:border-[#4F5FBF]/30",
+                  )}
+                >
+                  {item.badge}
+                </span>
+              )}
+              {hasChildren &&
+                (isExpanded ? (
+                  <ChevronDown className={depth === 0 ? "w-3.5 h-3.5" : "w-3 h-3"} />
+                ) : (
+                  <ChevronRight className={depth === 0 ? "w-3.5 h-3.5" : "w-3 h-3"} />
+                ))}
+            </>
+          )}
+        </button>
+
+        {hasChildren && isExpanded && isSidebarOpen && (
+          <div
+            className={cn(
+              "mt-1 space-y-1 border-l border-slate-200 dark:border-slate-800 pl-2",
+              depth === 0 ? "ml-4" : "ml-3.5",
+            )}
+          >
+            {item.children!.map((child) => renderNavItem(child, item.children!, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -293,12 +355,20 @@ export const Sidebar: React.FC = () => {
       )}
     >
       {/* Logo Header */}
-      <div className={cn("h-16 flex items-center border-b border-border justify-center", isSidebarOpen ? "px-6" : "px-4")}>
-        <Link to="/dashboard" className="flex items-center w-full justify-center">
+      <div className={cn("h-16 flex items-center border-b border-border justify-center", isSidebarOpen ? "px-5" : "px-3")}>
+        <Link to="/dashboard" className="flex items-center justify-center w-full">
           {isSidebarOpen ? (
-            <img src={navbarLogo} alt="Zaroorat Mobility" className="h-8 max-w-[210px] object-contain block" />
+            <div className="flex items-center justify-center px-2 py-1">
+              <img
+                src={navbarLogo}
+                alt="Zaroorat Mobility"
+                className="h-8 max-w-[180px] object-contain block mix-blend-multiply dark:mix-blend-screen dark:invert dark:grayscale dark:contrast-200"
+              />
+            </div>
           ) : (
-            <img src={heroLogo} alt="Zaroorat" className="w-8 h-8 rounded-lg object-contain block" />
+            <div className="w-9 h-9 rounded-xl overflow-hidden bg-white shadow-2xs border border-slate-200/80 dark:border-slate-700 flex items-center justify-center">
+              <img src={heroLogo} alt="Zaroorat" className="w-full h-full object-cover scale-[1.08] block" />
+            </div>
           )}
         </Link>
       </div>
@@ -306,94 +376,7 @@ export const Sidebar: React.FC = () => {
       {/* Navigation */}
       <div className="flex-1 overflow-y-auto py-4 px-3">
         <nav className="space-y-1">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const hasChildren = !!item.children?.length;
-            const isExpanded = expandedSections.includes(item.href);
-            const hasActiveChild = hasChildren && isChildActive(item);
-
-
-            return (
-              <div key={item.href}>
-                <button
-                  onClick={() => {
-                    if (hasChildren) {
-                      toggleSection(item.href);
-                    } else {
-                      navigate(item.href);
-                    }
-                  }}
-                  className={cn(
-                    "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm font-medium cursor-pointer",
-                    hasChildren
-                      ? (hasActiveChild
-                        ? "text-[#2B317A] bg-[#2B317A]/[0.06] font-semibold dark:text-[#4F5FBF] dark:bg-[#4F5FBF]/[0.15]"
-                        : "text-slate-600 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white")
-                      : (isItemActive(item)
-                        ? "bg-[#2B317A] text-white font-bold shadow-sm"
-                        : "text-slate-600 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white")
-                  )}
-                >
-                  <Icon className="w-4 h-4 flex-shrink-0" />
-                  {isSidebarOpen && (
-                    <>
-                      <span className="flex-1 text-left">{item.label}</span>
-                      {item.badge && (
-                        <span className={cn(
-                          "text-[10px] px-1.5 py-0.5 rounded font-semibold border",
-                          isItemActive(item)
-                            ? "bg-white/20 text-white border-white/20"
-                            : "bg-[#2B317A]/[0.06] text-[#2B317A] border-[#2B317A]/15 dark:bg-[#4F5FBF]/[0.15] dark:text-[#4F5FBF] dark:border-[#4F5FBF]/30"
-                        )}>
-                          {item.badge}
-                        </span>
-                      )}
-                      {hasChildren && (
-                        isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />
-                      )}
-                    </>
-                  )}
-                </button>
-
-                {/* Sub Items */}
-                {hasChildren && isExpanded && isSidebarOpen && (
-                  <div className="ml-4 mt-1 space-y-1 border-l border-slate-200 dark:border-slate-800 pl-2">
-                    {item.children!.map((child) => {
-                      const ChildIcon = child.icon;
-                      const isChildActiveItem = isItemActive(child, item.children);
-
-                      return (
-                        <button
-                          key={child.href}
-                          type="button"
-                          onClick={() => navigate(child.href)}
-                          className={cn(
-                            "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-xs cursor-pointer",
-                            isChildActiveItem
-                              ? "bg-[#2B317A] text-white font-semibold shadow-sm ring-1 ring-[#2B317A]/20"
-                              : "text-slate-500 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-                          )}
-                        >
-                          <ChildIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                          <span className="flex-1 text-left">{child.label}</span>
-                          {child.badge && (
-                            <span className={cn(
-                              "text-[9px] px-1.5 py-0.5 rounded font-semibold border",
-                              isChildActiveItem
-                                ? "bg-white/20 text-white border-white/20"
-                                : "bg-[#2B317A]/[0.06] text-[#2B317A] border-[#2B317A]/15 dark:bg-[#4F5FBF]/[0.15] dark:text-[#4F5FBF] dark:border-[#4F5FBF]/30"
-                            )}>
-                              {child.badge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {visibleNav.map((item) => renderNavItem(item, visibleNav, 0))}
         </nav>
       </div>
 
@@ -406,7 +389,7 @@ export const Sidebar: React.FC = () => {
           {isSidebarOpen && (
             <div className="flex-1 min-w-0 text-left">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{user?.name || "Administrator"}</div>
-              <div className="text-[9px] text-slate-500 dark:text-slate-400 truncate capitalize">{user?.role || "Superadmin"}</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{user?.role ? roleDisplayName(user.role) : "Super Admin"}</div>
             </div>
           )}
         </div>

@@ -8,6 +8,6 @@ import { useMapClientConfig } from './useMapClientConfig'
 export function useGoogleMapsKey(): { apiKey: string; isResolving: boolean } {
   const { data, isPending } = useMapClientConfig()
   const envKey = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_GOOGLE_MAPS_API_KEY : undefined
-  const apiKey = data?.providers.google?.clientSdkKey?.trim() || (typeof envKey === 'string' ? envKey.trim() : '')
+  const apiKey = data?.providers?.google?.clientSdkKey?.trim() || (typeof envKey === 'string' ? envKey.trim() : '')
   return { apiKey, isResolving: isPending }
 }

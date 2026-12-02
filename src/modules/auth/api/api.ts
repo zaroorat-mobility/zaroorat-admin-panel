@@ -31,6 +31,11 @@ export const postLogout = async (): Promise<void> => {
   await api.post(API_ENDPOINTS.auth.logout, {})
 }
 
+export const getMe = async (): Promise<AdminLoginResponse['user']> => {
+  const response = await api.get<AdminLoginResponse['user']>(API_ENDPOINTS.auth.me)
+  return response.data
+}
+
 export const postRefresh = async (refreshToken: string): Promise<AdminLoginResponse> => {
   const response = await api.post<AdminLoginResponse>(
     API_ENDPOINTS.auth.refreshToken,

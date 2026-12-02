@@ -29,9 +29,9 @@ export type TransactionStatus =
 
 export type TransactionDirection = 'credit' | 'debit'
 
-export type PaymentMethod = 'cash' | 'upi' | 'card' | 'wallet'
+export type PaymentMethod = 'cash' | 'upi' | 'card' | 'wallet' | 'netbanking' | 'unknown'
 
-export type PaymentGateway = 'razorpay' | 'stripe'
+export type PaymentGateway = 'razorpay' | 'stripe' | 'mock'
 
 export type VarianceStatus = 'matched' | 'variance_found' | 'under_review' | 'resolved'
 
@@ -48,6 +48,7 @@ export interface Transaction extends BaseEntity {
   entityId: string
   type: TransactionType
   source: TransactionSource
+  purpose?: string
   direction: TransactionDirection
   amount: number
   currency: 'INR'
@@ -55,6 +56,7 @@ export interface Transaction extends BaseEntity {
   paymentGateway?: PaymentGateway
   gatewayReference?: string
   gatewayStatus?: string
+  gatewayFee?: number
   gatewayErrorCode?: string
   gatewayErrorMessage?: string
   
@@ -87,7 +89,15 @@ export interface FinanceAuditLog extends BaseEntity {
   user: string
   ipAddress: string
   action: string
-  module: 'transactions' | 'disputes' | 'refunds' | 'settlements' | 'dashboard'
+  module:
+    | 'transactions'
+    | 'disputes'
+    | 'refunds'
+    | 'settlements'
+    | 'payouts'
+    | 'review_cases'
+    | 'outbox'
+    | 'dashboard'
   entityType: EntityType
   entityId: string
   oldValue?: string

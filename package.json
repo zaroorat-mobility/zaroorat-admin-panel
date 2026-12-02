@@ -38,6 +38,8 @@
     "axios": "^1.7.9",
     "country-flag-icons": "^1.6.20",
     "framer-motion": "^12.42.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
@@ -47,6 +49,7 @@
     "react-phone-number-input": "^3.4.17",
     "react-router-dom": "^7.1.1",
     "socket.io-client": "^4.8.4",
+    "write-excel-file": "^4.1.1",
     "zod": "^3.24.1",
     "zustand": "^5.0.3"
   },

@@ -9,6 +9,7 @@ import {
 } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { useAuthStore } from '@/store/auth.store'
@@ -34,7 +35,7 @@ import { useToast } from '@/shared/context/toast'
 
 export const CancellationRulesListPage: React.FC = () => {
   const navigate = useNavigate()
-  const { success: showSuccess, error: showError } = useToast()
+  const { error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'pricing:write')
 
@@ -43,6 +44,7 @@ export const CancellationRulesListPage: React.FC = () => {
 
   // Modal triggers
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
   const [actionRule, setActionRule] = useState<CancellationRule | null>(null)
   const [actionType, setActionType] = useState<'activate' | 'deactivate' | 'delete' | null>(null)
   const [detailRule, setDetailRule] = useState<CancellationRule | null>(null)
@@ -89,11 +91,20 @@ export const CancellationRulesListPage: React.FC = () => {
         setActionType(null)
         refetch()
         if (currentAction === 'delete') {
-          showSuccess('Cancellation Policy Deleted', `"${targetName}" has been permanently removed.`)
+          setSuccessNotice({
+            title: 'Cancellation Policy Deleted',
+            message: `"${targetName}" has been permanently removed.`,
+          })
         } else if (currentAction === 'activate') {
-          showSuccess('Cancellation Policy Activated', `"${targetName}" is now the active policy for its scope.`)
+          setSuccessNotice({
+            title: 'Cancellation Policy Activated',
+            message: `"${targetName}" is now the active policy for its scope.`,
+          })
         } else {
-          showSuccess('Cancellation Policy Deactivated', `"${targetName}" has been turned off.`)
+          setSuccessNotice({
+            title: 'Cancellation Policy Deactivated',
+            message: `"${targetName}" has been turned off.`,
+          })
         }
       },
       onError: (err: unknown) => {
@@ -537,6 +548,14 @@ export const CancellationRulesListPage: React.FC = () => {
         confirmText="Confirm Action"
         variant={actionType === 'delete' ? 'danger' : 'warning'}
         loading={isDeleting || isActivating || isDeactivating}
+      />
+
+      <PricingSuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Policies"
       />
     </PageWrapper>
   )

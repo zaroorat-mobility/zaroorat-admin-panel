@@ -2,7 +2,7 @@ import React, { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
-export type ReviewModalTone = 'emerald' | 'rose' | 'amber'
+export type ReviewModalTone = 'emerald' | 'rose' | 'amber' | 'blue'
 
 export interface ReviewActionImpactItem {
   icon: React.ReactNode
@@ -76,6 +76,16 @@ const TONE_STYLES: Record<
     impactBox: 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-100 dark:border-amber-800/40',
     impactIcon: 'text-amber-600 dark:text-amber-400',
     confirmBtn: 'bg-[#F59E0B] hover:bg-amber-600',
+  },
+  blue: {
+    outerHalo: 'bg-[#1F2B6D]/[0.06] dark:bg-blue-950/40',
+    midHalo: 'bg-[#1F2B6D]/[0.12] dark:bg-blue-900/50',
+    coreHalo: 'bg-[#1F2B6D] shadow-sm shadow-[#1F2B6D]/30',
+    presetActive: 'bg-[#1F2B6D] text-white border-[#1F2B6D] font-semibold',
+    focusRing: 'focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]',
+    impactBox: 'bg-slate-50/90 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700',
+    impactIcon: 'text-[#1F2B6D] dark:text-blue-400',
+    confirmBtn: 'bg-[#1F2B6D] hover:bg-[#182258]',
   },
 }
 

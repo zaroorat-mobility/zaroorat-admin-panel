@@ -89,13 +89,14 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
     let isCancelled = false
 
     const initMap = async () => {
-      if (!containerRef.current) return
+      const container = containerRef.current
+      if (!container || !container.isConnected) return
       setIsLoading(true)
       setLoadError(null)
 
       try {
         const google = await loadGoogleMapsSdk(apiKey)
-        if (isCancelled || !containerRef.current) return
+        if (isCancelled || !containerRef.current || !containerRef.current.isConnected) return
 
         const derivedCenter = zones?.[0]?.boundary?.[0]?.length
           ? {
@@ -135,6 +136,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
 
     return () => {
       isCancelled = true
+      mapRef.current = null
     }
   }, [apiKey, isResolving])
 

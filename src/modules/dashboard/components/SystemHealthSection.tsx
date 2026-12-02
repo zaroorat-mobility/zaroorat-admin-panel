@@ -175,13 +175,6 @@ export const SystemHealthSection: React.FC<SystemHealthSectionProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 w-full">
         {items.map((item) => {
           const Icon = item.icon
-          const isWarning = item.status === 'WARNING' || item.status === 'DEGRADED' || item.status === 'STALE'
-          const isDanger = item.status === 'DOWN' || item.status === 'CRITICAL'
-          const badgeBg = isDanger
-            ? 'bg-rose-500'
-            : isWarning
-              ? 'bg-amber-500'
-              : 'bg-[#1F2B6D]'
 
           return (
             <div
@@ -195,7 +188,7 @@ export const SystemHealthSection: React.FC<SystemHealthSectionProps> = ({
 
               {/* Top row: Circular icon badge + status dot indicator */}
               <div className="flex items-center justify-between gap-1">
-                <div className={`w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs ${badgeBg}`}>
+                <div className="w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs bg-[#1F2B6D]">
                   <Icon className="h-3.5 w-3.5 !stroke-white text-white" />
                 </div>
                 <div className="flex items-center gap-1 min-w-0">

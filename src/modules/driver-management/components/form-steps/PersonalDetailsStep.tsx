@@ -1,12 +1,12 @@
 import type { UseFormRegister, Control, UseFormSetValue, UseFormWatch, UseFormGetValues } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/shared/components/ui/Card'
+import { SectionCard } from '@/shared/components/executive'
 import { Input } from '@/shared/components/ui/Input'
 import { FileUploadField } from '@/shared/components/FileUploadField'
 import CustomSelect from '@/shared/components/ui/CustomSelect'
 import SearchableDropdown from '@/shared/components/ui/SearchableDropdown'
 import DatePicker from '@/shared/components/ui/DatePicker'
-import { MapPin, Phone } from 'lucide-react'
+import { MapPin, Phone, User } from 'lucide-react'
 import type { DriverKycFormData } from '../../schemas'
 
 interface PersonalDetailsStepProps {
@@ -47,12 +47,12 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
   handlePostcodeBlur,
 }) => {
   return (
-    <Card className="premium-card text-left">
-      <CardHeader>
-        <CardTitle>Driver Profile & Personal Details</CardTitle>
-        <CardDescription>Enter personal identifiers, custom contact numbers, preferred language, and residence details.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <SectionCard
+      title="Driver Profile & Personal Details"
+      subtitle="Enter personal identifiers, contact numbers, preferred language, and residence details."
+      icon={<User className="w-4 h-4" />}
+      bodyClassName="p-5 sm:p-6 space-y-6"
+    >
         <Controller
           name="profilePhotoUrl"
           control={control}
@@ -141,12 +141,16 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
           />
         </div>
 
-        <div className="border-t border-border pt-6 space-y-6">
-          <div className="flex items-center gap-2">
-            <Phone className="h-4.5 w-4.5 text-primary" />
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Emergency Contact Details</h3>
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-6 space-y-5">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+              <Phone className="h-3.5 w-3.5" />
+            </span>
+            <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+              Emergency Contact Details
+            </h3>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <Input
               label="Emergency Contact Name *"
               placeholder="Enter emergency contact full name"
@@ -163,15 +167,19 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
           </div>
         </div>
 
-        <div className="border-t border-border pt-6 space-y-6">
-          <div className="flex items-center gap-2">
-            <MapPin className="h-4.5 w-4.5 text-primary" />
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Current Address</h3>
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-6 space-y-5">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+              <MapPin className="h-3.5 w-3.5" />
+            </span>
+            <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white">
+              Current Address
+            </h3>
           </div>
 
           {isPostalLoading && (
-            <div className="flex items-center gap-2 text-primary font-medium text-xs animate-pulse bg-primary/5 py-1.5 px-3 rounded-lg w-max">
-              <div className="w-1.5 h-1.5 bg-primary rounded-full animate-bounce" />
+            <div className="flex items-center gap-2 text-[#1F2B6D] dark:text-blue-400 font-semibold text-xs animate-pulse bg-[#1F2B6D]/[0.06] dark:bg-blue-500/10 py-1.5 px-3 rounded-lg w-max">
+              <div className="w-1.5 h-1.5 bg-[#1F2B6D] dark:bg-blue-400 rounded-full animate-bounce" />
               <span>Fetching Address Details from PIN Code...</span>
             </div>
           )}
@@ -266,8 +274,6 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
             />
           </div>
         </div>
-
-      </CardContent>
-    </Card>
+    </SectionCard>
   )
 }

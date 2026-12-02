@@ -7,6 +7,8 @@ import {
   DriverPayoutCard,
   SettlementTimeline,
 } from '../components'
+import { ConfirmPayoutModal, FailPayoutModal, InitiatePayoutModal } from '../../payouts'
+import type { DriverSettlement } from '../types'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
@@ -53,6 +55,25 @@ export const SettlementDetailsPage: React.FC = () => {
     null,
   )
   const [completedStatus, setCompletedStatus] = useState<string | null>(null)
+  const [initiateTarget, setInitiateTarget] = useState<{
+    driverId: string
+    driverName: string
+    settlementId: string
+    bankAccountId?: string
+    bankLabel?: string
+    amount: number
+  } | null>(null)
+  const [confirmTarget, setConfirmTarget] = useState<{
+    id: string
+    driverName: string
+    amount: number
+    bankLabel?: string
+  } | null>(null)
+  const [failTarget, setFailTarget] = useState<{
+    id: string
+    driverName: string
+    amount: number
+  } | null>(null)
 
   const { data: batch, isLoading, isFetching, refetch } = useSettlement(id!)
   const updateStatus = useUpdateSettlementStatus()
@@ -185,21 +206,21 @@ export const SettlementDetailsPage: React.FC = () => {
           label="Commission Deducted"
           value={`-₹${batch.totalCommission.toLocaleString('en-IN')}`}
           icon={TrendingDown}
-          variant="red"
+          variant="blue"
           subtitle="Platform fee recovery"
         />
         <InfoCard
           label="Refund Adjustments"
           value={`-₹${batch.totalRefundAdjustments.toLocaleString('en-IN')}`}
           icon={SlidersHorizontal}
-          variant="amber"
+          variant="blue"
           subtitle="Reversal deductions"
         />
         <InfoCard
           label="Bonuses & Incentives"
           value={`+₹${batch.totalBonuses.toLocaleString('en-IN')}`}
           icon={TrendingUp}
-          variant="green"
+          variant="blue"
           subtitle="Driver reward credits"
         />
         <InfoCard
@@ -270,13 +291,46 @@ export const SettlementDetailsPage: React.FC = () => {
       {activeTab === 'drivers' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {batch.drivers.map((d) => (
-              <DriverPayoutCard
-                key={d.driverId}
-                driver={d}
-                onViewLedger={(dId) => navigate(`/financial-operations/settlements/drivers/${dId}`)}
-              />
-            ))}
+            {batch.drivers.map((d: DriverSettlement) => {
+              const bankLabel = d.bankAccount
+                ? `${d.bankAccount.bankName} ••••${d.bankAccount.last4 ?? 'XXXX'} (${d.bankAccount.ifscCode})`
+                : undefined
+              return (
+                <DriverPayoutCard
+                  key={d.driverId}
+                  driver={d}
+                  onViewLedger={(dId) => navigate(`/financial-operations/settlements/drivers/${dId}`)}
+                  onInitiatePayout={(drv) => {
+                    if (!drv.settlementId) return
+                    setInitiateTarget({
+                      driverId: drv.driverId,
+                      driverName: drv.driverName,
+                      settlementId: drv.settlementId,
+                      ...(drv.bankAccount?.id ? { bankAccountId: drv.bankAccount.id } : {}),
+                      ...(bankLabel ? { bankLabel } : {}),
+                      amount: drv.netPayable,
+                    })
+                  }}
+                  onConfirmPayout={(drv) => {
+                    if (!drv.payout) return
+                    setConfirmTarget({
+                      id: drv.payout.id,
+                      driverName: drv.driverName,
+                      amount: drv.payout.amount,
+                      ...(bankLabel ? { bankLabel } : {}),
+                    })
+                  }}
+                  onFailPayout={(drv) => {
+                    if (!drv.payout) return
+                    setFailTarget({
+                      id: drv.payout.id,
+                      driverName: drv.driverName,
+                      amount: drv.payout.amount,
+                    })
+                  }}
+                />
+              )
+            })}
           </div>
         </div>
       )}
@@ -433,6 +487,14 @@ export const SettlementDetailsPage: React.FC = () => {
         primaryButtonText="Continue"
         onPrimaryAction={() => setCompletedStatus(null)}
       />
+
+      <InitiatePayoutModal
+        isOpen={Boolean(initiateTarget)}
+        onClose={() => setInitiateTarget(null)}
+        initialValues={initiateTarget}
+      />
+      <ConfirmPayoutModal payout={confirmTarget} onClose={() => setConfirmTarget(null)} />
+      <FailPayoutModal payout={failTarget} onClose={() => setFailTarget(null)} />
     </PageWrapper>
   )
 }

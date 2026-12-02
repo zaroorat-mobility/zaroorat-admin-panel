@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   FileText,
 } from 'lucide-react'
+import { useTranslation } from '@/store/i18n.store'
 import type { DashboardOverview, DashboardErrorStatus } from '../types'
 import { formatCount } from '../utils/formatters'
 import {
@@ -33,6 +34,8 @@ export const OperationalKpis: React.FC<OperationalKpisProps> = ({
   errorStatus,
   onRetry,
 }) => {
+  const { t } = useTranslation()
+
   if (isForbidden) {
     return <DashboardForbiddenCard title="Operational KPIs unavailable" permission="operations:read" />
   }
@@ -61,7 +64,7 @@ export const OperationalKpis: React.FC<OperationalKpisProps> = ({
   const kpis = [
     {
       id: 'active-drivers',
-      label: 'Active Drivers',
+      label: t('dashboard.activeDrivers'),
       value: formatCount(overview.activeDrivers),
       deltaPct: overview.activeDriversChangePct,
       subtext: `of ${formatCount(overview.registeredDrivers)} registered`,
@@ -70,7 +73,7 @@ export const OperationalKpis: React.FC<OperationalKpisProps> = ({
     },
     {
       id: 'online-drivers',
-      label: 'Online Drivers',
+      label: t('dashboard.onlineDrivers'),
       value: formatCount(overview.onlineDrivers),
       deltaPct: undefined,
       subtext: `${formatCount(Math.round(overview.onlineDriversPctOfActive))}% of active drivers`,
@@ -79,7 +82,7 @@ export const OperationalKpis: React.FC<OperationalKpisProps> = ({
     },
     {
       id: 'ongoing-rides',
-      label: 'Ongoing Rides',
+      label: t('dashboard.ongoingRides'),
       value: formatCount(overview.ongoingRides),
       deltaPct: overview.ongoingRidesChangePct,
       subtext: 'Live on platform',
@@ -88,7 +91,7 @@ export const OperationalKpis: React.FC<OperationalKpisProps> = ({
     },
     {
       id: 'completed-rides',
-      label: 'Completed Rides Today',
+      label: t('dashboard.completedRides'),
       value: formatCount(overview.completedRidesToday),
       deltaPct: overview.completedRidesChangePct,
       subtext: `vs ${formatCount(overview.completedRidesYesterday)} by this time yesterday`,
@@ -97,12 +100,12 @@ export const OperationalKpis: React.FC<OperationalKpisProps> = ({
     },
     {
       id: 'pending-verifications',
-      label: 'Pending Verifications',
+      label: t('dashboard.pendingVerifications'),
       value: formatCount(overview.pendingVerifications),
       deltaPct: overview.pendingVerificationsChangePct,
       subtext: 'Driver & vehicle documents',
       icon: FileText,
-      badgeBg: 'bg-rose-500',
+      badgeBg: 'bg-[#1F2B6D]',
     },
   ]
 

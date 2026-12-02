@@ -8,6 +8,7 @@ import {
 } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { useToast } from '@/shared/context/toast'
@@ -34,7 +35,7 @@ import { SurgeRuleDetailsModal } from '../components/SurgeRuleDetailsModal'
 
 export const SurgeRulesListPage: React.FC = () => {
   const navigate = useNavigate()
-  const { success: showSuccess, error: showError } = useToast()
+  const { error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'pricing:write')
 
@@ -43,6 +44,7 @@ export const SurgeRulesListPage: React.FC = () => {
 
   // Modal triggers
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
   const [actionRule, setActionRule] = useState<SurgeRule | null>(null)
   const [actionType, setActionType] = useState<'activate' | 'deactivate' | 'delete' | null>(null)
   const [detailRule, setDetailRule] = useState<SurgeRule | null>(null)
@@ -79,20 +81,21 @@ export const SurgeRulesListPage: React.FC = () => {
 
     const successCallback = {
       onSuccess: () => {
-        showSuccess(
-          'Surge Rule Updated',
-          `${actionRule.ruleName} has been ${
-            actionType === 'delete'
-              ? 'deleted'
-              : actionType === 'activate'
-                ? 'activated'
-                : 'deactivated'
-          }.`,
-        )
+        const verb =
+          actionType === 'delete'
+            ? 'Deleted'
+            : actionType === 'activate'
+              ? 'Activated'
+              : 'Deactivated'
+        const ruleLabel = actionRule.ruleName
         setIsModalOpen(false)
         setActionRule(null)
         setActionType(null)
         refetch()
+        setSuccessNotice({
+          title: `Surge Rule ${verb}`,
+          message: `Surge rule "${ruleLabel}" has been ${actionType === 'delete' ? 'permanently removed' : actionType === 'activate' ? 'activated' : 'deactivated'}.`,
+        })
       },
       onError: (err: unknown) => {
         const maybe = err as {
@@ -509,6 +512,14 @@ export const SurgeRulesListPage: React.FC = () => {
         confirmText="Confirm Action"
         variant={actionType === 'delete' ? 'danger' : 'warning'}
         loading={isDeleting || isActivating || isDeactivating}
+      />
+
+      <PricingSuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Surge Rules"
       />
     </PageWrapper>
   )

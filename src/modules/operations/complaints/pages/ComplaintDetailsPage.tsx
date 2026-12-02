@@ -338,27 +338,21 @@ export const ComplaintDetailsPage: React.FC = () => {
           label="Ticket Priority"
           value={formatStatusLabel(ticket.priority)}
           icon={ShieldAlert}
-          variant={
-            ticket.priority === 'critical'
-              ? 'red'
-              : ticket.priority === 'high'
-                ? 'orange'
-                : 'blue'
-          }
+          variant="blue"
           subtitle={`Category: ${ticket.category}`}
         />
         <InfoCard
           label="SLA Compliance"
           value={breached ? 'Breached' : 'On Track'}
           icon={Clock}
-          variant={breached ? 'red' : 'green'}
+          variant="blue"
           subtitle={`Logged ${new Date(ticket.createdAt).toLocaleDateString('en-IN')}`}
         />
         <InfoCard
           label="Assigned Owner"
           value={ticket.assignedTo || 'Unassigned'}
           icon={UserCheck}
-          variant="indigo"
+          variant="blue"
           subtitle={`Timeline entries: ${ticket.timeline.length}`}
         />
         <InfoCard

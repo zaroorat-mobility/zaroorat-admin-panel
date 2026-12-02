@@ -18,7 +18,28 @@ export type LedgerEntryType =
 
 // ─── Core Entities ──────────────────────────────────────────────────────────
 
+export interface DriverSettlementBankAccount {
+  id: string
+  bankName: string
+  accountHolderName: string
+  ifscCode: string
+  last4: string | null
+  payoutEnabled: boolean
+  verificationStatus: string
+}
+
+export interface DriverSettlementPayoutSummary {
+  id: string
+  status: 'INITIATED' | 'COMPLETED' | 'FAILED'
+  amount: number
+  externalReference: string | null
+  failureReason: string | null
+  initiatedAt: string
+  completedAt: string | null
+}
+
 export interface DriverSettlement {
+  settlementId?: string
   driverId: string
   driverName: string
   totalTrips: number
@@ -31,7 +52,12 @@ export interface DriverSettlement {
   incentives: number
   netPayable: number
   walletBalance: number
+  availableWalletBalance?: number
+  commissionWalletBalance?: number
   status: 'pending' | 'paid'
+  settlementStatus?: string
+  bankAccount?: DriverSettlementBankAccount | null
+  payout?: DriverSettlementPayoutSummary | null
 }
 
 export interface SettlementAdjustment {
@@ -74,6 +100,7 @@ export interface SettlementBatch extends BaseEntity {
 export interface DriverLedgerEntry extends BaseEntity {
   driverId: string
   driverName: string
+  walletKind?: 'earnings' | 'commission'
   type: LedgerEntryType
   description: string
   amount: number          // positive = credit, negative = debit

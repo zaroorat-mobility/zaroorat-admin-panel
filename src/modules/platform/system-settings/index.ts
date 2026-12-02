@@ -1,4 +1,6 @@
 export * from './types'
+export * from './schemas'
+export * from './services/general-branding.service'
 export * from './api'
 export * from './hooks'
 export * from './components'

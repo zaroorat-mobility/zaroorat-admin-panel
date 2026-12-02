@@ -47,9 +47,12 @@ import {
   Landmark,
   RefreshCw,
   Scale,
+  Search,
   ShieldAlert,
   TrendingUp,
+  Wallet,
 } from 'lucide-react'
+import { PaymentLookupModal } from '../../review-cases'
 
 export const FinancialDashboardPage: React.FC = () => {
   const navigate = useNavigate()
@@ -57,6 +60,7 @@ export const FinancialDashboardPage: React.FC = () => {
   const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null)
   const [selectedBatch, setSelectedBatch] = useState<SettlementBatch | null>(null)
   const [isGenerateSettlementOpen, setIsGenerateSettlementOpen] = useState(false)
+  const [isLookupOpen, setIsLookupOpen] = useState(false)
   const [createdBatch, setCreatedBatch] = useState<{ batch: SettlementBatch; count: number } | null>(
     null,
   )
@@ -111,6 +115,38 @@ export const FinancialDashboardPage: React.FC = () => {
   const exceptionItems = useMemo(
     () => [
       {
+        key: 'initiated-payouts',
+        label: 'Payouts Awaiting UTR',
+        subtitle: `₹${(rev?.pendingPayoutsAmount ?? 0).toLocaleString('en-IN')} waiting bank transfer confirmation`,
+        count: act?.initiatedPayouts ?? 0,
+        path: '/financial-operations/payouts?status=INITIATED',
+        icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'review-cases',
+        label: 'Stuck / Mismatched Payments',
+        subtitle: `${(rev?.suspenseBalance ?? 0) > 0 ? `₹${(rev?.suspenseBalance ?? 0).toLocaleString('en-IN')} held in suspense · ` : ''}Needs operator review`,
+        count: act?.openReviewCases ?? 0,
+        path: '/financial-operations/reconciliation?tab=review-cases',
+        icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'failed-payouts',
+        label: 'Failed Bank Payouts',
+        subtitle: 'Bank transfers that did not complete',
+        count: act?.failedPayouts ?? 0,
+        path: '/financial-operations/payouts?status=FAILED',
+        icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'dead-letters',
+        label: 'Failed Sync Events',
+        subtitle: 'Background events ready for retry',
+        count: act?.deadLetterEvents ?? 0,
+        path: '/financial-operations/audit-logs?tab=dead-letters',
+        icon: <RefreshCw className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
         key: 'failed',
         label: 'Failed Transactions',
         subtitle: 'PG timeouts, declines & errors',
@@ -135,14 +171,6 @@ export const FinancialDashboardPage: React.FC = () => {
         icon: <RefreshCw className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
       {
-        key: 'settlement-variances',
-        label: 'Settlement Variances',
-        subtitle: 'Batch payout discrepancies',
-        count: act?.settlementVariances ?? 0,
-        path: '/financial-operations/reconciliation?variance=true',
-        icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
-      },
-      {
         key: 'unreconciled',
         label: 'Unreconciled Variances',
         subtitle: 'Transactions pending audit',
@@ -151,7 +179,7 @@ export const FinancialDashboardPage: React.FC = () => {
         icon: <Scale className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
     ],
-    [act],
+    [act, rev],
   )
 
   const activeAlerts = useMemo(
@@ -200,11 +228,27 @@ export const FinancialDashboardPage: React.FC = () => {
           <>
             <button
               type="button"
+              onClick={() => setIsLookupOpen(true)}
+              className={FINANCE_OUTLINE_BTN_CLASS}
+            >
+              <Search className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>Find a Payment</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/payouts')}
+              className={FINANCE_OUTLINE_BTN_CLASS}
+            >
+              <Landmark className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>Driver Payouts</span>
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('/financial-operations/reconciliation')}
               className={FINANCE_OUTLINE_BTN_CLASS}
             >
               <Scale className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-              <span>Reconciliation</span>
+              <span>Payment Checks</span>
             </button>
             <button
               type="button"
@@ -212,7 +256,7 @@ export const FinancialDashboardPage: React.FC = () => {
               className={FINANCE_PRIMARY_BTN_CLASS}
             >
               <FileText className="w-4 h-4" />
-              <span>Finance Audit Trail</span>
+              <span>Audit & Events</span>
             </button>
           </>
         }
@@ -232,7 +276,7 @@ export const FinancialDashboardPage: React.FC = () => {
           label="Net Revenue"
           value={`₹${(rev?.netRevenue ?? 0).toLocaleString('en-IN')}`}
           icon={TrendingUp}
-          variant="green"
+          variant="blue"
           loading={isStatsLoading}
           subtitle="GTV minus resolved refunds"
         />
@@ -240,7 +284,7 @@ export const FinancialDashboardPage: React.FC = () => {
           label="Pending Settlements"
           value={`₹${(rev?.outstandingSettlements ?? 0).toLocaleString('en-IN')}`}
           icon={Landmark}
-          variant="amber"
+          variant="blue"
           loading={isStatsLoading}
           subtitle="Outstanding driver batch payouts"
           onClick={() => navigate('/financial-operations/settlements')}
@@ -249,7 +293,7 @@ export const FinancialDashboardPage: React.FC = () => {
           label="Refund & Dispute Liability"
           value={`₹${totalLiability.toLocaleString('en-IN')}`}
           icon={ShieldAlert}
-          variant="red"
+          variant="blue"
           loading={isStatsLoading}
           subtitle={`Refunds ₹${(rev?.outstandingRefunds ?? 0).toLocaleString('en-IN')} · Disputes ₹${(rev?.openDisputesValue ?? 0).toLocaleString('en-IN')}`}
           onClick={() => navigate('/financial-operations/disputes')}
@@ -580,7 +624,7 @@ export const FinancialDashboardPage: React.FC = () => {
                     Refunds
                   </p>
                   <p className="text-[11px] text-slate-400 leading-tight truncate">
-                    Approve payouts
+                    Review & issue refunds
                   </p>
                 </div>
               </button>
@@ -598,7 +642,43 @@ export const FinancialDashboardPage: React.FC = () => {
                     Run Settlement
                   </p>
                   <p className="text-[11px] text-slate-400 leading-tight truncate">
-                    Generate batch
+                    Calculate driver dues
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/payouts')}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                  <Wallet className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                    Driver Payouts
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-tight truncate">
+                    Pay & confirm UTR
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/monetization')}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                  <DollarSign className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                    Wallets & Plans
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-tight truncate">
+                    Recharges & dues
                   </p>
                 </div>
               </button>
@@ -752,6 +832,11 @@ export const FinancialDashboardPage: React.FC = () => {
               }
             : undefined
         }
+      />
+      <PaymentLookupModal
+        isOpen={isLookupOpen}
+        onClose={() => setIsLookupOpen(false)}
+        onOpenReviewCase={() => navigate('/financial-operations/reconciliation?tab=review-cases')}
       />
     </PageWrapper>
   )

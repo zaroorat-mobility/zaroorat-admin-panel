@@ -143,21 +143,21 @@ export const TransactionDetailsPage: React.FC = () => {
           label="Captured Amount"
           value={`₹${txn.amountCaptured.toFixed(2)}`}
           icon={Layers}
-          variant="green"
+          variant="blue"
           subtitle="Settled by PG"
         />
         <InfoCard
           label="Refund Impact"
           value={`-₹${txn.refundAmount.toFixed(2)}`}
           icon={TrendingDown}
-          variant={txn.refundAmount > 0 ? 'red' : 'blue'}
+          variant="blue"
           subtitle="Disbursed reversals"
         />
         <InfoCard
           label="Variance Difference"
           value={`₹${txn.variance.toFixed(2)}`}
           icon={Scale}
-          variant={txn.variance !== 0 ? 'red' : 'green'}
+          variant="blue"
           subtitle={`Settlement impact: ₹${txn.settlementImpact.toFixed(2)}`}
         />
       </InfoCardGrid>

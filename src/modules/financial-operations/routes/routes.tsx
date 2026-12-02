@@ -8,6 +8,8 @@ import { TransactionsRoutes } from '../transactions'
 import { FailedTransactionsPage } from '../transactions/pages/FailedTransactionsPage'
 import { TransactionReconciliationPage } from '../transactions/pages/TransactionReconciliationPage'
 import { FinanceAuditLogsPage } from '../audit-logs'
+import { PayoutsListPage } from '../payouts'
+import { DriverMonetizationPage } from '../monetization'
 
 export const FinancialOperationsRoutes: React.FC = () => {
   return (
@@ -24,8 +26,18 @@ export const FinancialOperationsRoutes: React.FC = () => {
       {/* Failed Transactions Analyzer */}
       <Route path="failed-transactions" element={<FailedTransactionsPage />} />
 
-      {/* Reconciliation Analyzer */}
+      {/* Reconciliation, Review Cases & Health Analyzer */}
       <Route path="reconciliation" element={<TransactionReconciliationPage />} />
+      <Route
+        path="review-cases"
+        element={<Navigate to="/financial-operations/reconciliation?tab=review-cases" replace />}
+      />
+
+      {/* Driver Payouts */}
+      <Route path="payouts" element={<PayoutsListPage />} />
+
+      {/* Driver Commission Wallets, Recovery & Subscriptions */}
+      <Route path="monetization" element={<DriverMonetizationPage />} />
 
       {/* Disputes sub-module */}
       <Route path="disputes" element={<DisputesListPage />} />
@@ -38,7 +50,7 @@ export const FinancialOperationsRoutes: React.FC = () => {
       {/* Settlements sub-module */}
       <Route path="settlements/*" element={<SettlementsRoutes />} />
 
-      {/* Finance Audit Logs */}
+      {/* Finance Audit Logs & Outbox Retries */}
       <Route path="audit-logs" element={<FinanceAuditLogsPage />} />
     </Routes>
   )

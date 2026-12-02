@@ -347,14 +347,14 @@ export const GenerateSettlementModal: React.FC<GenerateSettlementModalProps> = (
               label="Commission"
               value={fmt(run.totals.commission)}
               icon={TrendingDown}
-              variant="red"
+              variant="blue"
               subtitle="Fee deductions"
             />
             <InfoCard
               label="Bonuses"
               value={fmt(run.totals.bonuses)}
               icon={TrendingUp}
-              variant="green"
+              variant="blue"
               subtitle="Reward credits"
             />
             <InfoCard

@@ -156,7 +156,7 @@ describe('Operations Dashboard Frontend Data Layer (Phase 4)', () => {
     const mockFinancial7d: DashboardFinancialAnalytics = {
       range: '7d',
       platformRevenueTrend: [
-        { date: 'Sep 21, 2026', dayOfWeek: 'Mon', dateKey: '2026-09-21', platformRevenue: 100, rideCommission: 50, subscriptionRevenue: 50, platformFees: 0 },
+        { date: 'Sep 21, 2026', dayOfWeek: 'Mon', dateKey: '2026-09-21', platformRevenue: 100, rideCommission: 90, gstAmount: 10 },
       ],
       grossRideValueTrend: [
         { date: 'Sep 21, 2026', dayOfWeek: 'Mon', dateKey: '2026-09-21', grossRideValue: 1000, ridesCount: 5 },

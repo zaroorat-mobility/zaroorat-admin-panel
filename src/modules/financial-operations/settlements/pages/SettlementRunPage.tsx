@@ -165,14 +165,14 @@ export const SettlementRunPage: React.FC = () => {
               label="Commission Deducted"
               value={fmt(run.totals.commission)}
               icon={TrendingDown}
-              variant="red"
+              variant="blue"
               subtitle="Platform fee deductions"
             />
             <InfoCard
               label="Bonuses & Incentives"
               value={fmt(run.totals.bonuses)}
               icon={TrendingUp}
-              variant="green"
+              variant="blue"
               subtitle="Additional driver credits"
             />
             <InfoCard

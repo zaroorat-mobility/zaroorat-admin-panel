@@ -43,7 +43,8 @@ const ZONE_PALETTE: Record<string, { stroke: string; fill: string; fillOpacity: 
 
 const ringToGooglePath = ringToLatLngs
 
-function googlePathToRing(path: google.maps.MVCArray<google.maps.LatLng>): number[][][] {
+function googlePathToRing(path?: google.maps.MVCArray<google.maps.LatLng> | null): number[][][] {
+  if (!path || typeof path.getArray !== 'function') return []
   return [latLngsToRing(path.getArray().map((p) => ({ lat: p.lat(), lng: p.lng() })))]
 }
 
@@ -98,6 +99,8 @@ export const GoogleZoneDrawingMap: React.FC<GoogleZoneDrawingMapProps> = memo(({
 
   useEffect(() => {
     return onGoogleMapsAuthError((err) => {
+      mapRef.current = null
+      setIsLoading(false)
       setLoadError(err)
     })
   }, [])
@@ -118,7 +121,8 @@ export const GoogleZoneDrawingMap: React.FC<GoogleZoneDrawingMapProps> = memo(({
   // Attach path listeners to active polygon so dragging/inserting vertices calls onChange.
   // setPaths() replaces the path, so this runs again after every setPaths().
   const attachPathListeners = useCallback((poly: google.maps.Polygon) => {
-    const path = poly.getPath()
+    const path = poly?.getPath?.()
+    if (!path || typeof path.addListener !== 'function') return
     const emitChange = () => {
       if (syncingRef.current) return
       onChangeRef.current?.(googlePathToRing(path))
@@ -134,13 +138,14 @@ export const GoogleZoneDrawingMap: React.FC<GoogleZoneDrawingMapProps> = memo(({
     let isCancelled = false
 
     const initMap = async () => {
-      if (!containerRef.current) return
+      const container = containerRef.current
+      if (!container || !container.isConnected) return
       setIsLoading(true)
       setLoadError(null)
 
       try {
         const google = await loadGoogleMapsSdk(apiKey)
-        if (isCancelled || !containerRef.current) return
+        if (isCancelled || !containerRef.current || !containerRef.current.isConnected) return
         const computedCenter =
           (cityBoundary?.[0]?.length
             ? {
@@ -196,6 +201,7 @@ export const GoogleZoneDrawingMap: React.FC<GoogleZoneDrawingMapProps> = memo(({
 
     return () => {
       isCancelled = true
+      mapRef.current = null
     }
   }, [apiKey, isResolving])
 
@@ -262,7 +268,7 @@ export const GoogleZoneDrawingMap: React.FC<GoogleZoneDrawingMapProps> = memo(({
   // Sync Active Zone Polygon
   useEffect(() => {
     const map = mapRef.current
-    if (!map || isLoading || !window.google?.maps) return
+    if (!map || isLoading || loadError || !window.google?.maps) return
 
     syncingRef.current = true
 
@@ -291,8 +297,9 @@ export const GoogleZoneDrawingMap: React.FC<GoogleZoneDrawingMapProps> = memo(({
         activePolyRef.current = poly
       } else {
         // After a vertex drag the polygon already has this path; replacing it would drop the drag.
-        if (!sameRing(googlePathToRing(activePolyRef.current.getPath()), coordinates)) {
-          activePolyRef.current.setPaths(pathCoords)
+        const existingPath = activePolyRef.current.getPath?.()
+        if (!existingPath || !sameRing(googlePathToRing(existingPath), coordinates)) {
+          activePolyRef.current.setPaths?.(pathCoords)
           attachPathListeners(activePolyRef.current)
         }
         activePolyRef.current.setOptions({

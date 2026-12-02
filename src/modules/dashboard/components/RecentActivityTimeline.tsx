@@ -1,5 +1,6 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from '@/store/i18n.store'
 import type { DashboardActivity, DashboardErrorStatus } from '../types'
 import { DashboardErrorCard, DashboardForbiddenCard } from './DashboardSkeletons'
 
@@ -21,6 +22,7 @@ export const RecentActivityTimeline: React.FC<RecentActivityTimelineProps> = ({
   onRetry,
 }) => {
   const navigate = useNavigate()
+  const { t } = useTranslation()
 
   const getActivityDotColor = (act: DashboardActivity) => {
     const text = `${act.type} ${act.title} ${act.description}`.toUpperCase()
@@ -56,14 +58,14 @@ export const RecentActivityTimeline: React.FC<RecentActivityTimelineProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between pb-3.5 mb-2.5 border-b border-slate-100 dark:border-slate-800 flex-shrink-0">
         <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-          Recent Activity Timeline
+          {t('dashboard.recentActivity')}
         </h4>
         <button
           type="button"
-          onClick={() => navigate('/audit/logs')}
-          className="text-xs font-semibold text-primary hover:underline transition-colors flex items-center gap-1"
+          onClick={() => navigate('/audit-log')}
+          className="text-xs font-semibold text-primary hover:underline transition-colors flex items-center gap-1 cursor-pointer"
         >
-          View All →
+          {t('dashboard.viewAll')} →
         </button>
       </div>
 

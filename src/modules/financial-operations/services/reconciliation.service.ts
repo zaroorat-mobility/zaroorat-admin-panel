@@ -20,7 +20,7 @@ const getReconciliationRecords = async (
 
   const res = await TransactionLedgerService.getTransactions({
     ...rest,
-    type: rest.type ?? 'ride_payment',
+    type: rest.type,
     gateway,
     limit: rest.limit ?? 100,
     page: rest.page ?? 1,

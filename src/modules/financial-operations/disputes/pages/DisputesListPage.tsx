@@ -301,7 +301,7 @@ export const DisputesListPage: React.FC = () => {
           label="Open Disputes"
           value={openCount}
           icon={ShieldAlert}
-          variant="red"
+          variant="blue"
           loading={isLoading}
           subtitle="Needs investigation"
         />
@@ -309,7 +309,7 @@ export const DisputesListPage: React.FC = () => {
           label="Investigating"
           value={investigatingCount}
           icon={Clock}
-          variant="amber"
+          variant="blue"
           loading={isLoading}
           subtitle="Assigned & in review"
         />
@@ -325,7 +325,7 @@ export const DisputesListPage: React.FC = () => {
           label="Resolved Today"
           value={resolvedToday.length}
           icon={CheckCircle}
-          variant="green"
+          variant="blue"
           loading={isLoading}
           subtitle="Successfully settled"
         />

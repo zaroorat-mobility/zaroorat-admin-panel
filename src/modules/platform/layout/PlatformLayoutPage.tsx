@@ -1,52 +1,25 @@
 import React, { useMemo, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { cn } from '@/shared/utils'
-import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
 import {
+  ExecutivePageHeader,
+  PillTabs,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
+import { hasPermission } from '@/infrastructure/permissions'
+import { useAuthStore } from '@/store/auth.store'
+import {
+  getActivePlatformNavItem,
   getActivePlatformSection,
   getPlatformPageMeta,
-  isPlatformNavItemActive,
   shouldShowSectionNav,
-  type PlatformSectionNavItem,
 } from '../platform-nav'
 import { PlatformPageActionsProvider } from './platform-page-context'
 
-const SectionNav: React.FC<{ title: string; items: PlatformSectionNavItem[] }> = ({ title, items }) => {
-  const { pathname } = useLocation()
-
-  if (items.length === 0) return null
-
-  return (
-    <nav className="space-y-0.5 lg:sticky lg:top-4">
-      <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-        {title}
-      </p>
-      {items.map((item) => {
-        const active = isPlatformNavItemActive(pathname, item.to)
-        return (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={cn(
-              'block rounded-lg px-3 py-2 text-sm font-medium transition-all',
-              active
-                ? 'bg-[#2B317A] text-white font-semibold shadow-sm'
-                : 'text-slate-500 hover:bg-[#2B317A]/[0.06] hover:text-[#2B317A] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
-            )}
-          >
-            {item.label}
-          </NavLink>
-        )
-      })}
-    </nav>
-  )
-}
-
 export const PlatformLayoutPage: React.FC = () => {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const { user } = useAuthStore()
   const [pageActions, setPageActions] = useState<React.ReactNode>(null)
 
@@ -59,30 +32,46 @@ export const PlatformLayoutPage: React.FC = () => {
 
   const showNav = activeSection ? shouldShowSectionNav(activeSection, visibleItems.length) : false
 
+  const activeItem = useMemo(
+    () => getActivePlatformNavItem(pathname, activeSection),
+    [pathname, activeSection],
+  )
+
   const { title, description } = useMemo(
     () => getPlatformPageMeta(pathname, activeSection, showNav),
     [pathname, activeSection, showNav],
   )
 
+  const navTabs: ExecutiveTabItem[] = useMemo(
+    () =>
+      visibleItems.map((item) => ({
+        id: item.to,
+        label: item.label,
+        icon: item.icon,
+      })),
+    [visibleItems],
+  )
+
   return (
-    <PageWrapper>
-      <PageHeader title={title} description={description} actions={pageActions} />
-      <div
-        className={cn(
-          'items-start',
-          showNav ? 'grid grid-cols-1 lg:grid-cols-[14rem_minmax(0,1fr)] gap-6' : 'block',
-        )}
-      >
-        {showNav && activeSection ? (
-          <aside className="w-full lg:w-auto">
-            <SectionNav title={activeSection.label} items={visibleItems} />
-          </aside>
-        ) : null}
-        <div className="w-full min-w-0">
-          <PlatformPageActionsProvider setActions={setPageActions}>
-            <Outlet />
-          </PlatformPageActionsProvider>
-        </div>
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title={title}
+        description={description}
+        actions={pageActions}
+      />
+
+      {showNav && navTabs.length > 0 && (
+        <PillTabs
+          tabs={navTabs}
+          activeTab={activeItem?.to ?? pathname}
+          onChange={(to) => navigate(to)}
+        />
+      )}
+
+      <div className="w-full min-w-0">
+        <PlatformPageActionsProvider setActions={setPageActions}>
+          <Outlet />
+        </PlatformPageActionsProvider>
       </div>
     </PageWrapper>
   )

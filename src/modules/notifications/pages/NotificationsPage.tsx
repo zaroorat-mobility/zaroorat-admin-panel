@@ -64,16 +64,6 @@ export const NotificationsPage: React.FC = () => {
       endDate: '2026-08-17 00:00',
       status: 'scheduled',
     },
-    {
-      id: 'NT-103',
-      type: 'promotion',
-      title: 'School vertical Launch',
-      body: 'Zaroorat School mobility is now live in your sector. Book a safe shuttle ride today.',
-      audience: 'Riders · HSR Layout',
-      startDate: '2026-07-15 09:00',
-      endDate: '2026-07-31 18:00',
-      status: 'expired',
-    },
   ])
 
   const [formData, setFormData] = useState<Omit<NotificationItem, 'id'>>({

@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MapContainer, TileLayer, Marker, Polyline, CircleMarker, useMap, ZoomControl } from 'react-leaflet'
+import { MapContainer, TileLayer, Marker, Polyline, Polygon, CircleMarker, useMap, ZoomControl } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
@@ -11,7 +11,6 @@ import { useMapClientConfig } from '@/shared/hooks/useMapClientConfig'
 import { OSM_TILE_LAYER, resolveMapTileLayer, type MapTileLayerConfig } from '@/shared/utils/map-tiles'
 import { isValidCoordinate } from '@/shared/utils/polyline'
 import { GoogleLiveMap } from './google/GoogleLiveMap'
-import { MapplsLiveMap } from './mappls/MapplsLiveMap'
 
 // @ts-expect-error leaflet icon patch
 delete L.Icon.Default.prototype._getIconUrl
@@ -47,9 +46,31 @@ export interface LiveMapRoute {
   path?: Array<{ lat: number; lng: number }> | null
 }
 
+export interface LiveMapHeatmapPoint {
+  lat: number
+  lng: number
+  weight?: number
+}
+
+export interface LiveMapZoneOverlay {
+  id: string
+  kind: 'SERVICE' | 'AIRPORT' | 'RESTRICTED' | 'SURGE'
+  code: string
+  name: string
+  cityCode: string
+  cityName: string
+  allowsPickup: boolean
+  allowsDropoff: boolean
+  surgeMultiplier: number | null
+  paths: Array<Array<{ lat: number; lng: number }>>
+}
+
 export interface LiveMapProps {
   markers?: LiveMapMarker[]
   routes?: LiveMapRoute[]
+  heatmapPoints?: LiveMapHeatmapPoint[]
+  zones?: LiveMapZoneOverlay[]
+  showMarkers?: boolean
   /** Initial center; otherwise the initial view is fitted to the real points. */
   center?: [number, number]
   zoom?: number
@@ -230,6 +251,9 @@ function FallbackTileLayer({
 const LeafletLiveMap: React.FC<LiveMapProps> = ({
   markers = [],
   routes = [],
+  heatmapPoints = [],
+  zones = [],
+  showMarkers = true,
   center,
   zoom = 12,
   height = '420px',
@@ -265,7 +289,15 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
     const add = (lat: number, lng: number) => {
       if (isValidCoordinate(lat, lng)) pts.push([lat, lng])
     }
-    for (const m of markers) add(m.lat, m.lng)
+    if (showMarkers) {
+      for (const m of markers) add(m.lat, m.lng)
+    }
+    for (const h of heatmapPoints) add(h.lat, h.lng)
+    for (const z of zones) {
+      for (const ring of z.paths) {
+        for (const p of ring) add(p.lat, p.lng)
+      }
+    }
     for (const r of routes) {
       if (r.path && r.path.length > 0) {
         for (const p of r.path) add(p.lat, p.lng)
@@ -276,7 +308,7 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
       if (r.driverLocation) add(r.driverLocation.lat, r.driverLocation.lng)
     }
     return pts
-  }, [markers, routes])
+  }, [heatmapPoints, markers, routes, showMarkers, zones])
   const pointsRef = useRef(allPoints)
   pointsRef.current = allPoints
 
@@ -319,24 +351,14 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
       className={cn('rounded-xl overflow-hidden border border-border relative', className)}
       style={{ height }}
     >
-      {!hideNotice && usingOsmFallback && mapConfig?.primaryProvider === 'google' && !mapConfig.providers.google?.clientSdkKey && (
+      {!hideNotice && usingOsmFallback && !mapConfig?.providers.google?.clientSdkKey && (
         <div className="absolute top-2 left-12 z-[1000] rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] text-amber-800 shadow-sm">
-          Using OpenStreetMap — configure a Google Maps Client SDK key under Platform → Maps.
+          Using default tiles — configure a Google Maps Client SDK key under Platform → Maps.
         </div>
       )}
-      {!hideNotice && usingOsmFallback && mapConfig?.primaryProvider === 'google' && mapConfig.providers.google?.clientSdkKey && (
+      {!hideNotice && usingOsmFallback && mapConfig?.providers.google?.clientSdkKey && (
         <div className="absolute top-2 left-12 z-[1000] rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] text-amber-800 shadow-sm">
-          Google map tiles failed to load — showing OpenStreetMap fallback.
-        </div>
-      )}
-      {!hideNotice && usingOsmFallback && mapConfig?.primaryProvider === 'mappls' && !mapConfig.providers.mappls.clientSdkKey && (
-        <div className="absolute top-2 left-12 z-[1000] rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] text-amber-800 shadow-sm">
-          Using OpenStreetMap — configure a Mappls REST API key under Platform → Maps.
-        </div>
-      )}
-      {!hideNotice && usingOsmFallback && mapConfig?.primaryProvider === 'mappls' && mapConfig.providers.mappls.clientSdkKey && (
-        <div className="absolute top-2 left-12 z-[1000] rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] text-amber-800 shadow-sm">
-          Mappls tiles failed to load — showing OpenStreetMap fallback.
+          Google map tiles failed to load — showing fallback tiles.
         </div>
       )}
       {showRecenter && (
@@ -356,6 +378,45 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
           <TileLayer attribution={tileLayer.attribution} url={tileLayer.url} />
         ) : (
           <FallbackTileLayer primary={tileLayer} onFallback={() => setDidFallback(true)} />
+        )}
+
+        {zones.map((zone) => {
+          const zoneColor =
+            zone.kind === 'SURGE'
+              ? '#F59E0B'
+              : zone.kind === 'RESTRICTED'
+                ? '#EF4444'
+                : zone.kind === 'AIRPORT'
+                  ? '#8B5CF6'
+                  : '#2563EB'
+          return zone.paths.map((ring, idx) => (
+            <Polygon
+              key={`${zone.id}-${idx}`}
+              positions={ring.map((p) => [p.lat, p.lng] as [number, number])}
+              pathOptions={{
+                color: zoneColor,
+                fillColor: zoneColor,
+                fillOpacity: zone.kind === 'SURGE' ? 0.28 : 0.16,
+                weight: 2,
+              }}
+            />
+          ))
+        })}
+
+        {heatmapPoints.map((pt, idx) =>
+          isValidCoordinate(pt.lat, pt.lng) ? (
+            <CircleMarker
+              key={`heat-${idx}-${pt.lat}-${pt.lng}`}
+              center={[pt.lat, pt.lng]}
+              radius={Math.min(18, Math.max(7, (pt.weight ?? 1) * 5))}
+              pathOptions={{
+                color: '#EA580C',
+                fillColor: '#F97316',
+                fillOpacity: 0.45,
+                weight: 1,
+              }}
+            />
+          ) : null,
         )}
 
         {routes.map((route) => {
@@ -394,52 +455,34 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
           )
         })}
 
-        {markers.map((marker) =>
-          isValidCoordinate(marker.lat, marker.lng) ? (
-            <MapMarker
-              key={marker.id}
-              marker={marker}
-              selected={marker.id === selectedId}
-              onSelect={select}
-              onDeselect={deselect}
-            />
-          ) : null,
-        )}
+        {showMarkers &&
+          markers.map((marker) =>
+            isValidCoordinate(marker.lat, marker.lng) ? (
+              <MapMarker
+                key={marker.id}
+                marker={marker}
+                selected={marker.id === selectedId}
+                onSelect={select}
+                onDeselect={deselect}
+              />
+            ) : null,
+          )}
       </MapContainer>
     </div>
   )
 }
 
 export const LiveMap: React.FC<LiveMapProps> = (props) => {
-  const { data: mapConfig } = useMapClientConfig()
-  const isMapplsPrimary = mapConfig?.primaryProvider === 'mappls'
-
-  const mapplsKey =
-    mapConfig?.providers.mappls?.clientSdkKey ||
-    (typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_MAPPLS_MAP_KEY : undefined)
-
   const isJsdom = typeof window !== 'undefined' && window.navigator?.userAgent?.includes('jsdom')
 
   if (!isJsdom) {
-    if (isMapplsPrimary) {
-      return (
-        <MapplsLiveMap
-          markers={props.markers}
-          routes={props.routes}
-          center={props.center}
-          zoom={props.zoom}
-          height={props.height}
-          className={props.className}
-          apiKey={mapplsKey || ''}
-          showRecenter={props.showRecenter}
-        />
-      )
-    }
-
     return (
       <GoogleLiveMap
         markers={props.markers}
         routes={props.routes}
+        heatmapPoints={props.heatmapPoints}
+        zones={props.zones}
+        showMarkers={props.showMarkers}
         center={props.center}
         zoom={props.zoom}
         height={props.height}

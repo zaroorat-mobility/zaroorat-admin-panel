@@ -1,7 +1,19 @@
 import React, { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { CardTableButton } from '@/shared/components/ui/CardTable'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Button } from '@/shared/components/ui/Button'
+import {
+  ExecutiveDateInput,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { ActionDropdown } from '@/modules/driver-management/components/ActionDropdown'
 import { Modal } from '@/shared/components/ui/Modal'
 import { ImagePreviewModal } from '@/modules/driver-management/components'
@@ -9,12 +21,12 @@ import { useToast } from '@/shared/context/toast'
 import { useDocumentCompliance, useDocumentSettings, useUpdateDocumentSettings, useReviewDocument } from '../hooks'
 import {
   FileText, Eye, Calendar, Settings,
-  CheckCircle2, Phone, Search, Download, Bell,
+  CheckCircle2, Phone, Download, Bell,
   RotateCcw, ArrowLeft, Filter,
   Car, CreditCard, Award,
   MessageSquare, Clock, MapPin,
   FileCheck, Shield, Send, ExternalLink, RefreshCw,
-  FileWarning, ChevronLeft, ChevronRight, X,
+  FileWarning, ChevronLeft, ChevronRight,
   SlidersHorizontal, Check, AlertCircle
 } from 'lucide-react'
 
@@ -128,7 +140,6 @@ export const DocumentControllerPage: React.FC = () => {
   const [sortBy] = useState<'nearest' | 'furthest' | 'driver' | 'days_left'>('nearest')
   const [pageSize, setPageSize] = useState<number>(5)
   const [currentPage, setCurrentPage] = useState<number>(1)
-  const [selectedState, setSelectedState] = useState<string>('all')
   const [showColumnMenu, setShowColumnMenu] = useState(false)
   const [showStatusMenu, setShowStatusMenu] = useState(false)
   const [visibleColumns, setVisibleColumns] = useState({
@@ -171,6 +182,12 @@ export const DocumentControllerPage: React.FC = () => {
   const [alertThreshold, setAlertThreshold] = useState<number>(30)
   const [notifyByEmail, setNotifyByEmail] = useState(true)
   const [notifyByPush, setNotifyByPush] = useState(true)
+
+  // Confirmation states before mutations/dispatches
+  const [confirmAction, setConfirmAction] = useState<
+    'reminder' | 'reupload' | 'settings' | null
+  >(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   // Header state
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -376,9 +393,14 @@ export const DocumentControllerPage: React.FC = () => {
         if (r.city.toLowerCase() !== selectedCity.toLowerCase()) return false
       }
 
-      // 7. Date range filter
-      if (dateFrom && r.expiryIso < dateFrom) return false
-      if (dateTo && r.expiryIso > dateTo) return false
+      // 7. Date range filter (inclusive local date bounds)
+      if (dateFrom || dateTo) {
+        if (!r.expiryIso) return false
+        const expDate = new Date(r.expiryIso)
+        if (Number.isNaN(expDate.getTime())) return false
+        if (dateFrom && expDate < new Date(`${dateFrom}T00:00:00`)) return false
+        if (dateTo && expDate > new Date(`${dateTo}T23:59:59.999`)) return false
+      }
 
       return true
     })
@@ -476,7 +498,7 @@ export const DocumentControllerPage: React.FC = () => {
     )
   }
 
-  const handleSendReminder = () => {
+  const requestSendReminder = () => {
     const channels = []
     if (reminderChannels.whatsapp) channels.push('WhatsApp')
     if (reminderChannels.sms) channels.push('SMS')
@@ -486,20 +508,31 @@ export const DocumentControllerPage: React.FC = () => {
       toast.error('Select Channel', 'Please select at least one notification channel.')
       return
     }
+    setConfirmAction('reminder')
+  }
+
+  const handleSendReminder = () => {
+    setConfirmAction(null)
+    const channels = []
+    if (reminderChannels.whatsapp) channels.push('WhatsApp')
+    if (reminderChannels.sms) channels.push('SMS')
+    if (reminderChannels.push) channels.push('In-App Notification')
 
     if (isBulkReminder) {
-      toast.success(
-        'Bulk Reminders Sent',
-        `Successfully dispatched expiry reminders to ${selectedIds.size} driver partners via ${channels.join(' & ')}.`
-      )
+      const count = selectedIds.size
       setSelectedIds(new Set())
       setIsBulkReminder(false)
+      setSuccessNotice({
+        title: 'Bulk Reminders Sent',
+        message: `Expiry renewal reminders dispatched to ${count} driver partners via ${channels.join(' & ')}.`,
+      })
     } else if (reminderModalDoc) {
-      toast.success(
-        'Reminder Sent',
-        `Reminder successfully sent to ${reminderModalDoc.driverName} via ${channels.join(', ')}.`
-      )
+      const driverName = reminderModalDoc.driverName
       setReminderModalDoc(null)
+      setSuccessNotice({
+        title: 'Reminder Sent',
+        message: `Expiry reminder sent to ${driverName} via ${channels.join(', ')}.`,
+      })
     }
   }
 
@@ -510,6 +543,7 @@ export const DocumentControllerPage: React.FC = () => {
   }
 
   const handleConfirmReupload = () => {
+    setConfirmAction(null)
     if (!reuploadModalDoc) return
     const combinedReason = reuploadNotes?.trim()
       ? `${reuploadReason}: ${reuploadNotes.trim()}`
@@ -523,12 +557,13 @@ export const DocumentControllerPage: React.FC = () => {
       },
       {
         onSuccess: () => {
-          toast.success(
-            'Re-upload Requested',
-            `Re-upload request sent to ${reuploadModalDoc.driverName}. Document status marked as rejected/correction required.`
-          )
+          const driverName = reuploadModalDoc.driverName
           setReuploadModalDoc(null)
           refetchCompliance()
+          setSuccessNotice({
+            title: 'Re-upload Requested',
+            message: `Re-upload request sent to ${driverName}. Document status is now marked for correction.`,
+          })
         },
         onError: (err: any) => {
           toast.error(
@@ -548,14 +583,14 @@ export const DocumentControllerPage: React.FC = () => {
       },
       {
         onSuccess: () => {
-          toast.success(
-            'Document Verified',
-            `${doc.documentType} for ${doc.driverName} verified successfully.`
-          )
           if (drawerDoc?.id === doc.id) {
             setDrawerDoc((prev) => (prev ? { ...prev, verificationStatus: 'verified' } : null))
           }
           refetchCompliance()
+          setSuccessNotice({
+            title: 'Document Verified',
+            message: `${doc.documentType} for ${doc.driverName} has been verified successfully.`,
+          })
         },
         onError: (err: any) => {
           toast.error('Verification Failed', err?.message || 'Could not verify document.')
@@ -619,34 +654,48 @@ export const DocumentControllerPage: React.FC = () => {
   }
 
   const handleSaveSettings = () => {
-    saveSettings({
-      alertThresholdDays: alertThreshold,
-      notifyEmail: notifyByEmail,
-      notifyPush: notifyByPush,
-    })
-    setIsSettingsOpen(false)
-    toast.success('Settings Saved', 'Expiry alert threshold and notification channels updated.')
+    setConfirmAction(null)
+    saveSettings(
+      {
+        alertThresholdDays: alertThreshold,
+        notifyEmail: notifyByEmail,
+        notifyPush: notifyByPush,
+      },
+      {
+        onSuccess: () => {
+          setIsSettingsOpen(false)
+          setSuccessNotice({
+            title: 'Expiry Settings Saved',
+            message: `Alert threshold (${alertThreshold} days) and notification channels updated successfully.`,
+          })
+        },
+        onError: (err: unknown) => {
+          toast.error(
+            'Failed to Save Settings',
+            err instanceof Error ? err.message : 'Could not update expiry settings.',
+          )
+        },
+      },
+    )
   }
 
-  // ─── Document Meta Helper ───────────────────────────────────────────────────
+  // ─── Document Meta Helper (Single-Color Brand Navy) ─────────────────────────
 
   const getDocIcon = (category: DocCategory) => {
+    const cls = 'w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400'
     switch (category) {
       case 'insurance':
-        return <Shield className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+        return <Shield className={cls} />
       case 'puc':
-        return <FileCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+        return <FileCheck className={cls} />
       case 'rc':
-        return <Car className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+        return <Car className={cls} />
       case 'licence':
-        return <CreditCard className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+        return <CreditCard className={cls} />
       case 'permit':
-        return <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-      case 'id_proof':
-      case 'kyc':
-        return <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+        return <Award className={cls} />
       default:
-        return <FileText className="w-4 h-4 text-slate-500" />
+        return <FileText className={cls} />
     }
   }
 
@@ -700,371 +749,226 @@ export const DocumentControllerPage: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#1F2B6D]' : ''}`} />
           </button>
 
-          <CardTableButton
+          <Button
+            type="button"
             variant="outline"
+            size="sm"
             onClick={handleExportCSV}
-            className="gap-1.5 text-xs h-9 px-3.5"
+            icon={<Download className="w-3.5 h-3.5" />}
           >
-            <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-            <span>Export</span>
-          </CardTableButton>
+            Export
+          </Button>
 
-          <CardTableButton
+          <Button
+            type="button"
             variant="primary"
+            size="sm"
             onClick={handleOpenBulkReminderModal}
-            className="gap-1.5 text-xs h-9 px-4"
+            icon={<Bell className="w-3.5 h-3.5" />}
           >
-            <Bell className="w-3.5 h-3.5" />
-            <span>Send Reminder</span>
-          </CardTableButton>
+            Send Reminder
+          </Button>
         </div>
       </div>
 
       {/* ═════════════════════════════════════════════════════════════════════════
-          2. TOP 4 METRIC KPI CARDS (Matching Overview Page Architecture)
+          2. TOP 4 METRIC KPI CARDS (Single-Color Brand Navy)
       ═════════════════════════════════════════════════════════════════════════ */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Card 1: Expired Documents */}
-        <div
-          onClick={() => setActiveTab('expired')}
-          className={`bg-white dark:bg-slate-900 p-4 rounded-xl border shadow-sm relative overflow-hidden flex flex-col justify-between transition-all cursor-pointer ${
-            activeTab === 'expired'
-              ? 'border-rose-400 dark:border-rose-600 ring-2 ring-rose-500/20'
-              : 'border-slate-200/90 dark:border-slate-800 hover:border-rose-300'
-          }`}
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-rose-600 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <FileWarning className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {statExpiredCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Expired Documents
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            <span className="flex items-center gap-1 font-semibold text-rose-600">
-              <AlertCircle className="w-3.5 h-3.5" />
-              {statExpiredCount > 0 ? `${statExpiredCount} non-compliant` : 'All clear'}
-            </span>
-            <span className="text-[11px] text-slate-400">Immediate action required</span>
-          </div>
-        </div>
+      <InfoCardGrid cols={4} className="gap-3.5">
+        <InfoCard
+          label="Expired Documents"
+          value={statExpiredCount}
+          icon={FileWarning}
+          variant="blue"
+          subtitle={statExpiredCount > 0 ? `${statExpiredCount} non-compliant` : 'All clear'}
+        />
+        <InfoCard
+          label="Expiring in 7 Days"
+          value={statExpiring7dCount}
+          icon={Clock}
+          variant="blue"
+          subtitle={statExpiring7dCount > 0 ? `${statExpiring7dCount} within 7 days` : 'None in 7 days'}
+        />
+        <InfoCard
+          label="Expiring in 30 Days"
+          value={statExpiring30dCount}
+          icon={Calendar}
+          variant="blue"
+          subtitle={statExpiring30dCount > 0 ? `${statExpiring30dCount} within 30 days` : 'None in 30 days'}
+        />
+        <InfoCard
+          label="Valid Documents"
+          value={statValidCount}
+          icon={CheckCircle2}
+          variant="blue"
+          subtitle={
+            allRecords.length > 0
+              ? `${Math.round((statValidCount / allRecords.length) * 100)}% compliance`
+              : '100% compliant'
+          }
+        />
+      </InfoCardGrid>
 
-        {/* Card 2: Expiring in 7 Days */}
-        <div
-          onClick={() => setActiveTab('expiring_7d')}
-          className={`bg-white dark:bg-slate-900 p-4 rounded-xl border shadow-sm relative overflow-hidden flex flex-col justify-between transition-all cursor-pointer ${
-            activeTab === 'expiring_7d'
-              ? 'border-amber-400 dark:border-amber-600 ring-2 ring-amber-500/20'
-              : 'border-slate-200/90 dark:border-slate-800 hover:border-amber-300'
-          }`}
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-amber-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {statExpiring7dCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Expiring in 7 Days
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            <span className="flex items-center gap-1 font-semibold text-amber-600">
-              <Clock className="w-3.5 h-3.5" />
-              {statExpiring7dCount > 0 ? `${statExpiring7dCount} within 7 days` : 'None in 7 days'}
-            </span>
-            <span className="text-[11px] text-slate-400">Send urgent reminders</span>
-          </div>
-        </div>
-
-        {/* Card 3: Expiring in 30 Days */}
-        <div
-          onClick={() => setActiveTab('expiring_30d')}
-          className={`bg-white dark:bg-slate-900 p-4 rounded-xl border shadow-sm relative overflow-hidden flex flex-col justify-between transition-all cursor-pointer ${
-            activeTab === 'expiring_30d'
-              ? 'border-yellow-400 dark:border-yellow-600 ring-2 ring-yellow-500/20'
-              : 'border-slate-200/90 dark:border-slate-800 hover:border-yellow-300'
-          }`}
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-yellow-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {statExpiring30dCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Expiring in 30 Days
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            <span className="flex items-center gap-1 font-semibold text-yellow-600">
-              <Calendar className="w-3.5 h-3.5" />
-              {statExpiring30dCount > 0 ? `${statExpiring30dCount} within 30 days` : 'None in 30 days'}
-            </span>
-            <span className="text-[11px] text-slate-400">Upcoming renewals</span>
-          </div>
-        </div>
-
-        {/* Card 4: Valid Documents */}
-        <div
-          onClick={() => setActiveTab('all')}
-          className={`bg-white dark:bg-slate-900 p-4 rounded-xl border shadow-sm relative overflow-hidden flex flex-col justify-between transition-all cursor-pointer ${
-            activeTab === 'all'
-              ? 'border-blue-400 dark:border-blue-600 ring-2 ring-blue-500/20'
-              : 'border-slate-200/90 dark:border-slate-800 hover:border-blue-300'
-          }`}
-        >
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                  {statValidCount}
-                </p>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                  Valid Documents
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            <span className="flex items-center gap-1 font-semibold text-emerald-600">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {allRecords.length > 0 ? `${Math.round((statValidCount / allRecords.length) * 100)}% compliance` : '100% compliant'}
-            </span>
-            <span className="text-[11px] text-slate-400">Fully compliant fleet</span>
-          </div>
-        </div>
-      </div>
+      <PillTabs
+        tabs={
+          [
+            { id: 'all', label: 'All Documents', count: tabCounts.all, icon: FileText },
+            { id: 'expired', label: 'Expired', count: tabCounts.expired, icon: FileWarning },
+            { id: 'expiring_7d', label: 'Expiring in 7 Days', count: tabCounts.exp7d, icon: Clock },
+            { id: 'expiring_30d', label: 'Expiring in 30 Days', count: tabCounts.exp30d, icon: Calendar },
+          ] as ExecutiveTabItem[]
+        }
+        activeTab={activeTab}
+        onChange={(id) => {
+          setActiveTab(id as DocExpiryTab)
+          setCurrentPage(1)
+        }}
+      />
 
       {/* ═════════════════════════════════════════════════════════════════════════
-          3. MULTI-PARAMETER FILTER BAR (Single Clean Row from Screenshot)
+          3. EXECUTIVE FILTER BAR WITH SEARCH & SHARED DATE PICKERS
       ═════════════════════════════════════════════════════════════════════════ */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-3.5 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Document Type Dropdown */}
-          <div className="flex-1 min-w-[160px]">
-            <select
-              value={selectedDocType}
-              onChange={(e) => {
-                setSelectedDocType(e.target.value)
-                setCurrentPage(1)
-              }}
-              className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] cursor-pointer"
-            >
-              <option value="all">All Document Types</option>
-              <option value="insurance">Insurance Certificate</option>
-              <option value="puc">PUC Certificate</option>
-              <option value="rc">Vehicle Registration (RC)</option>
-              <option value="licence">Driving Licence</option>
-              <option value="permit">Commercial Permit</option>
-            </select>
-          </div>
-
-          {/* Expiry Status Dropdown */}
-          <div className="flex-1 min-w-[150px]">
-            <select
-              value={selectedExpiryStatus}
-              onChange={(e) => {
-                setSelectedExpiryStatus(e.target.value)
-                setCurrentPage(1)
-              }}
-              className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] cursor-pointer"
-            >
-              <option value="all">All Expiry Statuses</option>
-              <option value="expired">Expired</option>
-              <option value="expiring_7d">Expiring in 7 Days</option>
-              <option value="expiring_30d">Expiring in 30 Days</option>
-              <option value="valid">Valid Documents</option>
-            </select>
-          </div>
-
-          {/* Vehicle Type Dropdown */}
-          <div className="flex-1 min-w-[140px]">
-            <select
-              value={selectedVehicleType}
-              onChange={(e) => {
-                setSelectedVehicleType(e.target.value)
-                setCurrentPage(1)
-              }}
-              className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] cursor-pointer"
-            >
-              <option value="all">All Vehicle Types</option>
-              <option value="bike">Bike</option>
-              <option value="auto">Auto Rickshaw</option>
-              <option value="cab_economy">Cab Economy</option>
-              <option value="cab_premium">Cab Premium</option>
-            </select>
-          </div>
-
-          {/* City / Location Dropdown */}
-          <div className="flex-1 min-w-[130px]">
-            <select
-              value={selectedCity}
-              onChange={(e) => {
-                setSelectedCity(e.target.value)
-                setCurrentPage(1)
-              }}
-              className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] cursor-pointer"
-            >
-              <option value="all">All Locations</option>
-              <option value="Srinagar">Srinagar</option>
-              <option value="Jammu">Jammu</option>
-              <option value="Anantnag">Anantnag</option>
-              <option value="Baramulla">Baramulla</option>
-              <option value="Budgam">Budgam</option>
-            </select>
-          </div>
-
-          {/* Date Range Picker (From & To) */}
-          <div className="flex items-center gap-1.5">
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value)
-                setCurrentPage(1)
-              }}
-              title="Expiry Date From"
-              className="h-9 px-2.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] cursor-pointer"
-            />
-            <span className="text-slate-400 text-xs font-semibold">to</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value)
-                setCurrentPage(1)
-              }}
-              title="Expiry Date To"
-              className="h-9 px-2.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] cursor-pointer"
-            />
-          </div>
-
-          {/* Action Buttons: Reset & Apply */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="h-9 px-3 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(1)}
-              className="h-9 px-4 rounded-lg bg-[#1F2B6D] hover:bg-[#18225e] text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>Apply</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <ExecutiveFilterBar
+        hasActiveFilters={Boolean(
+          searchQuery.trim() ||
+            selectedDocType !== 'all' ||
+            selectedExpiryStatus !== 'all' ||
+            selectedVehicleType !== 'all' ||
+            selectedCity !== 'all' ||
+            dateFrom ||
+            dateTo,
+        )}
+        onReset={handleResetFilters}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            setCurrentPage(1)
+          }}
+          placeholder="Search driver name, ID, phone, plate, or doc no..."
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Document Type"
+          value={selectedDocType}
+          onChange={(val) => {
+            setSelectedDocType(val)
+            setCurrentPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All Document Types' },
+            { value: 'insurance', label: 'Insurance Certificate' },
+            { value: 'puc', label: 'PUC Certificate' },
+            { value: 'rc', label: 'Vehicle Registration (RC)' },
+            { value: 'licence', label: 'Driving Licence' },
+            { value: 'permit', label: 'Commercial Permit' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Expiry Status"
+          value={selectedExpiryStatus}
+          onChange={(val) => {
+            setSelectedExpiryStatus(val)
+            setCurrentPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All Expiry Statuses' },
+            { value: 'expired', label: 'Expired' },
+            { value: 'expiring_7d', label: 'Expiring in 7 Days' },
+            { value: 'expiring_30d', label: 'Expiring in 30 Days' },
+            { value: 'valid', label: 'Valid Documents' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Vehicle Type"
+          value={selectedVehicleType}
+          onChange={(val) => {
+            setSelectedVehicleType(val)
+            setCurrentPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All Vehicle Types' },
+            { value: 'bike', label: 'Bike' },
+            { value: 'auto', label: 'Auto Rickshaw' },
+            { value: 'cab_economy', label: 'Cab Economy' },
+            { value: 'cab_premium', label: 'Cab Premium' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Location"
+          value={selectedCity}
+          onChange={(val) => {
+            setSelectedCity(val)
+            setCurrentPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All Locations' },
+            { value: 'Srinagar', label: 'Srinagar' },
+            { value: 'Jammu', label: 'Jammu' },
+            { value: 'Anantnag', label: 'Anantnag' },
+            { value: 'Baramulla', label: 'Baramulla' },
+            { value: 'Budgam', label: 'Budgam' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="Expiry From"
+          placeholder="From date"
+          value={dateFrom}
+          onChange={(val) => {
+            setDateFrom(val)
+            setCurrentPage(1)
+          }}
+          className="lg:col-span-3"
+        />
+        <ExecutiveDateInput
+          label="Expiry To"
+          placeholder="To date"
+          value={dateTo}
+          onChange={(val) => {
+            setDateTo(val)
+            setCurrentPage(1)
+          }}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
 
       {/* ═════════════════════════════════════════════════════════════════════════
-          4. MAIN TABLE CARD (Matching Screenshot with Navy Header & Flawless Alignment)
+          4. MAIN TABLE CARD
       ═════════════════════════════════════════════════════════════════════════ */}
-      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden flex flex-col">
-        {/* Table Top Toolbar (Tabs on Left, Search + Controls on Right with No Squishing) */}
-        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 z-10">
-          {/* Left: Tab Selection Pills */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[
-              { key: 'all', label: `All (${tabCounts.all})` },
-              { key: 'expired', label: `Expired (${tabCounts.expired})`, isAlert: true },
-              { key: 'expiring_7d', label: `Expiring in 7 Days (${tabCounts.exp7d})`, isWarn: true },
-              { key: 'expiring_30d', label: `Expiring in 30 Days (${tabCounts.exp30d})` },
-            ].map((tab) => {
-              const isActive = activeTab === tab.key
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.key as DocExpiryTab)
-                    setCurrentPage(1)
-                  }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#1F2B6D] text-white shadow-2xs'
-                      : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-750'
-                  }`}
-                >
-                  {tab.isAlert && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
-                  {tab.isWarn && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />}
-                  <span>{tab.label}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Right: Search + Action Tools (Never Squished) */}
+      <SectionCard
+        title={`Document Compliance (${sortedRecords.length})`}
+        subtitle="Inspect document validity windows, send renewal reminders, or request re-uploads"
+        icon={<FileText className="w-4 h-4" />}
+        headerRight={
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Search Input (Generous width, crisp padding) */}
-            <div className="relative w-56 sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value)
-                  setCurrentPage(1)
-                }}
-                placeholder="Search by driver name, phone..."
-                className="w-full h-8.5 pl-8 pr-7 text-xs border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D]"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Send Reminder Button */}
-            <button
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={handleOpenBulkReminderModal}
               disabled={selectedIds.size === 0}
-              className="h-8.5 px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition shadow-2xs"
+              icon={<Bell className="w-3.5 h-3.5" />}
             >
-              <Bell className="w-3.5 h-3.5 text-slate-400" />
-              <span>Send Reminder{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}</span>
-            </button>
+              Send Reminder{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            </Button>
 
             {/* Status Filter Dropdown Button */}
             <div className="relative">
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => setShowStatusMenu(!showStatusMenu)}
-                className="h-8.5 px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition shadow-2xs"
+                icon={<Filter className="w-3.5 h-3.5" />}
               >
-                <Filter className="w-3.5 h-3.5 text-slate-400" />
-                <span>Status</span>
-              </button>
+                Status
+              </Button>
               {showStatusMenu && (
                 <div className="absolute right-0 mt-1 w-44 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xl z-30 py-1 text-xs">
                   {[
@@ -1081,7 +985,7 @@ export const DocumentControllerPage: React.FC = () => {
                         setShowStatusMenu(false)
                         setCurrentPage(1)
                       }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between"
+                      className="w-full px-3 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
                     >
                       <span>{item.label}</span>
                       {selectedExpiryStatus === item.key && <Check className="w-3.5 h-3.5 text-[#1F2B6D]" />}
@@ -1093,14 +997,15 @@ export const DocumentControllerPage: React.FC = () => {
 
             {/* Columns Toggle Button */}
             <div className="relative">
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => setShowColumnMenu(!showColumnMenu)}
-                className="h-8.5 px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition shadow-2xs"
+                icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-                <span>Columns</span>
-              </button>
+                Columns
+              </Button>
               {showColumnMenu && (
                 <div className="absolute right-0 mt-1 w-48 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xl z-30 py-1.5 text-xs">
                   <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-800">
@@ -1136,47 +1041,9 @@ export const DocumentControllerPage: React.FC = () => {
                 </div>
               )}
             </div>
-
-            {/* Inline Date Range Picker */}
-            <div className="flex items-center gap-1 text-xs border border-slate-200 dark:border-slate-800 rounded-lg px-2 h-8.5 bg-slate-50 dark:bg-slate-950 whitespace-nowrap">
-              <span className="text-slate-400 text-[11px] font-semibold">From:</span>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value)
-                  setCurrentPage(1)
-                }}
-                className="bg-transparent border-none text-xs outline-none w-24 text-slate-700 dark:text-slate-300"
-              />
-              <span className="text-slate-400 text-[11px] font-semibold">To:</span>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value)
-                  setCurrentPage(1)
-                }}
-                className="bg-transparent border-none text-xs outline-none w-24 text-slate-700 dark:text-slate-300"
-              />
-            </div>
-
-            {/* All States Dropdown */}
-            <select
-              value={selectedState}
-              onChange={(e) => {
-                setSelectedState(e.target.value)
-                setCurrentPage(1)
-              }}
-              className="h-8.5 px-2.5 text-xs border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 focus:outline-none cursor-pointer"
-            >
-              <option value="all">All States</option>
-              <option value="active">Active State</option>
-              <option value="suspended">Suspended State</option>
-              <option value="blocked">Blocked State</option>
-            </select>
           </div>
-        </div>
+        }
+      >
 
         {/* Bulk Selection Notification Bar */}
         {selectedIds.size > 0 && (
@@ -1186,20 +1053,23 @@ export const DocumentControllerPage: React.FC = () => {
               <span>{selectedIds.size} documents selected</span>
             </div>
             <div className="flex items-center gap-2">
-              <CardTableButton
+              <Button
+                type="button"
                 variant="primary"
+                size="sm"
                 onClick={handleOpenBulkReminderModal}
-                className="h-7 px-3 text-xs gap-1"
+                icon={<Send className="w-3 h-3" />}
               >
-                <Send className="w-3 h-3" /> Send Reminder to Selected
-              </CardTableButton>
-              <CardTableButton
+                Send Reminder to Selected
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
+                size="sm"
                 onClick={handleExportCSV}
-                className="h-7 px-3 border-indigo-200 dark:border-indigo-800 text-xs font-semibold"
               >
                 Export Selected
-              </CardTableButton>
+              </Button>
               <button
                 onClick={() => setSelectedIds(new Set())}
                 className="text-indigo-600 dark:text-indigo-400 hover:underline text-xs font-semibold px-2 cursor-pointer"
@@ -1334,7 +1204,7 @@ export const DocumentControllerPage: React.FC = () => {
                       {visibleColumns.docType && (
                         <td className="py-3.5 px-4 border-r border-slate-200 dark:border-slate-800">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 border border-slate-200/80 dark:border-slate-700/80 text-blue-600">
+                            <div className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center shrink-0">
                               {getDocIcon(item.documentCategory)}
                             </div>
                             <div className="flex flex-col text-left min-w-0 leading-tight">
@@ -1439,21 +1309,23 @@ export const DocumentControllerPage: React.FC = () => {
                       {visibleColumns.actions && (
                         <td className="py-3.5 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            <button
+                            <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
+                              icon={<Eye className="w-3.5 h-3.5" />}
                               onClick={() => {
                                 setDrawerDoc(item)
                                 setDrawerTab('info')
                               }}
-                              className="px-3.5 py-1 text-xs font-semibold rounded-full border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
                             >
                               View
-                            </button>
+                            </Button>
                             <ActionDropdown
                               actions={[
                                 {
                                   label: 'View Document Info',
-                                  icon: <Eye className="w-3.5 h-3.5" />,
+                                  icon: <Eye className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                                   onClick: () => {
                                     setDrawerDoc(item)
                                     setDrawerTab('info')
@@ -1463,24 +1335,24 @@ export const DocumentControllerPage: React.FC = () => {
                                   ? [
                                       {
                                         label: 'Approve / Verify',
-                                        icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />,
+                                        icon: <CheckCircle2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                                         onClick: () => handleVerifyDirectly(item),
                                       },
                                     ]
                                   : []),
                                 {
                                   label: 'Send Reminder',
-                                  icon: <Bell className="w-3.5 h-3.5" />,
+                                  icon: <Bell className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                                   onClick: () => handleOpenReminderModal(item),
                                 },
                                 {
                                   label: 'Request Re-upload',
-                                  icon: <RotateCcw className="w-3.5 h-3.5" />,
+                                  icon: <RotateCcw className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                                   onClick: () => handleOpenReuploadModal(item),
                                 },
                                 {
                                   label: 'View Driver Profile',
-                                  icon: <ExternalLink className="w-3.5 h-3.5" />,
+                                  icon: <ExternalLink className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />,
                                   onClick: () => navigate(`/driver-management/drivers/${item.driverId}`),
                                 },
                               ]}
@@ -1559,7 +1431,7 @@ export const DocumentControllerPage: React.FC = () => {
             </button>
           </div>
         </div>
-      </div>
+      </SectionCard>
 
       {/* ═════════════════════════════════════════════════════════════════════════
           5. CUSTOM POPUP (CENTERED MODAL): DOCUMENT DETAILS
@@ -1693,7 +1565,7 @@ export const DocumentControllerPage: React.FC = () => {
                   {/* Summary Pill Banner */}
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-blue-600">
+                      <div className="w-8 h-8 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center">
                         {getDocIcon(drawerDoc.documentCategory)}
                       </div>
                       <div>
@@ -1965,24 +1837,24 @@ export const DocumentControllerPage: React.FC = () => {
         size="md"
         footer={
           <div className="flex justify-end gap-2 w-full">
-            <CardTableButton
+            <Button
               variant="outline"
+              size="sm"
               onClick={() => {
                 setReminderModalDoc(null)
                 setIsBulkReminder(false)
               }}
-              className="h-8"
             >
               Cancel
-            </CardTableButton>
-            <CardTableButton
+            </Button>
+            <Button
               variant="primary"
-              onClick={handleSendReminder}
-              className="h-8 px-4 gap-1.5"
+              size="sm"
+              onClick={requestSendReminder}
+              icon={<Send className="w-3.5 h-3.5" />}
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>Send Reminder</span>
-            </CardTableButton>
+              Send Reminder
+            </Button>
           </div>
         }
       >
@@ -2019,9 +1891,9 @@ export const DocumentControllerPage: React.FC = () => {
                   type="checkbox"
                   checked={reminderChannels.whatsapp}
                   onChange={(e) => setReminderChannels((prev) => ({ ...prev, whatsapp: e.target.checked }))}
-                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  className="rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D]"
                 />
-                <MessageSquare className="w-4 h-4 text-emerald-600" />
+                <MessageSquare className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
                 <span className="font-medium text-slate-800 dark:text-slate-200">WhatsApp Notification</span>
               </label>
 
@@ -2030,9 +1902,9 @@ export const DocumentControllerPage: React.FC = () => {
                   type="checkbox"
                   checked={reminderChannels.sms}
                   onChange={(e) => setReminderChannels((prev) => ({ ...prev, sms: e.target.checked }))}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D]"
                 />
-                <Phone className="w-4 h-4 text-blue-600" />
+                <Phone className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
                 <span className="font-medium text-slate-800 dark:text-slate-200">SMS Direct Message</span>
               </label>
 
@@ -2041,9 +1913,9 @@ export const DocumentControllerPage: React.FC = () => {
                   type="checkbox"
                   checked={reminderChannels.push}
                   onChange={(e) => setReminderChannels((prev) => ({ ...prev, push: e.target.checked }))}
-                  className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                  className="rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D]"
                 />
-                <Bell className="w-4 h-4 text-purple-600" />
+                <Bell className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
                 <span className="font-medium text-slate-800 dark:text-slate-200">Driver App Push Banner</span>
               </label>
             </div>
@@ -2101,31 +1973,23 @@ export const DocumentControllerPage: React.FC = () => {
         size="md"
         footer={
           <div className="flex justify-end gap-2 w-full">
-            <CardTableButton
+            <Button
               variant="outline"
+              size="sm"
               onClick={() => setReuploadModalDoc(null)}
-              className="h-8"
             >
               Cancel
-            </CardTableButton>
-            <CardTableButton
-              variant="primary"
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
               disabled={isReviewing}
-              onClick={handleConfirmReupload}
-              className="h-8 px-4 bg-rose-600 hover:bg-rose-700 text-white gap-1.5 disabled:opacity-50"
+              loading={isReviewing}
+              onClick={() => setConfirmAction('reupload')}
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
             >
-              {isReviewing ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Submitting...</span>
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Send Re-upload Request</span>
-                </>
-              )}
-            </CardTableButton>
+              Send Re-upload Request
+            </Button>
           </div>
         }
       >
@@ -2196,21 +2060,22 @@ export const DocumentControllerPage: React.FC = () => {
         size="md"
         footer={
           <div className="flex justify-end gap-2 w-full">
-            <CardTableButton
+            <Button
               variant="outline"
+              size="sm"
               onClick={() => setIsSettingsOpen(false)}
-              className="h-8"
             >
               Cancel
-            </CardTableButton>
-            <CardTableButton
+            </Button>
+            <Button
               variant="primary"
-              onClick={handleSaveSettings}
+              size="sm"
+              loading={isSavingSettings}
               disabled={isSavingSettings}
-              className="h-8 px-4 gap-1.5"
+              onClick={() => setConfirmAction('settings')}
             >
-              {isSavingSettings ? 'Saving…' : 'Save Configuration'}
-            </CardTableButton>
+              Save Configuration
+            </Button>
           </div>
         }
       >
@@ -2277,6 +2142,59 @@ export const DocumentControllerPage: React.FC = () => {
         }}
         imageUrl={previewModalImg || ''}
         title={previewModalTitle || 'Document Inspection Preview'}
+      />
+
+      <ConfirmationModal
+        isOpen={confirmAction !== null}
+        title={
+          confirmAction === 'settings'
+            ? 'Save Expiry Alert Configuration?'
+            : confirmAction === 'reupload'
+              ? 'Request Document Re-upload?'
+              : 'Send Expiry Reminder?'
+        }
+        description={
+          confirmAction === 'settings'
+            ? `Documents expiring within ${alertThreshold} days will be flagged across compliance alerts and daily jobs.`
+            : confirmAction === 'reupload'
+              ? 'Marking this document for re-upload sets its verification status to Rejected and notifies the driver to submit a renewed file.'
+              : isBulkReminder
+                ? `This will dispatch expiry renewal notifications to ${selectedIds.size} selected driver partner(s).`
+                : `This will send an expiry renewal notification to ${reminderModalDoc?.driverName ?? 'the driver'}.`
+        }
+        itemName={
+          confirmAction === 'reupload'
+            ? reuploadModalDoc?.documentType
+            : confirmAction === 'reminder'
+              ? isBulkReminder
+                ? `${selectedIds.size} drivers`
+                : reminderModalDoc?.driverName
+              : `${alertThreshold} days threshold`
+        }
+        confirmText={
+          confirmAction === 'settings'
+            ? 'Save Configuration'
+            : confirmAction === 'reupload'
+              ? 'Send Re-upload Request'
+              : 'Send Reminder'
+        }
+        cancelText="Go Back"
+        variant={confirmAction === 'reupload' ? 'warning' : 'info'}
+        loading={confirmAction === 'reupload' ? isReviewing : confirmAction === 'settings' ? isSavingSettings : false}
+        onConfirm={() => {
+          if (confirmAction === 'settings') handleSaveSettings()
+          else if (confirmAction === 'reupload') handleConfirmReupload()
+          else if (confirmAction === 'reminder') handleSendReminder()
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
       />
     </PageWrapper>
   )

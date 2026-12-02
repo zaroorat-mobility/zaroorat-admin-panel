@@ -1,5 +1,6 @@
 import React from 'react'
 import { ChevronDown, Search } from 'lucide-react'
+import { DatePicker, type DatePickerProps } from '@/shared/components/ui/DatePicker'
 import { cn } from '@/shared/utils'
 
 export interface ExecutiveFilterBarProps {
@@ -117,5 +118,20 @@ export const ExecutiveSearchInput: React.FC<ExecutiveSearchInputProps> = ({
         )}
       />
     </div>
+  </div>
+)
+
+export interface ExecutiveDateInputProps
+  extends Omit<DatePickerProps, 'compact' | 'clearable'> {
+  clearable?: boolean
+}
+
+export const ExecutiveDateInput: React.FC<ExecutiveDateInputProps> = ({
+  className,
+  clearable = true,
+  ...props
+}) => (
+  <div className={cn('lg:col-span-2', className)}>
+    <DatePicker compact clearable={clearable} {...props} />
   </div>
 )

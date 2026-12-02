@@ -22,5 +22,9 @@ export const UserService = {
   async deleteUser(id: string) {
     return api.deleteUser(id)
   },
+
+  async resendInvite(id: string) {
+    return api.resendUserInvite(id)
+  },
 }
 export default UserService

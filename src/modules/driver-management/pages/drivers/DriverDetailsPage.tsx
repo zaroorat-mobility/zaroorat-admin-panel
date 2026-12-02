@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import {
   useDriver,
   useUpdateDriver,
@@ -30,6 +30,7 @@ import { getFileReadUrl } from '@/shared/services/file-upload.service'
 import { FileImage } from '@/shared/components/FileImage'
 import { isFileId, resolveFileRef } from '@/shared/utils/file-ref'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -104,6 +105,7 @@ function paymentPlan(driver: Pick<DriverDetails, 'paymentModel' | 'subscription'
 
 export const DriverDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
+  const location = useLocation()
   const navigate = useNavigate()
   const { success: showSuccess, error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
@@ -133,9 +135,17 @@ export const DriverDetailsPage: React.FC = () => {
   const [editInitialTab, setEditInitialTab] = useState<'personal' | 'vehicle' | 'status'>('personal')
   const [isCustomSuspendModalOpen, setIsCustomSuspendModalOpen] = useState(false)
   const [isUpdatingDriver, setIsUpdatingDriver] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   // Hooks queries & mutations
   const { data: driver, isLoading, isError, refetch } = useDriver(id || '')
+
+  useEffect(() => {
+    if (location.pathname.endsWith('/edit') && driver) {
+      setIsEditModalOpen(true)
+      navigate(`/driver-management/drivers/${driver.id}`, { replace: true })
+    }
+  }, [location.pathname, driver, navigate])
 
   const { mutateAsync: updateDriverMutation, isPending: isUpdatingMutation } = useUpdateDriver()
   const { mutate: suspendDriver, isPending: isSuspending } = useSuspendDriver()
@@ -156,9 +166,12 @@ export const DriverDetailsPage: React.FC = () => {
       { id: driver.id, amount },
       {
         onSuccess: () => {
-          showSuccess('Wallet Top Up', `Successfully credited ₹${amount} to driver wallet`)
           setIsTopUpModalOpen(false)
           void refetch()
+          setSuccessNotice({
+            title: 'Wallet Top-Up Completed',
+            message: `Successfully credited ₹${amount} to ${driver.driverName || 'the driver'}'s commission wallet.`,
+          })
         },
         onError: (err: unknown) => {
           showError('Top up failed', err instanceof Error ? err.message : 'Request failed')
@@ -172,12 +185,12 @@ export const DriverDetailsPage: React.FC = () => {
     setIsUpdatingDriver(true)
     try {
       await updateDriverMutation({ id: driver.id, data: updatedData })
-      showSuccess(
-        'Driver details saved',
-        `${updatedData.driverName || driver?.driverName || 'Driver'} profile updated successfully.`,
-      )
       setIsEditModalOpen(false)
       void refetch()
+      setSuccessNotice({
+        title: 'Driver Profile Updated',
+        message: `${updatedData.driverName || driver?.driverName || 'Driver'} profile details have been saved successfully.`,
+      })
     } catch (err: unknown) {
       showError('Failed to update driver', err instanceof Error ? err.message : 'Request failed')
     } finally {
@@ -192,12 +205,12 @@ export const DriverDetailsPage: React.FC = () => {
       { id: driver.id, notes: formattedNotes },
       {
         onSuccess: () => {
-          showSuccess(
-            'Driver suspended',
-            `Account for ${driver.driverName} has been temporarily placed on duty hold.`,
-          )
           setIsCustomSuspendModalOpen(false)
           void refetch()
+          setSuccessNotice({
+            title: 'Driver Suspended',
+            message: `Account for ${driver.driverName} has been temporarily placed on duty hold.`,
+          })
         },
         onError: (err: unknown) => {
           showError('Could not suspend driver', err instanceof Error ? err.message : 'Request failed')
@@ -1566,7 +1579,10 @@ export const DriverDetailsPage: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => navigate(`/driver-management/drivers/${driver.id}/edit`)}
+                          onClick={() => {
+                            setEditInitialTab('vehicle')
+                            setIsEditModalOpen(true)
+                          }}
                           className="px-3 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer shrink-0"
                         >
                           Edit Vehicle
@@ -1714,7 +1730,10 @@ export const DriverDetailsPage: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => navigate(`/driver-management/drivers/${driver.id}/edit`)}
+                          onClick={() => {
+                            setEditInitialTab('vehicle')
+                            setIsEditModalOpen(true)
+                          }}
                           className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-3.5 py-1.5 rounded-[10px] text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                         >
                           <Upload className="w-3.5 h-3.5" />
@@ -1894,10 +1913,10 @@ export const DriverDetailsPage: React.FC = () => {
                               },
                               {
                                 onSuccess: () => {
-                                  showSuccess(
-                                    'Update Requested',
-                                    'Vehicle flagged for document updates and renewal.',
-                                  )
+                                  setSuccessNotice({
+                                    title: 'Vehicle Renewal Requested',
+                                    message: 'Vehicle has been flagged for document updates and renewal.',
+                                  })
                                 },
                                 onError: (err: unknown) => {
                                   showError(
@@ -2010,7 +2029,10 @@ export const DriverDetailsPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate(`/driver-management/drivers/${driver.id}/edit`)}
+                      onClick={() => {
+                        setEditInitialTab('vehicle')
+                        setIsEditModalOpen(true)
+                      }}
                       className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer self-start sm:self-auto"
                     >
                       <Plus className="w-4 h-4" />
@@ -2585,13 +2607,19 @@ export const DriverDetailsPage: React.FC = () => {
             { id: driver.id, notes: statusNotes || undefined },
             {
               onSuccess: () => {
-                showSuccess(
-                  'Driver updated',
-                  `Account marked as ${statusAction === 'activate' ? 'active' : statusAction}.`,
-                )
+                const verb =
+                  statusAction === 'activate'
+                    ? 'Activated'
+                    : statusAction === 'block'
+                      ? 'Blocked'
+                      : 'Suspended'
                 setIsStatusModalOpen(false)
                 setStatusNotes('')
                 setStatusAction(null)
+                setSuccessNotice({
+                  title: `Driver ${verb}`,
+                  message: `Account status for ${driver.driverName || 'the driver'} is now ${statusAction === 'activate' ? 'active' : statusAction}.`,
+                })
               },
               onError: (err: unknown) => {
                 showError(
@@ -2634,9 +2662,12 @@ export const DriverDetailsPage: React.FC = () => {
             { id: driver.id, notes: timelineNote },
             {
               onSuccess: () => {
-                showSuccess('Note added', 'Support note recorded on driver timeline.')
                 setIsNoteModalOpen(false)
                 setTimelineNote('')
+                setSuccessNotice({
+                  title: 'Timeline Note Saved',
+                  message: 'Support note has been recorded on the driver chronological timeline.',
+                })
               },
               onError: (err: unknown) => {
                 showError(
@@ -2720,9 +2751,12 @@ export const DriverDetailsPage: React.FC = () => {
         }}
         onConfirm={() => {
           if (!messageText.trim()) return
-          showSuccess('Message Sent', `Notification dispatched to driver ${driverName}`)
           setIsMessageModalOpen(false)
           setMessageText('')
+          setSuccessNotice({
+            title: 'Notification Sent',
+            message: `In-app notification was dispatched to ${driverName}.`,
+          })
         }}
         title={`Send In-App Notification to ${driverName}`}
         description={
@@ -2760,6 +2794,14 @@ export const DriverDetailsPage: React.FC = () => {
         driver={driver}
         onConfirm={handleCustomSuspendConfirm}
         loading={isSuspending}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Driver Profile"
       />
     </PageWrapper>
   )
