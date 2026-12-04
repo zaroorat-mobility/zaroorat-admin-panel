@@ -1,7 +1,9 @@
 import type { QueryParams, PaginatedResponse } from '@/shared/types'
 import type {
   MilestoneInput,
+  ReferralCodeInput,
   ReferralCodeRow,
+  ReferralCodeUpdateInput,
   ReferralHistoryRow,
   ReferralMilestone,
   ReferralProgram,
@@ -27,6 +29,11 @@ export const ReferralManagementService = {
 
   getCodes: (params?: QueryParams): Promise<PaginatedResponse<ReferralCodeRow>> =>
     referralApi.getCodes(params),
+  getCodeOwners: (params: { audience: 'RIDER' | 'DRIVER'; search?: string; limit?: number }) =>
+    referralApi.getCodeOwners(params),
+  getCodeById: (id: string) => referralApi.getCodeById(id),
+  createCode: (data: ReferralCodeInput) => referralApi.createCode(data),
+  updateCode: (id: string, data: ReferralCodeUpdateInput) => referralApi.updateCode(id, data),
   activateCode: (id: string) => referralApi.activateCode(id),
   deactivateCode: (id: string) => referralApi.deactivateCode(id),
 

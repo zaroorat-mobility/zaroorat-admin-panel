@@ -152,7 +152,7 @@ export const OtpSettingsPage: React.FC = () => {
   const { error } = useToast()
   const { user } = useAuthStore()
 
-  const canWrite = hasPermission(user, 'platform:settings:write')
+  const canWrite = hasPermission(user, 'settings:write')
 
   const [activeSection, setActiveSection] = useState<OtpSectionFilter>('ALL')
   const [previewMode, setPreviewMode] = useState<OtpPreviewMode>('verify')
@@ -161,12 +161,12 @@ export const OtpSettingsPage: React.FC = () => {
   const [liveValues, setLiveValues] = useState<OtpPreviewDraft | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
-  // Seed live values once data loads
+  // Sync live preview state whenever server data refreshes
   useEffect(() => {
-    if (data && !liveValues) {
+    if (data) {
       setLiveValues(mapOtpSettingsToForm(data))
     }
-  }, [data, liveValues])
+  }, [data])
 
   const rows = useMemo(() => (data ? buildOtpRows(data) : []), [data])
 

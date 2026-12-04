@@ -180,6 +180,20 @@ export const createDocumentSeries = async (payload: {
   return res.data.data
 }
 
+export const deactivateDocumentSeries = async (id: string): Promise<DocumentSeriesDto> => {
+  const res = await api.post<{ data: DocumentSeriesDto }>(
+    API_ENDPOINTS.pricingGovernance.deactivateDocumentSeries(id),
+  )
+  return res.data.data
+}
+
+export const deleteDocumentSeries = async (id: string): Promise<{ id: string; deleted: true }> => {
+  const res = await api.delete<{ data: { id: string; deleted: true } }>(
+    API_ENDPOINTS.pricingGovernance.deleteDocumentSeries(id),
+  )
+  return res.data.data
+}
+
 export const getComplianceTemplates = async (
   documentType?: FiscalDocumentType,
 ): Promise<ComplianceTemplateDto[]> => {
@@ -221,6 +235,24 @@ export const activateComplianceTemplate = async (
 ): Promise<ComplianceTemplateDto> => {
   const res = await api.post<{ data: ComplianceTemplateDto }>(
     API_ENDPOINTS.pricingGovernance.activateComplianceTemplate(id),
+  )
+  return res.data.data
+}
+
+export const deactivateComplianceTemplate = async (
+  id: string,
+): Promise<ComplianceTemplateDto> => {
+  const res = await api.post<{ data: ComplianceTemplateDto }>(
+    API_ENDPOINTS.pricingGovernance.deactivateComplianceTemplate(id),
+  )
+  return res.data.data
+}
+
+export const deleteComplianceTemplate = async (
+  id: string,
+): Promise<{ id: string; deleted: true }> => {
+  const res = await api.delete<{ data: { id: string; deleted: true } }>(
+    API_ENDPOINTS.pricingGovernance.deleteComplianceTemplate(id),
   )
   return res.data.data
 }

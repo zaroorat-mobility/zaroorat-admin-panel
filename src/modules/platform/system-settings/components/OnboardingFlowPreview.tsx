@@ -10,14 +10,84 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { SpecList, SpecRow, StatusPill } from '@/shared/components/executive'
+import type {
+  ApplicationIdFormat,
+  ApplicationIdSeparator,
+} from '@/modules/platform/system-settings/types'
 
 export type OnboardingPreviewMode = 'driver' | 'vehicle'
+
+export const APPLICATION_ID_PREFIX_RE = /^[A-Z0-9]{2,10}$/
 
 export interface OnboardingPreviewDraft {
   driverRequiredDocuments: string[]
   vehicleRequiredDocuments: string[]
   driverDocExpiryWarningDays: number
   requireApprovedDocuments: boolean
+  applicationIdPrefix: string
+  applicationIdFormat: ApplicationIdFormat
+  applicationIdSeparator: ApplicationIdSeparator
+  applicationIdSequenceDigits: number
+  customerIdPrefix: string
+  customerIdFormat: ApplicationIdFormat
+  customerIdSeparator: ApplicationIdSeparator
+  customerIdSequenceDigits: number
+}
+
+export function formatEntityIdPreview(
+  prefix: string,
+  format: ApplicationIdFormat,
+  separator: ApplicationIdSeparator,
+  sequenceDigits: number,
+  fallbackPrefix: string,
+): string {
+  const cleanPrefix = prefix.trim().toUpperCase() || fallbackPrefix
+  const sep = separator ?? '_'
+  const digits = Math.min(8, Math.max(4, Math.trunc(sequenceDigits || 5)))
+  const seq = '1'.padStart(digits, '0')
+  if (format === 'DATE_SEQUENCE') {
+    const now = new Date()
+    const ist = new Date(now.getTime() + 330 * 60 * 1000)
+    const stamp = `${ist.getUTCFullYear()}${String(ist.getUTCMonth() + 1).padStart(2, '0')}${String(ist.getUTCDate()).padStart(2, '0')}`
+    return [cleanPrefix, stamp, seq].join(sep)
+  }
+  if (format === 'PADDED_SEQUENCE') {
+    return [cleanPrefix, seq].join(sep)
+  }
+  return [cleanPrefix, 'MWWCX0JP', 'A1B2'].join(sep)
+}
+
+export function formatApplicationIdPreview(
+  draft: Pick<
+    OnboardingPreviewDraft,
+    | 'applicationIdPrefix'
+    | 'applicationIdFormat'
+    | 'applicationIdSeparator'
+    | 'applicationIdSequenceDigits'
+  >,
+): string {
+  return formatEntityIdPreview(
+    draft.applicationIdPrefix,
+    draft.applicationIdFormat,
+    draft.applicationIdSeparator,
+    draft.applicationIdSequenceDigits,
+    'DRV',
+  )
+}
+
+export function formatCustomerIdPreview(
+  draft: Pick<
+    OnboardingPreviewDraft,
+    'customerIdPrefix' | 'customerIdFormat' | 'customerIdSeparator' | 'customerIdSequenceDigits'
+  >,
+): string {
+  return formatEntityIdPreview(
+    draft.customerIdPrefix,
+    draft.customerIdFormat,
+    draft.customerIdSeparator,
+    draft.customerIdSequenceDigits,
+    'CUST',
+  )
 }
 
 interface OnboardingFlowPreviewProps {
@@ -187,6 +257,18 @@ export const OnboardingFlowPreview: React.FC<OnboardingFlowPreviewProps> = ({
 
       {/* Telemetry Readout */}
       <SpecList>
+        <SpecRow
+          icon={<FileCheck2 className="w-3.5 h-3.5" />}
+          label="Application ID Sample"
+          value={formatApplicationIdPreview(draft)}
+          valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400"
+        />
+        <SpecRow
+          icon={<UserCheck className="w-3.5 h-3.5" />}
+          label="Customer ID Sample"
+          value={formatCustomerIdPreview(draft)}
+          valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400"
+        />
         <SpecRow
           icon={<UserCheck className="w-3.5 h-3.5" />}
           label="Driver KYC Keys"

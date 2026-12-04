@@ -9,7 +9,7 @@ import { MapPin, Navigation } from 'lucide-react'
 import { cn } from '@/shared/utils'
 import { useMapClientConfig } from '@/shared/hooks/useMapClientConfig'
 import { OSM_TILE_LAYER, resolveMapTileLayer, type MapTileLayerConfig } from '@/shared/utils/map-tiles'
-import { isValidCoordinate } from '@/shared/utils/polyline'
+import { isStraightLinePath, isValidCoordinate } from '@/shared/utils/polyline'
 import { GoogleLiveMap } from './google/GoogleLiveMap'
 
 // @ts-expect-error leaflet icon patch
@@ -44,6 +44,10 @@ export interface LiveMapRoute {
   driverLocation?: { lat: number; lng: number } | null
   /** Road-following route geometry; when absent, a straight line is drawn. */
   path?: Array<{ lat: number; lng: number }> | null
+  /** True when the route path is an unrouted straight-line estimate. */
+  isFallback?: boolean
+  /** True while backend route geometry is still loading. */
+  isResolving?: boolean
 }
 
 export interface LiveMapHeatmapPoint {
@@ -351,12 +355,12 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
       className={cn('rounded-xl overflow-hidden border border-border relative', className)}
       style={{ height }}
     >
-      {!hideNotice && usingOsmFallback && !mapConfig?.providers.google?.clientSdkKey && (
+      {!hideNotice && usingOsmFallback && !mapConfig?.providers?.google?.clientSdkKey && (
         <div className="absolute top-2 left-12 z-[1000] rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] text-amber-800 shadow-sm">
           Using default tiles — configure a Google Maps Client SDK key under Platform → Maps.
         </div>
       )}
-      {!hideNotice && usingOsmFallback && mapConfig?.providers.google?.clientSdkKey && (
+      {!hideNotice && usingOsmFallback && mapConfig?.providers?.google?.clientSdkKey && (
         <div className="absolute top-2 left-12 z-[1000] rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-[10px] text-amber-800 shadow-sm">
           Google map tiles failed to load — showing fallback tiles.
         </div>
@@ -420,16 +424,27 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
         )}
 
         {routes.map((route) => {
-          const hasRoadPath = route.path && route.path.length >= 2
+          const hasRoadPath = Boolean(
+            route.path && route.path.length >= 2 && !route.isFallback && !isStraightLinePath(route.path),
+          )
+          if (route.isResolving && !hasRoadPath) {
+            return (
+              <React.Fragment key={route.id}>
+                <Marker position={[route.pickup.lat, route.pickup.lng]} icon={dotIcon(MARKER_COLORS.pickup)} />
+                <Marker position={[route.drop.lat, route.drop.lng]} icon={dotIcon(MARKER_COLORS.drop)} />
+              </React.Fragment>
+            )
+          }
           const fallbackLine: [number, number][] = [[route.pickup.lat, route.pickup.lng]]
           if (route.driverLocation) {
             fallbackLine.push([route.driverLocation.lat, route.driverLocation.lng])
           }
           fallbackLine.push([route.drop.lat, route.drop.lng])
 
-          const line: [number, number][] = hasRoadPath
-            ? route.path!.map((p) => [p.lat, p.lng] as [number, number])
-            : fallbackLine
+          const line: [number, number][] =
+            route.path && route.path.length >= 2
+              ? route.path.map((p) => [p.lat, p.lng] as [number, number])
+              : fallbackLine
 
           return (
             <React.Fragment key={route.id}>

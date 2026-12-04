@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { FileImage } from '@/shared/components/FileImage'
 import { useFileReadUrl } from '@/shared/hooks/useFileReadUrl'
+import { isPdfUrl } from '@/shared/utils/file-ref'
 import { ImagePreviewModal } from '../ImagePreviewModal'
 import type { DriverKycFormData } from '../../schemas'
 
@@ -49,8 +50,19 @@ export const ReviewSubmitStep: React.FC<ReviewSubmitStepProps> = ({
     </div>
   )
 
-  const DocPreviewButton: React.FC<{ refValue?: string; label: string }> = ({ refValue, label }) => {
+  const DocPreviewButton: React.FC<{
+    refValue?: string
+    label: string
+    coveredBySinglePdf?: boolean
+  }> = ({ refValue, label, coveredBySinglePdf }) => {
     const { url } = useFileReadUrl(refValue)
+    if (!refValue && coveredBySinglePdf) {
+      return (
+        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 px-2 py-0.5 rounded-full shrink-0">
+          In Single PDF
+        </span>
+      )
+    }
     if (!refValue) {
       return <span className="text-[11px] text-rose-500 font-bold">Missing</span>
     }
@@ -120,9 +132,12 @@ export const ReviewSubmitStep: React.FC<ReviewSubmitStepProps> = ({
             <p><span className="text-slate-500 dark:text-slate-400 font-medium">Full Name:</span> <strong className="text-slate-900 dark:text-white">{formValues.fullName || '—'}</strong></p>
             <p><span className="text-slate-500 dark:text-slate-400 font-medium">Mobile Phone:</span> <strong className="text-slate-900 dark:text-white">{formValues.mobileNumber || '—'}</strong></p>
             <p><span className="text-slate-500 dark:text-slate-400 font-medium">Email:</span> <strong className="text-slate-900 dark:text-white">{formValues.email || '—'}</strong></p>
-            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Gender / DOB:</span> <strong className="text-slate-900 dark:text-white">{formValues.gender} / {formValues.dateOfBirth || '—'}</strong></p>
+            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Gender / DOB:</span> <strong className="text-slate-900 dark:text-white">{formValues.gender || '—'} / {formValues.dateOfBirth || '—'}</strong></p>
             <p><span className="text-slate-500 dark:text-slate-400 font-medium">Preferred Language:</span> <strong className="text-slate-900 dark:text-white">{formValues.preferredLanguage || '—'}</strong></p>
-            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Emergency Contact:</span> <strong className="text-slate-900 dark:text-white">{formValues.emergencyContactName || '—'} ({formValues.emergencyContactNumber || '—'})</strong></p>
+            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Blood Group:</span> <strong className="text-slate-900 dark:text-white">{formValues.bloodGroup || '—'}</strong></p>
+            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Alternate Phone:</span> <strong className="text-slate-900 dark:text-white">{formValues.alternatePhone || '—'}</strong></p>
+            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Driving Experience:</span> <strong className="text-slate-900 dark:text-white">{formValues.drivingExperienceYears !== undefined && formValues.drivingExperienceYears !== '' ? `${formValues.drivingExperienceYears} yrs` : '—'}</strong></p>
+            <p><span className="text-slate-500 dark:text-slate-400 font-medium">Emergency Contact:</span> <strong className="text-slate-900 dark:text-white">{formValues.emergencyContactName || '—'} ({formValues.emergencyContactRelationship || '—'}) • {formValues.emergencyContactNumber || '—'}</strong></p>
           </div>
         </div>
 
@@ -145,16 +160,25 @@ export const ReviewSubmitStep: React.FC<ReviewSubmitStepProps> = ({
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">Aadhaar Card Number:</span> <strong className="font-mono text-slate-900 dark:text-white">{formValues.aadhaarNumber || '—'}</strong></p>
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">PAN Card Number:</span> <strong className="font-mono uppercase text-slate-900 dark:text-white">{formValues.panNumber || '—'}</strong></p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
           {[
-            { label: 'Aadhaar Front', url: formValues.aadhaarFrontUrl },
-            { label: 'Aadhaar Back', url: formValues.aadhaarBackUrl },
+            { label: 'Aadhaar Front / Single PDF', url: formValues.aadhaarFrontUrl },
+            {
+              label: 'Aadhaar Back',
+              url: formValues.aadhaarBackUrl,
+              coveredBySinglePdf: Boolean(
+                formValues.aadhaarIsPdf || isPdfUrl(formValues.aadhaarFrontUrl),
+              ),
+            },
             { label: 'PAN Card Scan', url: formValues.panUrl },
-            { label: 'Live Selfie', url: formValues.driverSelfieUrl },
           ].map((doc, idx) => (
             <div key={idx} className="border border-slate-200 dark:border-slate-800 p-2.5 rounded-xl flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate pr-2">{doc.label}</span>
-              <DocPreviewButton refValue={doc.url} label={doc.label} />
+              <DocPreviewButton
+                refValue={doc.url}
+                label={doc.label}
+                coveredBySinglePdf={doc.coveredBySinglePdf}
+              />
             </div>
           ))}
         </div>
@@ -166,6 +190,7 @@ export const ReviewSubmitStep: React.FC<ReviewSubmitStepProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-y-2 gap-x-4 text-xs">
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">Vehicle Class:</span> <strong className="uppercase text-slate-900 dark:text-white">{formValues.vehicleType || '—'}</strong></p>
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">Category Class:</span> <strong className="text-slate-900 dark:text-white">{formValues.vehicleCategory || '—'}</strong></p>
+          <p><span className="text-slate-500 dark:text-slate-400 font-medium">Fuel Type:</span> <strong className="text-slate-900 dark:text-white">{formValues.fuelType || '—'}</strong></p>
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">Brand &amp; Make:</span> <strong className="text-slate-900 dark:text-white">{formValues.brand || '—'}</strong></p>
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">Model Variant:</span> <strong className="text-slate-900 dark:text-white">{formValues.model || '—'}</strong></p>
           <p><span className="text-slate-500 dark:text-slate-400 font-medium">Color:</span> <strong className="text-slate-900 dark:text-white">{formValues.color || '—'}</strong></p>
@@ -180,12 +205,32 @@ export const ReviewSubmitStep: React.FC<ReviewSubmitStepProps> = ({
         {renderSectionHeader(<FileText className="h-4 w-4" />, '4. Registry & Compliance Documents', 'documents')}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
           {[
-            { label: 'Driving License Front', url: formValues.licenseFrontUrl, details: `No: ${formValues.licenseNo || '—'}` },
-            { label: 'Driving License Back', url: formValues.licenseBackUrl, details: `Exp: ${formValues.licenseExpiry || '—'}` },
-            { label: 'Vehicle RC Copy', url: formValues.rcUrl, details: `No: ${formValues.rcNumber || '—'}` },
+            { label: 'DL Front / Single PDF', url: formValues.licenseFrontUrl, details: `No: ${formValues.licenseNo || '—'}` },
+            {
+              label: 'Driving License Back',
+              url: formValues.licenseBackUrl,
+              details: `Exp: ${formValues.licenseExpiry || '—'}`,
+              coveredBySinglePdf: Boolean(
+                formValues.licenseIsPdf || isPdfUrl(formValues.licenseFrontUrl),
+              ),
+            },
+            { label: 'RC Front / Single PDF', url: formValues.rcUrl, details: `No: ${formValues.rcNumber || '—'}` },
+            {
+              label: 'RC Back Scan',
+              url: formValues.rcBackUrl,
+              details: `Exp: ${formValues.rcExpiry || '—'}`,
+              coveredBySinglePdf: Boolean(formValues.rcIsPdf || isPdfUrl(formValues.rcUrl)),
+            },
+            { label: 'Vehicle Front Photo (Image)', url: formValues.vehicleFrontPhotoUrl, details: 'Exterior front plate' },
+            { label: 'Vehicle Back Photo (Image)', url: formValues.vehicleBackPhotoUrl, details: 'Exterior back plate' },
             { label: 'Insurance Policy', url: formValues.insuranceUrl, details: `Exp: ${formValues.insuranceExpiry || '—'}` },
             { label: 'Commercial Permit', url: formValues.permitUrl, details: `Exp: ${formValues.permitExpiry || '—'}` },
             { label: 'Pollution Certificate', url: formValues.pollutionUrl, details: `Exp: ${formValues.pollutionExpiry || '—'}` },
+            {
+              label: 'Police Verification',
+              url: formValues.policeVerificationUrl,
+              details: formValues.policeVerificationNo ? `No: ${formValues.policeVerificationNo}` : 'Optional',
+            },
             ...(formValues.vehicleType === 'auto' || formValues.vehicleType === 'cab'
               ? [
                   {
@@ -201,7 +246,11 @@ export const ReviewSubmitStep: React.FC<ReviewSubmitStepProps> = ({
                 <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate">{doc.label}</p>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{doc.details}</p>
               </div>
-              <DocPreviewButton refValue={doc.url} label={doc.label} />
+              <DocPreviewButton
+                refValue={doc.url}
+                label={doc.label}
+                coveredBySinglePdf={'coveredBySinglePdf' in doc ? doc.coveredBySinglePdf : false}
+              />
             </div>
           ))}
         </div>

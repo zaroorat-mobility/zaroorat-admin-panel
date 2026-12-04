@@ -16,7 +16,6 @@ import { PromotionsManagementRoutes } from '@/modules/promotions-management'
 import { ReferralManagementRoutes } from '@/modules/referral-management'
 import { OperationsRoutes } from '@/modules/operations'
 import { FinancialOperationsRoutes } from '@/modules/financial-operations'
-import { MapSettingsPage } from '@/modules/system-settings'
 import { GeographicManagementRoutes } from '@/modules/geographic-management'
 import { CommunicationsRoutes } from '@/modules/communications'
 import { PlatformLayoutPage, platformChildRoutes } from '@/modules/platform'
@@ -188,16 +187,9 @@ export const AppRouter: React.FC = () => {
           }
         />
 
-        {/* System & Map Provider Settings */}
-        <Route
-          path="settings/maps"
-          element={
-            <RequirePermission requiredPermission="settings:read">
-              <MapSettingsPage />
-            </RequirePermission>
-          }
-        />
-        <Route path="settings" element={<Navigate to="/settings/maps" replace />} />
+        {/* Legacy Map Settings redirect inside Platform shell */}
+        <Route path="settings/maps" element={<Navigate to="/platform/settings/maps" replace />} />
+        <Route path="settings" element={<Navigate to="/platform/settings/maps" replace />} />
 
         {/* Customer / Rider and Legacy redirect routes */}
         <Route path="customers/*" element={<Navigate to="/riders" replace />} />

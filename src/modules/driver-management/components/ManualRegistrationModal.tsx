@@ -22,7 +22,12 @@ import {
   Loader2,
   CheckCircle2,
 } from 'lucide-react'
-import { driverKycFormSchema, type DriverKycFormData, type DriverKycFormInput } from '../schemas'
+import {
+  driverKycFormSchema,
+  sanitizeIndianMobile,
+  type DriverKycFormData,
+  type DriverKycFormInput,
+} from '../schemas'
 import { useCreateApplication, useUpdateApplication, useApplication } from '../hooks'
 import { useCountriesNow, usePostalCodeLookup } from '@/shared/hooks'
 import { useToast } from '@/shared/context/toast'
@@ -34,6 +39,10 @@ import {
   saveRegistrationDraft,
   type RegistrationDraftTab,
 } from '../utils/registration-draft'
+import {
+  computeRegistrationCompleteness,
+  createInitialFormValues,
+} from '../utils/registrationCompleteness'
 import { PersonalDetailsStep } from './form-steps/PersonalDetailsStep'
 import { IdentityVerificationStep } from './form-steps/IdentityVerificationStep'
 import { VehicleInfoStep } from './form-steps/VehicleInfoStep'
@@ -54,65 +63,20 @@ export interface ManualRegistrationModalProps {
   onSuccess?: () => void
 }
 
-const createInitialFormValues = (): DriverKycFormInput => ({
-  fullName: '',
-  mobileNumber: '',
-  email: '',
-  gender: 'MALE',
-  dateOfBirth: '',
-  preferredLanguage: 'English',
-  referralCode: '',
-  country: 'India',
-  state: '',
-  city: '',
-  postcode: '',
-  addressLine1: '',
-  addressLine2: '',
-  landmark: '',
-  emergencyContactName: '',
-  emergencyContactNumber: '',
-  profilePhotoUrl: '',
-  aadhaarNumber: '',
-  aadhaarFrontUrl: '',
-  aadhaarBackUrl: '',
-  panNumber: '',
-  panUrl: '',
-  driverSelfieUrl: '',
-  vehicleType: 'cab',
-  vehicleCategory: 'Sedan',
-  brand: '',
-  model: '',
-  color: '',
-  registrationNumber: '',
-  manufacturingYear: new Date().getFullYear(),
-  seatCapacity: 4,
-  licenseNo: '',
-  licenseIssueDate: '',
-  licenseExpiry: '',
-  licenseFrontUrl: '',
-  licenseBackUrl: '',
-  rcNumber: '',
-  rcUrl: '',
-  insuranceNo: '',
-  insuranceExpiry: '',
-  insuranceUrl: '',
-  permitNo: '',
-  permitExpiry: '',
-  permitUrl: '',
-  pollutionNo: '',
-  pollutionExpiry: '',
-  pollutionUrl: '',
-  fitnessNo: '',
-  fitnessExpiry: '',
-  fitnessUrl: '',
-  bankAccountName: '',
-  bankAccountNumber: '',
-  confirmBankAccountNumber: '',
-  bankIfsc: '',
-  bankName: '',
-  upiId: '',
-  registrationAction: 'submit_for_review',
-})
+const POSTAL_COUNTRY_CODES: Record<string, string> = {
+  india: 'IN',
+  'united states': 'US',
+  usa: 'US',
+  'united kingdom': 'GB',
+  uk: 'GB',
+  'united arab emirates': 'AE',
+  uae: 'AE',
+  canada: 'CA',
+  australia: 'AU',
+  singapore: 'SG',
+  germany: 'DE',
+  france: 'FR',
+}
 
 export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = ({
   isOpen,
@@ -229,11 +193,17 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
 
     const defaultData: Partial<DriverKycFormData> = {
       fullName: application.driverName,
-      mobileNumber: application.mobileNumber,
+      mobileNumber: sanitizeIndianMobile(application.mobileNumber),
       email: application.email || '',
       gender: application.gender || 'MALE',
       dateOfBirth: application.dateOfBirth || '',
-      preferredLanguage: application.preferredLanguage || 'English',
+      preferredLanguage: application.preferredLanguage || '',
+      bloodGroup: (application.bloodGroup as DriverKycFormData['bloodGroup']) || '',
+      alternatePhone: sanitizeIndianMobile(application.alternatePhone),
+      drivingExperienceYears:
+        typeof application.drivingExperienceYears === 'number'
+          ? application.drivingExperienceYears
+          : '',
       referralCode: application.referralCode || '',
       country: application.country || 'India',
       state: application.state || '',
@@ -243,7 +213,8 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
       addressLine2: application.addressLine2 || '',
       landmark: application.landmark || '',
       emergencyContactName: application.emergencyContactName || '',
-      emergencyContactNumber: application.emergencyContactNumber || '',
+      emergencyContactRelationship: application.emergencyContactRelationship || '',
+      emergencyContactNumber: sanitizeIndianMobile(application.emergencyContactNumber),
       profilePhotoUrl: resolveFileRef(application.profilePhotoUrl),
       aadhaarNumber: application.aadhaarNumber || '',
       aadhaarFrontUrl: resolveFileRef(
@@ -256,18 +227,16 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
       ),
       panNumber: application.panNumber || '',
       panUrl: resolveFileRef(docsMap.get('pan')?.fileUrl, docsMap.get('pan')?.fileId),
-      driverSelfieUrl: resolveFileRef(
-        docsMap.get('selfie')?.fileUrl,
-        docsMap.get('selfie')?.fileId,
-      ),
+      vehicleTypeId: v?.vehicleTypeId || '',
       vehicleType: application.vehicleType || 'cab',
-      vehicleCategory: v?.vehicleCategory || 'Sedan',
+      vehicleCategory: v?.vehicleCategory || '',
       brand: v?.brand || '',
       model: v?.model || '',
       color: v?.color || '',
+      fuelType: (v?.fuelType as DriverKycFormData['fuelType']) || ('' as never),
       registrationNumber: v?.registrationNumber || '',
-      manufacturingYear: v?.manufacturingYear || new Date().getFullYear(),
-      seatCapacity: v?.seatsCapacity || 4,
+      manufacturingYear: v?.manufacturingYear || ('' as never),
+      seatCapacity: v?.seatsCapacity || ('' as never),
       licenseNo: application.licenseNo || '',
       licenseFrontUrl: resolveFileRef(
         docsMap.get('license_front')?.fileUrl,
@@ -280,7 +249,14 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
       licenseExpiry: docsMap.get('license_front')?.expiryDate || '',
       licenseIssueDate: docsMap.get('license_front')?.issuedDate || '',
       rcNumber: v?.rcNumber || '',
+      rcExpiry: docsMap.get('rc')?.expiryDate || v?.rcExpiry || '',
       rcUrl: resolveFileRef(docsMap.get('rc')?.fileUrl, docsMap.get('rc')?.fileId),
+      rcBackUrl: resolveFileRef(undefined, docsMap.get('rc')?.backFileId),
+      vehicleFrontPhotoUrl: resolveFileRef(
+        docsMap.get('vehicle_photos')?.fileUrl,
+        docsMap.get('vehicle_photos')?.fileId,
+      ),
+      vehicleBackPhotoUrl: resolveFileRef(undefined, docsMap.get('vehicle_photos')?.backFileId),
       insuranceNo: v?.insuranceNo || '',
       insuranceExpiry: v?.insuranceExpiry || '',
       insuranceUrl: resolveFileRef(
@@ -299,6 +275,12 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
       fitnessNo: v?.fitnessNo || '',
       fitnessExpiry: v?.fitnessExpiry || '',
       fitnessUrl: resolveFileRef(docsMap.get('fitness')?.fileUrl, docsMap.get('fitness')?.fileId),
+      policeVerificationNo: docsMap.get('police_verification')?.docNumber || '',
+      policeVerificationExpiry: docsMap.get('police_verification')?.expiryDate || '',
+      policeVerificationUrl: resolveFileRef(
+        docsMap.get('police_verification')?.fileUrl,
+        docsMap.get('police_verification')?.fileId,
+      ),
       bankAccountName: application.bankAccountName || '',
       bankAccountNumber: application.bankAccountNumber || '',
       confirmBankAccountNumber: application.bankAccountNumber || '',
@@ -334,7 +316,7 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
     if (postcode && postcode.length >= 6) {
       try {
         const country = getValues('country') || 'India'
-        const countryCode = country.toLowerCase() === 'india' ? 'IN' : 'IN'
+        const countryCode = POSTAL_COUNTRY_CODES[country.trim().toLowerCase()] || 'IN'
         const details = await lookupPostalCode(postcode, countryCode)
         if (details) {
           if (details.state) {
@@ -376,122 +358,10 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
     [countries],
   )
 
-  const registrationCompleteness = useMemo(() => {
-    const bioFields: (keyof DriverKycFormData)[] = [
-      'fullName',
-      'mobileNumber',
-      'gender',
-      'dateOfBirth',
-      'profilePhotoUrl',
-      'country',
-      'state',
-      'city',
-      'postcode',
-      'addressLine1',
-      'emergencyContactName',
-      'emergencyContactNumber',
-      'preferredLanguage',
-    ]
-    const filledBio = bioFields.filter((f) => !!formValues[f]).length
-    const bioPct = Math.round((filledBio / bioFields.length) * 100)
-
-    const identityFields: (keyof DriverKycFormData)[] = [
-      'aadhaarNumber',
-      'aadhaarFrontUrl',
-      'aadhaarBackUrl',
-      'panNumber',
-      'panUrl',
-      'driverSelfieUrl',
-    ]
-    const filledIdentity = identityFields.filter((f) => !!formValues[f]).length
-    const identityPct = Math.round((filledIdentity / identityFields.length) * 100)
-
-    const vehicleFields: (keyof DriverKycFormData)[] = [
-      'vehicleType',
-      'vehicleCategory',
-      'brand',
-      'model',
-      'color',
-      'registrationNumber',
-      'manufacturingYear',
-      'seatCapacity',
-    ]
-    const filledVehicle = vehicleFields.filter((f) => !!formValues[f]).length
-    const vehiclePct = Math.round((filledVehicle / vehicleFields.length) * 100)
-
-    const docsFields: (keyof DriverKycFormData)[] = [
-      'licenseNo',
-      'licenseFrontUrl',
-      'licenseBackUrl',
-      'licenseExpiry',
-      'rcNumber',
-      'rcUrl',
-      'insuranceNo',
-      'insuranceUrl',
-      'insuranceExpiry',
-      'permitNo',
-      'permitUrl',
-      'permitExpiry',
-      'pollutionNo',
-      'pollutionUrl',
-      'pollutionExpiry',
-    ]
-    if (vehicleType === 'auto' || vehicleType === 'cab') {
-      docsFields.push('fitnessNo', 'fitnessUrl', 'fitnessExpiry')
-    }
-    const filledDocs = docsFields.filter((f) => !!formValues[f]).length
-    const docsPct = Math.round((filledDocs / docsFields.length) * 100)
-
-    const bankFields: (keyof DriverKycFormData)[] = [
-      'bankAccountName',
-      'bankAccountNumber',
-      'confirmBankAccountNumber',
-      'bankIfsc',
-      'bankName',
-    ]
-    const filledBank = bankFields.filter((f) => !!formValues[f]).length
-    const bankPct = Math.round((filledBank / bankFields.length) * 100)
-
-    const totalPercentage = Math.round(
-      bioPct * 0.2 + identityPct * 0.2 + vehiclePct * 0.15 + docsPct * 0.3 + bankPct * 0.15,
-    )
-
-    return {
-      percentage: Math.min(100, totalPercentage),
-      sections: [
-        {
-          label: 'Personal Details',
-          progress: bioPct,
-          complete: bioPct === 100,
-          description: 'Address, language & profile photo.',
-        },
-        {
-          label: 'Identity Verification',
-          progress: identityPct,
-          complete: identityPct === 100,
-          description: 'Aadhaar, PAN & driver selfie uploads.',
-        },
-        {
-          label: 'Vehicle Specs',
-          progress: vehiclePct,
-          complete: vehiclePct === 100,
-          description: 'Model class & seating capacities.',
-        },
-        {
-          label: 'Registry Documents',
-          progress: docsPct,
-          complete: docsPct === 100,
-          description: 'Licenses, policy renewals & permit passes.',
-        },
-        {
-          label: 'Settlement Account',
-          progress: bankPct,
-          complete: bankPct === 100,
-          description: 'Routing keys & payout bank cards.',
-        },
-      ],
-    }
-  }, [formValues, vehicleType])
+  const registrationCompleteness = useMemo(
+    () => computeRegistrationCompleteness(formValues, errors),
+    [formValues, errors],
+  )
 
   const handleTabChange = async (tab: TabType) => {
     const targetIdx = STEP_ORDER.indexOf(tab)
@@ -507,17 +377,20 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
       fieldsToValidate = [
         'fullName',
         'mobileNumber',
+        'email',
         'gender',
         'dateOfBirth',
         'profilePhotoUrl',
-        'preferredLanguage',
         'country',
         'state',
         'city',
         'postcode',
         'addressLine1',
         'emergencyContactName',
+        'emergencyContactRelationship',
         'emergencyContactNumber',
+        'alternatePhone',
+        'drivingExperienceYears',
       ]
     } else if (tab === 'vehicle') {
       fieldsToValidate = [
@@ -526,15 +399,16 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
         'aadhaarBackUrl',
         'panNumber',
         'panUrl',
-        'driverSelfieUrl',
       ]
     } else if (tab === 'documents') {
       fieldsToValidate = [
+        'vehicleTypeId',
         'vehicleType',
         'vehicleCategory',
         'brand',
         'model',
         'color',
+        'fuelType',
         'registrationNumber',
         'manufacturingYear',
         'seatCapacity',
@@ -542,11 +416,16 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
     } else if (tab === 'bank') {
       fieldsToValidate = [
         'licenseNo',
+        'licenseIssueDate',
         'licenseFrontUrl',
         'licenseBackUrl',
         'licenseExpiry',
         'rcNumber',
+        'rcExpiry',
         'rcUrl',
+        'rcBackUrl',
+        'vehicleFrontPhotoUrl',
+        'vehicleBackPhotoUrl',
         'insuranceNo',
         'insuranceUrl',
         'insuranceExpiry',
@@ -556,6 +435,9 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
         'pollutionNo',
         'pollutionUrl',
         'pollutionExpiry',
+        'policeVerificationNo',
+        'policeVerificationExpiry',
+        'policeVerificationUrl',
       ]
       if (vehicleType === 'auto' || vehicleType === 'cab') {
         fieldsToValidate.push('fitnessNo', 'fitnessUrl', 'fitnessExpiry')
@@ -567,6 +449,7 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
         'confirmBankAccountNumber',
         'bankIfsc',
         'bankName',
+        'upiId',
       ]
     }
 
@@ -686,37 +569,7 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
         }
         footer={
           <div className="w-full flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {currentStepIdx > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  icon={<ArrowLeft className="w-3.5 h-3.5" />}
-                  onClick={() => setActiveFormTab(STEP_ORDER[currentStepIdx - 1])}
-                  disabled={isPending || (isEdit && isFetching)}
-                >
-                  Previous
-                </Button>
-              )}
-              {currentStepIdx < STEP_ORDER.length - 1 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleTabChange(STEP_ORDER[currentStepIdx + 1])}
-                  disabled={isPending || (isEdit && isFetching)}
-                >
-                  <span>Next Step</span>
-                  <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                </Button>
-              )}
-              <span className="text-[11px] font-medium text-slate-400 hidden sm:inline ml-1">
-                Step {currentStepIdx + 1} of {STEP_ORDER.length}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <Button
                 type="button"
                 variant="outline"
@@ -736,17 +589,52 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
               >
                 Save Draft
               </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                icon={<FileCheck className="w-3.5 h-3.5" />}
-                onClick={handleSubmit(onCompleteRegistration)}
-                loading={isPending}
-                disabled={isPending || !isValid || (isEdit && isFetching)}
-              >
-                Submit Registration
-              </Button>
+              <span className="text-xs font-medium text-slate-400 hidden sm:inline ml-1">
+                Step {currentStepIdx + 1} of {STEP_ORDER.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {currentStepIdx > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  icon={<ArrowLeft className="w-3.5 h-3.5" />}
+                  onClick={() => setActiveFormTab(STEP_ORDER[currentStepIdx - 1])}
+                  disabled={isPending || (isEdit && isFetching)}
+                >
+                  Previous
+                </Button>
+              )}
+              {currentStepIdx < STEP_ORDER.length - 1 ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleTabChange(STEP_ORDER[currentStepIdx + 1])}
+                  disabled={isPending || (isEdit && isFetching)}
+                >
+                  <span>Next Step</span>
+                  <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  icon={<FileCheck className="w-3.5 h-3.5" />}
+                  onClick={handleSubmit(onCompleteRegistration)}
+                  loading={isPending}
+                  disabled={isPending || !isValid || (isEdit && isFetching)}
+                >
+                  {isEdit
+                    ? 'Save Changes'
+                    : registrationAction === 'approve_immediately'
+                      ? 'Activate Immediately'
+                      : 'Submit Registration'}
+                </Button>
+              )}
             </div>
           </div>
         }
@@ -796,8 +684,9 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
 
                   {activeFormTab === 'identity' && (
                     <IdentityVerificationStep
-                      register={register}
                       control={control}
+                      setValue={setValue}
+                      watch={watch}
                       errors={errors}
                     />
                   )}
@@ -806,6 +695,8 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
                     <VehicleInfoStep
                       register={register}
                       control={control}
+                      setValue={setValue}
+                      watch={watch}
                       errors={errors}
                     />
                   )}
@@ -814,13 +705,20 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
                     <VehicleDocsStep
                       register={register}
                       control={control}
+                      setValue={setValue}
                       errors={errors}
                       watch={watch}
                     />
                   )}
 
                   {activeFormTab === 'bank' && (
-                    <BankDetailsStep register={register} errors={errors} />
+                    <BankDetailsStep
+                      register={register}
+                      control={control}
+                      setValue={setValue}
+                      watch={watch}
+                      errors={errors}
+                    />
                   )}
 
                   {activeFormTab === 'review' && (
@@ -833,7 +731,7 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
                 </form>
               </div>
 
-              <div className="space-y-5 print:hidden">
+              <div className="space-y-5 lg:sticky lg:top-0 print:hidden">
                 {activeFormTab === 'review' && (
                   <SectionCard
                     title="Registration Action"
@@ -883,17 +781,6 @@ export const ManualRegistrationModal: React.FC<ManualRegistrationModalProps> = (
                 <CompletenessCard
                   percentage={registrationCompleteness.percentage}
                   sections={registrationCompleteness.sections}
-                  onSubmit={handleSubmit(onCompleteRegistration)}
-                  onSaveDraft={onSaveDraft}
-                  isPending={isPending}
-                  submitLabel={
-                    isEdit
-                      ? 'Submit Application'
-                      : registrationAction === 'approve_immediately'
-                        ? 'Activate Immediately'
-                        : 'Submit For Review'
-                  }
-                  isValid={isValid}
                 />
               </div>
             </div>

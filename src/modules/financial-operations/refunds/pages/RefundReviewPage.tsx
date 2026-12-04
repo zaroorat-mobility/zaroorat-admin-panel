@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useRefund, useApproveRefund, useRejectRefund } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -16,6 +18,9 @@ import { AlertCircle, ArrowLeft, Save, ShieldAlert, ShieldCheck } from 'lucide-r
 export const RefundReviewPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canProcessRefunds =
+    hasPermission(user, 'finance:execute') || hasPermission(user, 'refunds:process_any')
 
   const { data: request, isLoading, isError } = useRefund(id || '')
   const { mutate: approve, isPending: isApproving } = useApproveRefund()
@@ -68,9 +73,26 @@ export const RefundReviewPage: React.FC = () => {
     e.preventDefault()
     setError('')
 
+    if (!canProcessRefunds) {
+      setError('You do not have permission to approve or reject refunds.')
+      return
+    }
+
     if (!notes.trim()) {
       setError('Justification notes are required.')
       return
+    }
+
+    const getErr = (err: unknown, fallback: string) => {
+      const maybe = err as {
+        response?: { data?: { error?: { message?: string }; message?: string } }
+        message?: string
+      }
+      return (
+        maybe?.response?.data?.error?.message ||
+        maybe?.response?.data?.message ||
+        (err instanceof Error ? err.message : fallback)
+      )
     }
 
     if (decision === 'approve') {
@@ -85,12 +107,18 @@ export const RefundReviewPage: React.FC = () => {
 
       approve(
         { id: request.id, approvedAmount, notes },
-        { onSuccess: () => setCompletedOutcome('approved') },
+        {
+          onSuccess: () => setCompletedOutcome('approved'),
+          onError: (err) => setError(getErr(err, 'Failed to approve refund.')),
+        },
       )
     } else {
       reject(
         { id: request.id, reason: notes },
-        { onSuccess: () => setCompletedOutcome('rejected') },
+        {
+          onSuccess: () => setCompletedOutcome('rejected'),
+          onError: (err) => setError(getErr(err, 'Failed to reject refund.')),
+        },
       )
     }
   }

@@ -17,8 +17,20 @@ import {
   type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
-import { APP_CONFIG } from '@/app/config'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { VehicleTypeModal, type VehicleTypeFormData } from './VehicleTypeModal'
+import { VehicleTypeDetailsModal } from './VehicleTypeDetailsModal'
+import {
+  classifyVehicleService,
+  formatCategoryLabel,
+  formatMoneyAmount,
+  normalizeCategoryKey,
+  resolveBadge,
+  resolveServiceImage,
+  type ServiceTab,
+  type VehicleTypeItem,
+} from './vehicleTypeHelpers'
 import { useToast } from '@/shared/context/toast'
 import { cn } from '@/shared/utils'
 import {
@@ -33,85 +45,17 @@ import {
   LayoutGrid,
   Table as TableIcon,
   Users,
+  Briefcase,
   AlertCircle,
   Loader2,
   Snowflake,
   Wind,
   CheckCircle2,
   MapPin,
+  Eye,
 } from 'lucide-react'
 
-export interface VehicleTypeItem {
-  id: string
-  code: string
-  name: string
-  category: string
-  hasAc: boolean
-  badge: string | null
-  description: string | null
-  imageUrl: string | null
-  imageFileId: string | null
-  icon: string | null
-  passengerCapacity: number | null
-  luggageCapacity: number | null
-  displayOrder: number
-  isActive: boolean
-  baseFare?: number | null
-  perKmRate?: number | null
-}
-
-type ServiceTab = 'all' | 'ac' | 'non_ac' | 'other'
-
-function classifyVehicleService(item: VehicleTypeItem): 'ac' | 'non_ac' | 'other' {
-  const code = (item.code || '').toUpperCase()
-  const cat = (item.category || '').toLowerCase()
-  if (cat === 'bike' || cat === 'auto' || code.includes('BIKE') || code.includes('AUTO')) {
-    return 'other'
-  }
-  if (item.hasAc || (item.badge && item.badge.toUpperCase() === 'AC') || code.includes('_AC')) {
-    return 'ac'
-  }
-  return 'non_ac'
-}
-
-function resolveCategoryKey(item: VehicleTypeItem): 'bike' | 'auto' | 'car' {
-  const code = (item.code || '').toUpperCase()
-  const cat = (item.category || '').toLowerCase()
-  if (code.includes('BIKE') || cat === 'bike') return 'bike'
-  if (code.includes('AUTO') || cat === 'auto') return 'auto'
-  return 'car'
-}
-
-function resolveCategoryLabel(item: VehicleTypeItem): string {
-  const key = resolveCategoryKey(item)
-  if (key === 'bike') return 'Bike'
-  if (key === 'auto') return 'Auto'
-  return 'Cab / Car'
-}
-
-function resolveBadge(item: VehicleTypeItem): string | null {
-  const code = (item.code || '').toUpperCase()
-  const key = resolveCategoryKey(item)
-  if (key === 'bike' || key === 'auto') {
-    if (item.badge && item.badge !== 'AC' && item.badge !== 'NON AC') {
-      return item.badge
-    }
-    return null
-  }
-  if (item.badge) return item.badge
-  if (item.hasAc || code.includes('_AC')) return 'AC'
-  if (code.includes('NON_AC')) return 'NON AC'
-  return null
-}
-
-function resolveImage(item: VehicleTypeItem): string | null {
-  if (!item.imageUrl) return null
-  if (item.imageUrl.startsWith('http') || item.imageUrl.startsWith('data:')) {
-    return item.imageUrl
-  }
-  const apiHost = APP_CONFIG.api.baseUrl.replace(/\/api\/v1\/?$/, '')
-  return `${apiHost}${item.imageUrl.startsWith('/') ? '' : '/'}${item.imageUrl}`
-}
+export type { VehicleTypeItem } from './vehicleTypeHelpers'
 
 const VehicleImageThumbnail: React.FC<{
   src: string | null
@@ -133,7 +77,7 @@ const VehicleImageThumbnail: React.FC<{
   }, [src])
 
   if (!src || error) {
-    return category === 'bike' ? (
+    return normalizeCategoryKey(category) === 'bike' ? (
       <Bike className={fallbackClassName} />
     ) : (
       <Car className={fallbackClassName} />
@@ -153,10 +97,13 @@ const VehicleImageThumbnail: React.FC<{
 
 export const VehicleTypesListPage: React.FC = () => {
   const toast = useToast()
+  const user = useAuthStore((state) => state.user)
+  const canWrite = hasPermission(user, 'vehicles:write')
   const [services, setServices] = useState<VehicleTypeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedService, setSelectedService] = useState<VehicleTypeFormData | null>(null)
+  const [detailsService, setDetailsService] = useState<VehicleTypeItem | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [toggleConfirmItem, setToggleConfirmItem] = useState<VehicleTypeItem | null>(null)
   const [toggling, setToggling] = useState(false)
@@ -175,18 +122,17 @@ export const VehicleTypesListPage: React.FC = () => {
     setLoading(true)
     setError(null)
     try {
-      let response: any
-      try {
-        response = await api.get<{ data: VehicleTypeItem[] }>(API_ENDPOINTS.vehicleTypes.adminList)
-      } catch {
-        response = await api.get<{ data: VehicleTypeItem[] }>(API_ENDPOINTS.vehicleTypes.list)
-      }
-      const data = response.data?.data || response.data || []
+      const response = await api.get<VehicleTypeItem[] | { data?: VehicleTypeItem[] }>(
+        API_ENDPOINTS.vehicleTypes.adminList,
+      )
+      const data = Array.isArray(response.data) ? response.data : (response.data?.data ?? [])
       const sorted = [...data].sort((a, b) => a.displayOrder - b.displayOrder)
       setServices(sorted)
       setLastUpdated(formatExecutiveTimestamp())
     } catch (err: any) {
-      setError(err?.message || 'Failed to load vehicle services.')
+      const message =
+        err?.response?.data?.message || err?.message || 'Failed to load vehicle services.'
+      setError(message)
     } finally {
       setLoading(false)
     }
@@ -209,8 +155,19 @@ export const VehicleTypesListPage: React.FC = () => {
     return { total: services.length, ac, nonAc, other }
   }, [services])
 
+  const categoryOptions = useMemo(() => {
+    const keys = new Set<string>(['car', 'auto', 'bike'])
+    for (const s of services) {
+      keys.add(normalizeCategoryKey(s.category))
+    }
+    return [
+      { value: 'all', label: 'All categories' },
+      ...Array.from(keys).map((key) => ({ value: key, label: formatCategoryLabel(key) })),
+    ]
+  }, [services])
+
   const hasFilters = Boolean(search.trim() || statusFilter !== 'all' || categoryFilter !== 'all')
-  const canReorder = filterTab === 'all' && !hasFilters
+  const canReorder = canWrite && filterTab === 'all' && !hasFilters
 
   const displayedServices = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -218,10 +175,19 @@ export const VehicleTypesListPage: React.FC = () => {
       if (filterTab !== 'all' && classifyVehicleService(item) !== filterTab) return false
       if (statusFilter === 'active' && !item.isActive) return false
       if (statusFilter === 'inactive' && item.isActive) return false
-      if (categoryFilter !== 'all' && resolveCategoryKey(item) !== categoryFilter) return false
+      if (categoryFilter !== 'all' && normalizeCategoryKey(item.category) !== categoryFilter) {
+        return false
+      }
 
       if (q) {
-        const hay = [item.name, item.code, item.description, item.badge, resolveCategoryLabel(item)]
+        const hay = [
+          item.name,
+          item.code,
+          item.description,
+          item.badge,
+          item.category,
+          formatCategoryLabel(item.category),
+        ]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
@@ -314,31 +280,19 @@ export const VehicleTypesListPage: React.FC = () => {
   }
 
   const handleEdit = (item: VehicleTypeItem) => {
-    const inferredCategory = resolveCategoryKey(item)
-    const isTwoWheelerOrAuto = inferredCategory === 'bike' || inferredCategory === 'auto'
-
-    let cleanBadge = item.badge || ''
-    if (isTwoWheelerOrAuto && (cleanBadge === 'AC' || cleanBadge === 'NON AC')) {
-      cleanBadge = ''
-    }
-
     setSelectedService({
       id: item.id,
       code: item.code,
       name: item.name,
-      category: inferredCategory,
-      hasAc: isTwoWheelerOrAuto ? false : Boolean(item.hasAc),
-      badge: cleanBadge,
-      description: item.description || '',
+      category: normalizeCategoryKey(item.category),
+      hasAc: Boolean(item.hasAc),
+      badge: item.badge ?? '',
+      description: item.description ?? '',
       imageUrl: item.imageUrl || '',
       imageFileId: item.imageFileId || '',
       icon: item.icon || '',
-      passengerCapacity:
-        item.passengerCapacity ??
-        (inferredCategory === 'bike' ? 1 : inferredCategory === 'auto' ? 3 : 4),
-      luggageCapacity:
-        item.luggageCapacity ??
-        (inferredCategory === 'bike' ? 0 : inferredCategory === 'auto' ? 1 : 2),
+      passengerCapacity: item.passengerCapacity ?? 4,
+      luggageCapacity: item.luggageCapacity ?? 0,
       displayOrder: item.displayOrder,
       isActive: item.isActive,
     })
@@ -367,32 +321,36 @@ export const VehicleTypesListPage: React.FC = () => {
         return (
           <div className="flex items-center gap-1 font-mono font-bold text-xs text-slate-600 dark:text-slate-300">
             <span>#{item.displayOrder}</span>
-            <div className="flex flex-col">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void handleMoveOrder(item.id, 'up')
-                }}
-                disabled={!canReorder || serviceIndex <= 0 || reordering}
-                className="text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white disabled:opacity-25 cursor-pointer"
-                title={canReorder ? 'Move up' : 'Clear filters to reorder'}
-              >
-                <ChevronUp className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void handleMoveOrder(item.id, 'down')
-                }}
-                disabled={!canReorder || serviceIndex >= services.length - 1 || reordering}
-                className="text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white disabled:opacity-25 cursor-pointer"
-                title={canReorder ? 'Move down' : 'Clear filters to reorder'}
-              >
-                <ChevronDown className="w-3 h-3" />
-              </button>
-            </div>
+            {canWrite && (
+              <div className="flex flex-col">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void handleMoveOrder(item.id, 'up')
+                  }}
+                  disabled={!canReorder || serviceIndex <= 0 || reordering}
+                  className="text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                  title={canReorder ? 'Move up' : 'Clear filters to reorder'}
+                  aria-label={`Move ${item.name} up`}
+                >
+                  <ChevronUp className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void handleMoveOrder(item.id, 'down')
+                  }}
+                  disabled={!canReorder || serviceIndex >= services.length - 1 || reordering}
+                  className="text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                  title={canReorder ? 'Move down' : 'Clear filters to reorder'}
+                  aria-label={`Move ${item.name} down`}
+                >
+                  <ChevronDown className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
         )
       },
@@ -403,7 +361,7 @@ export const VehicleTypesListPage: React.FC = () => {
       sortable: true,
       align: 'left',
       render: (_, item) => {
-        const imgSrc = resolveImage(item)
+        const imgSrc = resolveServiceImage(item)
         const hasCustomMapIcon = Boolean(
           item.icon && (item.icon.startsWith('http') || item.icon.startsWith('/')),
         )
@@ -431,10 +389,12 @@ export const VehicleTypesListPage: React.FC = () => {
                   </span>
                 )}
               </div>
-              {item.description && (
-                <span className="text-[11px] text-slate-400 truncate max-w-xs block">
+              {item.description ? (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs block">
                   {item.description}
                 </span>
+              ) : (
+                <span className="text-[10.5px] text-slate-400 italic block">No description</span>
               )}
             </div>
           </div>
@@ -457,7 +417,7 @@ export const VehicleTypesListPage: React.FC = () => {
       sortable: true,
       render: (_, item) => (
         <span className="font-medium text-xs text-slate-700 dark:text-slate-300">
-          {resolveCategoryLabel(item)}
+          {formatCategoryLabel(item.category)}
         </span>
       ),
     },
@@ -482,8 +442,49 @@ export const VehicleTypesListPage: React.FC = () => {
       sortable: true,
       align: 'center',
       render: (value) => (
-        <span className="text-xs text-slate-600 dark:text-slate-300">{value ?? 4} seats</span>
+        <span className="text-xs text-slate-700 dark:text-slate-300">{value ?? 4} seats</span>
       ),
+    },
+    {
+      key: 'luggageCapacity',
+      label: 'Luggage',
+      sortable: true,
+      align: 'center',
+      render: (value) => {
+        const count = value ?? 0
+        return (
+          <span className="text-xs text-slate-700 dark:text-slate-300">
+            {count} {count === 1 ? 'bag' : 'bags'}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'baseFare',
+      label: 'Pricing Summary',
+      align: 'left',
+      render: (_, item) => {
+        const pricing = item.pricingSummary
+        const base = pricing?.baseFare ?? item.baseFare
+        const perKm = pricing?.perKmRate ?? item.perKmRate
+        const currency = pricing?.currency || 'INR'
+        if (base === null || base === undefined) {
+          return <span className="text-[11px] text-slate-400">Not configured</span>
+        }
+        return (
+          <div className="text-xs leading-snug">
+            <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+              Base {formatMoneyAmount(base, currency)}
+              {perKm !== null && perKm !== undefined ? ` • ${formatMoneyAmount(perKm, currency)}/km` : ''}
+            </span>
+            {pricing && (
+              <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                Min {formatMoneyAmount(pricing.minimumFare, currency)} • {pricing.cityCode}
+              </span>
+            )}
+          </div>
+        )
+      },
     },
     {
       key: 'isActive',
@@ -520,34 +521,47 @@ export const VehicleTypesListPage: React.FC = () => {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => handleEdit(item)}
-            icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+            onClick={() => setDetailsService(item)}
+            icon={<Eye className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
           >
-            Edit
+            View
           </Button>
-          <IconButton
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setToggleConfirmItem(item)}
-            title={item.isActive ? 'Deactivate' : 'Activate'}
-            className={cn(
-              'h-8 w-8',
-              item.isActive
-                ? 'text-[#1F2B6D] dark:text-blue-400'
-                : 'text-slate-400',
-            )}
-            icon={<Power className="w-3.5 h-3.5" />}
-          />
-          <IconButton
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setDeleteConfirmItem(item)}
-            title="Delete Service"
-            className="h-8 w-8 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-            icon={<Trash2 className="w-3.5 h-3.5" />}
-          />
+          {canWrite && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleEdit(item)}
+                icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+              >
+                Edit
+              </Button>
+              <IconButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setToggleConfirmItem(item)}
+                title={item.isActive ? 'Deactivate' : 'Activate'}
+                aria-label={`${item.isActive ? 'Deactivate' : 'Activate'} ${item.name}`}
+                className={cn(
+                  'h-8 w-8',
+                  item.isActive ? 'text-[#1F2B6D] dark:text-blue-400' : 'text-slate-400',
+                )}
+                icon={<Power className="w-3.5 h-3.5" />}
+              />
+              <IconButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteConfirmItem(item)}
+                title="Delete Service"
+                aria-label={`Delete ${item.name}`}
+                className="h-8 w-8 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                icon={<Trash2 className="w-3.5 h-3.5" />}
+              />
+            </>
+          )}
         </div>
       ),
     },
@@ -557,7 +571,7 @@ export const VehicleTypesListPage: React.FC = () => {
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
       <ExecutivePageHeader
         title="Fleet Services & Vehicle Types"
-        description="Manage the customer app 2x4 service cards, real image assets, AC/NON AC tags, capacities, and display priority."
+        description="Manage vehicle service tiers, passenger and luggage capacities, pricing summaries, and app availability."
         lastUpdated={lastUpdated}
         onRefresh={() => void fetchServices()}
         isRefreshing={loading}
@@ -592,15 +606,17 @@ export const VehicleTypesListPage: React.FC = () => {
               </button>
             </div>
 
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={handleCreateNew}
-              icon={<Plus className="w-4 h-4" />}
-            >
-              Add New Service
-            </Button>
+            {canWrite && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={handleCreateNew}
+                icon={<Plus className="w-4 h-4" />}
+              >
+                Add New Service
+              </Button>
+            )}
           </div>
         }
       />
@@ -666,12 +682,7 @@ export const VehicleTypesListPage: React.FC = () => {
           label="Category"
           value={categoryFilter}
           onChange={setCategoryFilter}
-          options={[
-            { value: 'all', label: 'All categories' },
-            { value: 'car', label: 'Cab / Car' },
-            { value: 'auto', label: 'Auto' },
-            { value: 'bike', label: 'Bike' },
-          ]}
+          options={categoryOptions}
           className="lg:col-span-3"
         />
         <ExecutiveFilterSelect
@@ -702,7 +713,7 @@ export const VehicleTypesListPage: React.FC = () => {
       {viewMode === 'table' ? (
         <SectionCard
           title="Fleet Services Catalog"
-          description="Configured mobile app vehicle tiers, capacities, and display priority"
+          description="Configured fleet service tiers, capacities, pricing summaries, and display order"
           count={displayedServices.length}
         >
           <DataTable
@@ -710,6 +721,7 @@ export const VehicleTypesListPage: React.FC = () => {
             columns={columns}
             isLoading={loading}
             isError={Boolean(error)}
+            onRowClick={(item) => setDetailsService(item)}
             hideToolbar
             compact
             emptyMessage="No vehicle services match the selected filters."
@@ -731,7 +743,7 @@ export const VehicleTypesListPage: React.FC = () => {
               ? 'Get started by adding your first service (e.g. Auto, Cab Mini, Bike, Cab Economy).'
               : 'No vehicle services match the active tab or filters.'}
           </p>
-          {services.length === 0 && (
+          {services.length === 0 && canWrite && (
             <div className="mt-4">
               <Button
                 type="button"
@@ -747,23 +759,30 @@ export const VehicleTypesListPage: React.FC = () => {
         </div>
       ) : (
         <SectionCard
-          title="Fleet Services Preview"
-          description="Customer app visual service cards and display priority"
+          title="Fleet Services Grid"
+          description="Visual overview of configured fleet services and display order"
           count={displayedServices.length}
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 p-4">
             {displayedServices.map((item) => {
-              const imgSrc = resolveImage(item)
+              const imgSrc = resolveServiceImage(item)
               const badge = resolveBadge(item)
               const serviceIndex = services.findIndex((s) => s.id === item.id)
               const hasCustomMapIcon = Boolean(
                 item.icon && (item.icon.startsWith('http') || item.icon.startsWith('/')),
               )
+              const pricing = item.pricingSummary
+              const baseFare = pricing?.baseFare ?? item.baseFare
+              const perKm = pricing?.perKmRate ?? item.perKmRate
+              const currency = pricing?.currency || 'INR'
+              const luggage = item.luggageCapacity ?? 0
+
               return (
                 <div
                   key={item.id}
+                  onClick={() => setDetailsService(item)}
                   className={cn(
-                    'relative flex flex-col justify-between p-4 bg-white dark:bg-slate-900 rounded-2xl border transition-all duration-200 hover:shadow-md',
+                    'relative flex flex-col justify-between p-4 bg-white dark:bg-slate-900 rounded-2xl border transition-all duration-200 hover:shadow-md cursor-pointer',
                     item.isActive
                       ? 'border-slate-200 dark:border-slate-800'
                       : 'border-slate-200/60 dark:border-slate-800/60 opacity-60 bg-slate-50/50',
@@ -780,30 +799,32 @@ export const VehicleTypesListPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void handleMoveOrder(item.id, 'up')}
-                        disabled={!canReorder || serviceIndex <= 0 || reordering}
-                        className="p-1 text-slate-400 hover:text-[#1F2B6D] dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer"
-                        title={canReorder ? 'Move up' : 'Clear filters to reorder'}
-                      >
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleMoveOrder(item.id, 'down')}
-                        disabled={!canReorder || serviceIndex >= services.length - 1 || reordering}
-                        className="p-1 text-slate-400 hover:text-[#1F2B6D] dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer"
-                        title={canReorder ? 'Move down' : 'Clear filters to reorder'}
-                      >
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {canWrite && (
+                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => void handleMoveOrder(item.id, 'up')}
+                          disabled={!canReorder || serviceIndex <= 0 || reordering}
+                          className="p-1 text-slate-400 hover:text-[#1F2B6D] dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer"
+                          title={canReorder ? 'Move up' : 'Clear filters to reorder'}
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleMoveOrder(item.id, 'down')}
+                          disabled={!canReorder || serviceIndex >= services.length - 1 || reordering}
+                          className="p-1 text-slate-400 hover:text-[#1F2B6D] dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer"
+                          title={canReorder ? 'Move down' : 'Clear filters to reorder'}
+                        >
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Mobile Preview Visual Card */}
-                  <div className="flex flex-col items-center justify-center py-4 bg-slate-50/70 dark:bg-slate-950/40 rounded-xl mb-4">
+                  <div className="flex flex-col items-center justify-center py-4 bg-slate-50/70 dark:bg-slate-950/40 rounded-xl mb-4 px-2">
                     <div className="relative w-[74px] h-[61px] rounded-xl border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-900 overflow-hidden shadow-xs">
                       {badge && (
                         <span className="absolute top-1.5 right-2 font-semibold text-[8.5px] text-[#1F2B6D] dark:text-[#93C5FD] tracking-tight z-10 leading-none">
@@ -822,6 +843,11 @@ export const VehicleTypesListPage: React.FC = () => {
                     <h4 className="mt-1.5 text-[11px] font-medium leading-none tracking-normal text-[#1F2B6D] dark:text-slate-100 text-center truncate w-full px-2">
                       {item.name}
                     </h4>
+                    {item.description && (
+                      <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400 text-center line-clamp-2 px-1">
+                        {item.description}
+                      </p>
+                    )}
                   </div>
 
                   {/* Details */}
@@ -829,7 +855,7 @@ export const VehicleTypesListPage: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <span>Category:</span>
                       <span className="font-semibold text-slate-800 dark:text-slate-200">
-                        {resolveCategoryLabel(item)}
+                        {formatCategoryLabel(item.category)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -839,6 +865,23 @@ export const VehicleTypesListPage: React.FC = () => {
                       </span>
                       <span className="font-semibold text-slate-800 dark:text-slate-200">
                         {item.passengerCapacity ?? 4}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1">
+                        <Briefcase className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+                        Luggage:
+                      </span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {luggage} {luggage === 1 ? 'bag' : 'bags'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Pricing:</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
+                        {baseFare !== null && baseFare !== undefined
+                          ? `${formatMoneyAmount(baseFare, currency)}${perKm !== null && perKm !== undefined ? ` • ${formatMoneyAmount(perKm, currency)}/km` : ''}`
+                          : 'Not configured'}
                       </span>
                     </div>
 
@@ -871,45 +914,62 @@ export const VehicleTypesListPage: React.FC = () => {
                             item.isActive ? 'bg-emerald-500' : 'bg-slate-400',
                           )}
                         />
-                        {item.isActive ? 'Active' : 'Disabled'}
+                        {item.isActive ? 'Active' : 'Inactive'}
                       </span>
                     </div>
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div
+                    className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => handleEdit(item)}
-                      icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+                      onClick={() => setDetailsService(item)}
+                      icon={<Eye className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
                       className="flex-1"
                     >
-                      Edit
+                      Details
                     </Button>
-                    <IconButton
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setToggleConfirmItem(item)}
-                      title={item.isActive ? 'Deactivate' : 'Activate'}
-                      className={cn(
-                        item.isActive
-                          ? 'text-[#1F2B6D] dark:text-blue-400'
-                          : 'text-slate-400',
-                      )}
-                      icon={<Power className="w-3.5 h-3.5" />}
-                    />
-                    <IconButton
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setDeleteConfirmItem(item)}
-                      title="Delete Service"
-                      className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                      icon={<Trash2 className="w-3.5 h-3.5" />}
-                    />
+                    {canWrite && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleEdit(item)}
+                          icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+                          className="flex-1"
+                        >
+                          Edit
+                        </Button>
+                        <IconButton
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setToggleConfirmItem(item)}
+                          title={item.isActive ? 'Deactivate' : 'Activate'}
+                          className={cn(
+                            item.isActive
+                              ? 'text-[#1F2B6D] dark:text-blue-400'
+                              : 'text-slate-400',
+                          )}
+                          icon={<Power className="w-3.5 h-3.5" />}
+                        />
+                        <IconButton
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDeleteConfirmItem(item)}
+                          title="Delete Service"
+                          className="text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          icon={<Trash2 className="w-3.5 h-3.5" />}
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
               )
@@ -918,9 +978,17 @@ export const VehicleTypesListPage: React.FC = () => {
         </SectionCard>
       )}
 
+      <VehicleTypeDetailsModal
+        isOpen={Boolean(detailsService)}
+        onClose={() => setDetailsService(null)}
+        service={detailsService}
+        canWrite={canWrite}
+        onEdit={handleEdit}
+      />
+
       {/* ───── DRAWER FOR ADD / EDIT ───── */}
       <VehicleTypeModal
-        isOpen={isModalOpen}
+        isOpen={canWrite && isModalOpen}
         onClose={() => setIsModalOpen(false)}
         vehicleType={selectedService}
         servicesCount={services.length}

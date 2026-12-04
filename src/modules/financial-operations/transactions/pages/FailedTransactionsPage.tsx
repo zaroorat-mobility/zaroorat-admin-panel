@@ -23,7 +23,7 @@ import {
 export const FailedTransactionsPage: React.FC = () => {
   const navigate = useNavigate()
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
-  const { data: metrics, isLoading, isFetching, refetch } = useFailedMetrics()
+  const { data: metrics, isLoading, isFetching, isError, refetch } = useFailedMetrics()
 
   const handleRefresh = async () => {
     await refetch()
@@ -54,6 +54,24 @@ export const FailedTransactionsPage: React.FC = () => {
           </button>
         }
       />
+
+      {isError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300"
+        >
+          <span className="font-semibold">
+            Failed to load gateway failure metrics. Please retry to verify live error codes.
+          </span>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold shrink-0 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
         <InfoCard

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
 
 interface ConfirmationModalProps {
@@ -45,18 +46,18 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
 
   if (!isOpen) return null
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  const content = (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
       {/* Overlay Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
         onClick={() => {
           if (!loading) onCancel()
         }}
       />
 
       {/* Modal Card Content */}
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-6 transition-all transform flex flex-col z-10 text-left animate-fadeIn">
+      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-6 flex flex-col z-10 text-left animate-fadeIn">
         <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
           <div
             className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${
@@ -128,5 +129,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
       </div>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content
 }
 export default ConfirmationModal

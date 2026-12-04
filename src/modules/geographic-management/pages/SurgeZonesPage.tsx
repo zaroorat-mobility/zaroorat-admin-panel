@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
@@ -7,10 +7,15 @@ import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { Button } from '@/shared/components/ui/Button'
 import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
   ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
   SectionCard,
   EXECUTIVE_PAGE_WRAPPER_CLASS,
   formatExecutiveTimestamp,
+  type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { useAuthStore } from '@/store/auth.store'
@@ -29,11 +34,52 @@ export const SurgeZonesPage: React.FC = () => {
   const [pendingToggle, setPendingToggle] = useState<SurgeZoneListItem | null>(null)
   const [successInfo, setSuccessInfo] = useState<{ title: string; message: string } | null>(null)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+  const [tab, setTab] = useState<'all' | 'active' | 'inactive'>('all')
+  const [search, setSearch] = useState('')
+  const [cityFilter, setCityFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
 
   const { data = [], isLoading, isFetching, refetch } = useQuery({
     queryKey: ['surge-zones'],
     queryFn: listSurgeZones,
   })
+
+  const cityOptions = useMemo(() => {
+    const codes = Array.from(new Set(data.map((z) => z.cityCode).filter(Boolean))).sort()
+    return [
+      { value: 'all', label: 'All cities' },
+      ...codes.map((code) => ({ value: code, label: code })),
+    ]
+  }, [data])
+
+  const tabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Surge Zones', count: data.length },
+      { id: 'active', label: 'Active', count: data.filter((z) => z.isActive).length },
+      { id: 'inactive', label: 'Inactive', count: data.filter((z) => !z.isActive).length },
+    ],
+    [data],
+  )
+
+  const filteredZones = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return data.filter((z) => {
+      if (tab === 'active' && !z.isActive) return false
+      if (tab === 'inactive' && z.isActive) return false
+      if (statusFilter === 'active' && !z.isActive) return false
+      if (statusFilter === 'inactive' && z.isActive) return false
+      if (cityFilter !== 'all' && z.cityCode !== cityFilter) return false
+      if (q) {
+        const hay = `${z.name} ${z.cityCode}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [cityFilter, data, search, statusFilter, tab])
+
+  const hasFilters = Boolean(
+    search.trim() || cityFilter !== 'all' || statusFilter !== 'all' || tab !== 'all',
+  )
 
   const handleRefresh = async () => {
     await refetch()
@@ -153,15 +199,59 @@ export const SurgeZonesPage: React.FC = () => {
         A surge zone never blocks a ride. It only marks where a surge rule can raise the fare.
       </p>
 
+      <PillTabs
+        tabs={tabs}
+        activeTab={tab}
+        onChange={(id) => setTab(id as 'all' | 'active' | 'inactive')}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setTab('all')
+          setSearch('')
+          setCityFilter('all')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by surge zone name or city..."
+          className="lg:col-span-5"
+        />
+        <ExecutiveFilterSelect
+          label="City"
+          value={cityFilter}
+          onChange={setCityFilter}
+          options={cityOptions}
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
+
       <SectionCard
         title="Surge Zone Boundaries"
         description="Configured geographic regions available to Surge Pricing rules"
-        count={data.length}
+        count={filteredZones.length}
       >
         <DataTable
           columns={columns}
-          data={data}
+          data={filteredZones}
           isLoading={isLoading}
+          hideToolbar
+          emptyMessage="No surge zones match the selected filters."
           onRowClick={(row) => {
             if (canWrite) {
               setEditZoneId(row.id)

@@ -4,6 +4,7 @@ import type {
   DriverApplicationEntity,
   DriverEntity,
   DriverDetails,
+  DriverListResponse,
   VehicleEntity,
   VehicleInfo,
 } from '../types'
@@ -24,8 +25,19 @@ const toCreatePayload = (data: Record<string, unknown>) => {
   if (typeof payload.emergencyContactNumber === 'string' && payload.emergencyContactNumber) {
     payload.emergencyContactNumber = normalizePhone(payload.emergencyContactNumber)
   }
-  // Backend does not need confirm field.
+  if (typeof payload.alternatePhone === 'string' && payload.alternatePhone.trim()) {
+    payload.alternatePhone = normalizePhone(payload.alternatePhone)
+  } else {
+    delete payload.alternatePhone
+  }
+  if (payload.drivingExperienceYears === '' || payload.drivingExperienceYears === undefined) {
+    delete payload.drivingExperienceYears
+  }
+  // Backend does not need UI helper flags / confirm fields.
   delete payload.confirmBankAccountNumber
+  delete payload.aadhaarIsPdf
+  delete payload.licenseIsPdf
+  delete payload.rcIsPdf
   return payload
 }
 
@@ -85,7 +97,7 @@ const verifyApplicationDocument = async (
 
 // ─── Drivers ───────────────────────────────────────────────────────────────
 
-const getDrivers = async (params?: QueryParams): Promise<PaginatedResponse<DriverEntity>> => {
+const getDrivers = async (params?: QueryParams): Promise<DriverListResponse> => {
   return driversApi.getDrivers(params)
 }
 
@@ -109,15 +121,6 @@ const updateDriverStatus = async (
   if (status === 'active') return driversApi.activateDriver(id, notes)
   if (status === 'blocked') return driversApi.blockDriver(id, notes)
   return driversApi.suspendDriver(id, notes)
-}
-
-const updateDriverBillingMode = async (
-  _id: string,
-  _billingMode: 'free' | 'commission' | 'subscription',
-  _subscriptionType?: 'monthly' | 'weekly' | 'daily',
-  _notes?: string,
-): Promise<DriverDetails> => {
-  throw new Error('Billing plan updates are not available from the API yet')
 }
 
 const addDriverTimelineNote = async (_id: string, _notes: string): Promise<DriverDetails> => {
@@ -177,7 +180,6 @@ export const DriverManagementService = {
   suspendDriver: (id: string, notes?: string) => updateDriverStatus(id, 'suspended', notes),
   blockDriver: (id: string, notes?: string) => updateDriverStatus(id, 'blocked', notes),
   activateDriver: (id: string, notes?: string) => updateDriverStatus(id, 'active', notes),
-  updateDriverBillingMode,
   addDriverTimelineNote,
   getVehicles,
   getVehicleById,

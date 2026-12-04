@@ -53,22 +53,27 @@ export function mapBackendResolutionTypeToUi(type?: string | null): SosResolutio
 export function mapBackendIncidentToUiSosAlert(
   inc: BackendSafetyIncidentListItem | BackendSafetyIncidentDetail
 ): SOSAlert {
+  const detail = inc as Partial<BackendSafetyIncidentDetail>
   return {
     id: inc.id,
-    rideId: inc.ride?.id || inc.ride?.rideCode || 'R-LIVE',
-    driverId: 'drv-default',
-    driverName: inc.ride?.driverName || (inc.subject?.fullName || 'Driver Partner'),
+    rideId: inc.ride?.id || '',
+    driverId: '',
+    driverName: inc.ride?.driverName || inc.subject?.fullName || 'Unassigned Driver',
     riderId: inc.reporter.id,
     riderName: inc.reporter.fullName,
-    vehiclePlate: 'JK-01-AB-1234',
+    vehiclePlate: '',
     timeRaised: inc.createdAt,
     priority: mapBackendSeverityToSosPriority(inc.severity),
     status: mapBackendStatusToSosStatus(inc.status),
-    location: inc.locationAddress || (inc.latitude && inc.longitude ? `${inc.latitude.toFixed(4)}, ${inc.longitude.toFixed(4)}` : 'Srinagar, J&K'),
-    acknowledgedBy: (inc as any).acknowledgedBy || (inc.acknowledgedAt ? 'Senior Support Ops' : undefined),
+    location:
+      inc.locationAddress ||
+      (inc.latitude !== null && inc.longitude !== null
+        ? `${inc.latitude.toFixed(4)}, ${inc.longitude.toFixed(4)}`
+        : 'Location unavailable'),
+    acknowledgedBy: detail.acknowledgedBy || undefined,
     acknowledgedAt: inc.acknowledgedAt || undefined,
     acknowledgementNotes: undefined,
-    resolvedBy: inc.resolvedAt ? ((inc as any).resolvedBy || 'Senior Support Ops') : undefined,
+    resolvedBy: detail.resolvedBy || undefined,
     resolvedAt: inc.resolvedAt || undefined,
     resolutionType: inc.resolutionType ? mapBackendResolutionTypeToUi(inc.resolutionType) : undefined,
     resolutionNotes: inc.resolutionNotes || undefined,

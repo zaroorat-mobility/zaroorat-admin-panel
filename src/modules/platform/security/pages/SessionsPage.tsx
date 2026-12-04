@@ -16,6 +16,7 @@ import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { SuccessModal } from '@/shared/components/SuccessModal'
+import { useToast } from '@/shared/context/toast'
 import {
   DetailsModal,
   ExecutiveDetailsKpiCard,
@@ -45,6 +46,7 @@ type SessionScope = 'active' | 'all'
 type MfaFilter = 'all' | 'verified' | 'unverified'
 
 export const SessionsPage: React.FC = () => {
+  const { error } = useToast()
   const { user } = useAuthStore()
   const canWrite = hasPermission(user, 'security:write')
   const [page, setPage] = useState(1)
@@ -134,6 +136,13 @@ export const SessionsPage: React.FC = () => {
           message: `Session for ${target.userEmail || target.userPhone || target.userId} has been terminated.`,
         })
       },
+      onError: (err) => {
+        setRevokeTarget(null)
+        error(
+          'Revoke Failed',
+          err instanceof Error ? err.message : 'Unable to revoke session. Please try again.',
+        )
+      },
     })
   }
 
@@ -145,6 +154,15 @@ export const SessionsPage: React.FC = () => {
           title: 'All Sessions Terminated',
           message: 'All active admin panel sessions have been logged out.',
         })
+      },
+      onError: (err) => {
+        setForceLogoutOpen(false)
+        error(
+          'Force Logout Failed',
+          err instanceof Error
+            ? err.message
+            : 'Unable to terminate all sessions. Please try again.',
+        )
       },
     })
   }

@@ -112,7 +112,9 @@ export const DriverLedgerPage: React.FC = () => {
     setLastUpdated(formatFinanceTimestamp())
   }
 
-  const currentBalance = entries[0]?.balance ?? 0
+  const latestEarningsEntry =
+    entries.find((e) => e.walletKind === 'earnings') ?? entries[0]
+  const currentBalance = latestEarningsEntry?.balance ?? null
   const totalEarnings = entries.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0)
   const totalDeductions = entries
     .filter((e) => e.amount < 0)
@@ -230,7 +232,11 @@ export const DriverLedgerPage: React.FC = () => {
       <InfoCardGrid cols={3} className="gap-3.5 w-full min-w-0">
         <InfoCard
           label="Wallet Balance"
-          value={`₹${currentBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
+          value={
+            currentBalance !== null
+              ? `₹${currentBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+              : '—'
+          }
           icon={Wallet}
           variant="blue"
           loading={isLoading}

@@ -36,13 +36,13 @@ export const SpecRow: React.FC<SpecRowProps> = ({
       highlight ? 'bg-blue-50/50 dark:bg-blue-950/20' : 'bg-white dark:bg-slate-900',
     )}
   >
-    <div className="flex items-center gap-2 font-medium text-slate-500 dark:text-slate-400">
+    <div className="flex items-center gap-2 font-medium text-slate-500 dark:text-slate-400 shrink-0">
       {icon && <span className="text-slate-400 dark:text-slate-500 shrink-0">{icon}</span>}
       <span>{label}</span>
     </div>
     <div
       className={cn(
-        'font-bold text-slate-900 dark:text-white sm:text-right break-words',
+        'font-bold text-slate-900 dark:text-white sm:text-right break-words min-w-0',
         valueClassName,
       )}
     >

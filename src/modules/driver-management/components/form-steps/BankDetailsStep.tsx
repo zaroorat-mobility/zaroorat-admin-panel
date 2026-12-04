@@ -1,18 +1,34 @@
-import type { UseFormRegister } from 'react-hook-form'
+import { useState } from 'react'
+import type { Control, UseFormRegister, UseFormSetValue, UseFormWatch } from 'react-hook-form'
+import { Controller } from 'react-hook-form'
 import { SectionCard } from '@/shared/components/executive'
 import { Input } from '@/shared/components/ui/Input'
-import { CreditCard, Landmark } from 'lucide-react'
-import type { DriverKycFormData } from '../../schemas'
+import { CreditCard, Eye, EyeOff, Landmark } from 'lucide-react'
+import {
+  POPULAR_BANK_OPTIONS,
+  sanitizeAlphanumericUpper,
+  sanitizeDigits,
+  type DriverKycFormData,
+} from '../../schemas'
 
 interface BankDetailsStepProps {
   register: UseFormRegister<DriverKycFormData>
+  control: Control<DriverKycFormData>
+  setValue: UseFormSetValue<DriverKycFormData>
+  watch: UseFormWatch<DriverKycFormData>
   errors: any
 }
 
 export const BankDetailsStep: React.FC<BankDetailsStepProps> = ({
   register,
+  control,
+  setValue,
+  watch,
   errors,
 }) => {
+  const [showAccountNumber, setShowAccountNumber] = useState(false)
+  const selectedBank = (watch('bankName') || '').trim().toLowerCase()
+
   return (
     <SectionCard
       title="Payout & Banking Details"
@@ -28,49 +44,123 @@ export const BankDetailsStep: React.FC<BankDetailsStepProps> = ({
           Settlement Account Details
         </h3>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+        <div className="md:col-span-2">
           <Input
             label="Account Holder Name *"
             placeholder="Enter holder name matching passbook"
             error={errors.bankAccountName?.message}
             {...register('bankAccountName')}
           />
+        </div>
 
+        <div className="md:col-span-2 space-y-2.5">
           <Input
             label="Bank Name *"
-            placeholder="e.g. State Bank of India, HDFC Bank"
+            placeholder="e.g. J&K Bank, State Bank of India, HDFC Bank"
             error={errors.bankName?.message}
             {...register('bankName')}
           />
+          <div className="flex flex-wrap gap-2 pt-0.5">
+            {POPULAR_BANK_OPTIONS.map((bank) => {
+              const active = selectedBank === bank.toLowerCase()
+              return (
+                <button
+                  key={bank}
+                  type="button"
+                  onClick={() =>
+                    setValue('bankName', bank, { shouldValidate: true, shouldDirty: true })
+                  }
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                    active
+                      ? 'border-[#1F2B6D] bg-[#1F2B6D] text-white dark:border-blue-400 dark:bg-blue-500'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {bank}
+                </button>
+              )
+            })}
+          </div>
+        </div>
 
-          <Input
-            label="Account Number *"
-            placeholder="Enter bank account number"
-            type="password"
-            error={errors.bankAccountNumber?.message}
-            {...register('bankAccountNumber')}
-          />
+        <Controller
+          name="bankAccountNumber"
+          control={control}
+          render={({ field }) => (
+            <Input
+              label="Account Number *"
+              placeholder="Enter 8–20 digit account number"
+              type={showAccountNumber ? 'text' : 'password'}
+              inputMode="numeric"
+              maxLength={20}
+              value={field.value ?? ''}
+              onChange={(e) => field.onChange(sanitizeDigits(e.target.value, 20))}
+              onBlur={field.onBlur}
+              error={errors.bankAccountNumber?.message}
+              rightElement={
+                <button
+                  type="button"
+                  onClick={() => setShowAccountNumber((prev) => !prev)}
+                  className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  aria-label={showAccountNumber ? 'Hide account number' : 'Show account number'}
+                >
+                  {showAccountNumber ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              }
+            />
+          )}
+        />
 
-          <Input
-            label="Confirm Account Number *"
-            placeholder="Re-enter bank account number"
-            error={errors.confirmBankAccountNumber?.message}
-            {...register('confirmBankAccountNumber')}
-          />
+        <Controller
+          name="confirmBankAccountNumber"
+          control={control}
+          render={({ field }) => (
+            <Input
+              label="Confirm Account Number *"
+              placeholder="Re-enter bank account number"
+              inputMode="numeric"
+              maxLength={20}
+              value={field.value ?? ''}
+              onChange={(e) => field.onChange(sanitizeDigits(e.target.value, 20))}
+              onBlur={field.onBlur}
+              error={errors.confirmBankAccountNumber?.message}
+            />
+          )}
+        />
 
-          <Input
-            label="IFSC Code *"
-            placeholder="e.g. SBIN0001234"
-            error={errors.bankIfsc?.message}
-            {...register('bankIfsc')}
-          />
+        <Controller
+          name="bankIfsc"
+          control={control}
+          render={({ field }) => (
+            <Input
+              label="IFSC Code *"
+              placeholder="e.g. JAKA0SGRMAIN or SBIN0001234"
+              className="uppercase"
+              maxLength={11}
+              value={field.value ?? ''}
+              onChange={(e) => field.onChange(sanitizeAlphanumericUpper(e.target.value, 11))}
+              onBlur={field.onBlur}
+              error={errors.bankIfsc?.message}
+            />
+          )}
+        />
 
-          <Input
-            label="UPI Address (Optional)"
-            placeholder="e.g. driver@okaxis"
-            error={errors.upiId?.message}
-            {...register('upiId')}
-          />
+        <Controller
+          name="upiId"
+          control={control}
+          render={({ field }) => (
+            <Input
+              label="UPI Address (Optional)"
+              placeholder="e.g. driver@oksbi"
+              value={field.value ?? ''}
+              onChange={(e) => field.onChange(String(e.target.value ?? '').trim().toLowerCase())}
+              onBlur={field.onBlur}
+              error={errors.upiId?.message}
+            />
+          )}
+        />
       </div>
     </SectionCard>
   )

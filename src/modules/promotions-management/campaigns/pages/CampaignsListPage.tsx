@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react'
 import {
+  AlertCircle,
   Bell,
   CalendarClock,
   CheckCircle2,
-  DollarSign,
   Edit2,
   Eye,
   FileText,
+  IndianRupee,
   Pause,
   Play,
   Plus,
@@ -17,6 +18,7 @@ import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Pagination } from '@/shared/components/Pagination'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import {
@@ -33,11 +35,12 @@ import {
   type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
+import { hasPermission, hasRole } from '@/infrastructure/permissions'
 import {
   CampaignDetailsModal,
   CampaignFormModal,
   CampaignStatusPill,
+  extractPromoApiError,
 } from '../../components'
 import {
   useCampaigns,
@@ -52,22 +55,31 @@ import type { Campaign, CampaignInput } from '../../types'
 type CampaignTab = 'all' | 'RUNNING' | 'SCHEDULED' | 'DRAFT' | 'PAUSED' | 'COMPLETED' | 'CANCELLED'
 
 export const CampaignsListPage: React.FC = () => {
-  const canWrite = hasPermission(useAuthStore((s) => s.user), 'campaigns:write')
+  const user = useAuthStore((s) => s.user)
+  const canWrite = hasPermission(user, 'campaigns:write')
+  const isSuperAdmin = hasRole(user, ['system_admin'])
 
   const [activeTab, setActiveTab] = useState<CampaignTab>('all')
   const [objectiveFilter, setObjectiveFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const [formModalOpen, setFormModalOpen] = useState(false)
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null)
   const [detailCampaign, setDetailCampaign] = useState<Campaign | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Campaign | null>(null)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
     null,
   )
 
-  const { data, isLoading, isFetching, isError, refetch } = useCampaigns()
+  const { data, isLoading, isFetching, isError, refetch } = useCampaigns({
+    page,
+    limit: 25,
+    ...(activeTab !== 'all' ? { status: activeTab } : {}),
+    ...(search.trim() ? { search: search.trim() } : {}),
+  })
   const { data: segmentsData } = useSegments({ limit: 100 })
   const { data: promotionsData } = usePromotions({ limit: 100 })
   const create = useCreateCampaign()
@@ -75,6 +87,7 @@ export const CampaignsListPage: React.FC = () => {
   const setTargets = useSetCampaignTargets()
 
   const rows = data?.data ?? []
+  const meta = data?.meta
   const segments = segmentsData?.data ?? []
   const promotions = promotionsData?.data ?? []
 
@@ -120,17 +133,20 @@ export const CampaignsListPage: React.FC = () => {
     const saved = editingId
       ? await update.mutateAsync({ id: editingId, updates: payload })
       : await create.mutateAsync(payload)
-    await setTargets.mutateAsync({ id: saved.id, targets })
+    if (isSuperAdmin && (editingId || targets.length > 0)) {
+      await setTargets.mutateAsync({ id: saved.id, targets })
+    }
     setFormModalOpen(false)
     setEditingCampaign(null)
     setSuccessNotice({
       title: editingId ? 'Campaign Updated' : 'Campaign Created',
-      message: `Campaign "${saved.name}" (${saved.code}) and ${targets.length} audience target(s) saved.`,
+      message: `Campaign "${saved.name}" (${saved.code}) saved cleanly.`,
     })
     void handleRefresh()
   }
 
   const applyStatus = (row: Campaign, status: string) => {
+    setErrorNotice(null)
     update.mutate(
       { id: row.id, updates: { status } },
       {
@@ -141,6 +157,10 @@ export const CampaignsListPage: React.FC = () => {
             message: `Campaign "${row.name}" moved to ${formatStatusLabel(status)}.`,
           })
           void handleRefresh()
+        },
+        onError: (err: unknown) => {
+          setCancelTarget(null)
+          setErrorNotice(extractPromoApiError(err, 'Could not update campaign status.'))
         },
       },
     )
@@ -234,7 +254,7 @@ export const CampaignsListPage: React.FC = () => {
             onClick: () => setDetailCampaign(row),
           },
         ]
-        if (canWrite) {
+        if (isSuperAdmin) {
           dropActions.push({
             label: 'Edit Campaign',
             icon: <Edit2 className="h-3.5 w-3.5" />,
@@ -305,12 +325,13 @@ export const CampaignsListPage: React.FC = () => {
   ]
 
   const tabs: ExecutiveTabItem[] = [
-    { id: 'all', label: 'All Campaigns', count: rows.length, icon: Bell },
+    { id: 'all', label: 'All Campaigns', icon: Bell },
     { id: 'RUNNING', label: 'Running', icon: Play },
     { id: 'SCHEDULED', label: 'Scheduled', icon: CalendarClock },
     { id: 'DRAFT', label: 'Drafts', icon: FileText },
     { id: 'PAUSED', label: 'Paused', icon: Pause },
     { id: 'COMPLETED', label: 'Completed', icon: CheckCircle2 },
+    { id: 'CANCELLED', label: 'Cancelled', icon: XCircle },
   ]
 
   const hasFilters = Boolean(search.trim() || objectiveFilter !== 'all')
@@ -318,6 +339,24 @@ export const CampaignsListPage: React.FC = () => {
 
   return (
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      {errorNotice && (
+        <div
+          role="alert"
+          className="mb-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setErrorNotice(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <ExecutivePageHeader
         title="Growth Campaigns"
         description="Orchestrate acquisition and retention budgets, launch schedules, and segment-to-promo targets."
@@ -343,12 +382,16 @@ export const CampaignsListPage: React.FC = () => {
 
       <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
         <InfoCard
-          label="Total Campaigns"
-          value={rows.length}
+          label="Total Matching"
+          value={meta?.totalCount ?? rows.length}
           icon={Bell}
           variant="blue"
           loading={isLoading}
-          subtitle="All campaign records"
+          subtitle={
+            (meta?.totalPages ?? 1) > 1
+              ? `Page ${meta?.currentPage ?? page} of ${meta?.totalPages}`
+              : 'All campaign records'
+          }
         />
         <InfoCard
           label="Running Now"
@@ -356,7 +399,7 @@ export const CampaignsListPage: React.FC = () => {
           icon={Play}
           variant="blue"
           loading={isLoading}
-          subtitle="Actively serving offers"
+          subtitle="Running on this page"
         />
         <InfoCard
           label="Scheduled Queue"
@@ -364,22 +407,25 @@ export const CampaignsListPage: React.FC = () => {
           icon={Target}
           variant="blue"
           loading={isLoading}
-          subtitle="Awaiting start window"
+          subtitle="Scheduled on this page"
         />
         <InfoCard
-          label="Allocated Budget"
+          label="Page Budget Caps"
           value={`₹${totalBudget.toLocaleString('en-IN')}`}
-          icon={DollarSign}
+          icon={IndianRupee}
           variant="blue"
           loading={isLoading}
-          subtitle="Combined campaign caps"
+          subtitle="Budget caps on page"
         />
       </InfoCardGrid>
 
       <PillTabs
         tabs={tabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as CampaignTab)}
+        onChange={(id) => {
+          setActiveTab(id as CampaignTab)
+          setPage(1)
+        }}
       />
 
       <ExecutiveFilterBar
@@ -387,12 +433,16 @@ export const CampaignsListPage: React.FC = () => {
         onReset={() => {
           setObjectiveFilter('all')
           setSearch('')
+          setPage(1)
         }}
       >
         <ExecutiveFilterSelect
           label="Objective"
           value={objectiveFilter}
-          onChange={setObjectiveFilter}
+          onChange={(val) => {
+            setObjectiveFilter(val)
+            setPage(1)
+          }}
           options={[
             { value: 'all', label: 'All Objectives' },
             { value: 'ACQUISITION', label: 'Acquisition' },
@@ -405,14 +455,17 @@ export const CampaignsListPage: React.FC = () => {
         <ExecutiveSearchInput
           label="Search Campaigns"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search campaign code, name, or objective..."
           className="lg:col-span-8"
         />
       </ExecutiveFilterBar>
 
       <SectionCard
-        title={`CAMPAIGNS LEDGER (${filteredRows.length})`}
+        title={`CAMPAIGNS LEDGER (${meta?.totalCount ?? filteredRows.length})`}
         subtitle="Click any campaign row to inspect budget progress and linked segment targets."
         icon={<Bell className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -428,8 +481,17 @@ export const CampaignsListPage: React.FC = () => {
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailCampaign(row)}
           resultLabel="campaigns"
-          pageSizeOptions={[5, 10, 25, 50]}
+          pageSizeOptions={[25, 50]}
         />
+        {meta && meta.totalPages > 1 && (
+          <Pagination
+            currentPage={meta.currentPage}
+            totalPages={meta.totalPages}
+            pageSize={meta.pageSize}
+            totalCount={meta.totalCount}
+            onPageChange={setPage}
+          />
+        )}
       </SectionCard>
 
       <CampaignFormModal
@@ -437,6 +499,7 @@ export const CampaignsListPage: React.FC = () => {
         editingCampaign={editingCampaign}
         segments={segments}
         promotions={promotions}
+        canEditTargets={isSuperAdmin}
         isPending={pending}
         onClose={() => {
           setFormModalOpen(false)
@@ -447,7 +510,7 @@ export const CampaignsListPage: React.FC = () => {
 
       <CampaignDetailsModal
         campaign={detailCampaign}
-        canWrite={canWrite}
+        canWrite={isSuperAdmin}
         onClose={() => setDetailCampaign(null)}
         onEdit={(camp) => {
           setEditingCampaign(camp)

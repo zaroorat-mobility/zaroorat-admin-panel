@@ -501,9 +501,11 @@ export const ReferralCodeDetailsModal: React.FC<{
   codeRow: ReferralCodeRow | null
   segment: ReferralSegmentConfig
   canWrite: boolean
+  canEdit?: boolean
   onClose: () => void
+  onEdit?: (row: ReferralCodeRow) => void
   onToggleActive?: (row: ReferralCodeRow) => void
-}> = ({ codeRow, segment, canWrite, onClose, onToggleActive }) => {
+}> = ({ codeRow, segment, canWrite, canEdit = false, onClose, onEdit, onToggleActive }) => {
   const [copied, setCopied] = useState(false)
 
   if (!codeRow) return null
@@ -552,6 +554,19 @@ export const ReferralCodeDetailsModal: React.FC<{
               </>
             )}
           </button>
+          {canEdit && onEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onEdit(codeRow)
+              }}
+              className={EXECUTIVE_OUTLINE_BTN_CLASS}
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+              <span>Edit Code</span>
+            </button>
+          )}
           {canWrite && onToggleActive && (
             <button
               type="button"
@@ -596,7 +611,7 @@ export const ReferralCodeDetailsModal: React.FC<{
           icon={<Calendar className="w-3.5 h-3.5" />}
           label="Issued Date"
           value={formatReferralDate(codeRow.createdAt)}
-          sublabel="System generated"
+          sublabel={`Program ${codeRow.programCode}`}
         />
       </div>
 

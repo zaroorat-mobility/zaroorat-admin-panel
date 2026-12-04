@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { SuccessModal } from '@/shared/components/SuccessModal'
+import { useToast } from '@/shared/context/toast'
 import {
   DetailsModal,
   ExecutiveDetailsKpiCard,
@@ -38,6 +39,7 @@ const JOB_BADGE_TONE: Record<string, 'emerald' | 'rose' | 'blue' | 'amber' | 'sl
 }
 
 export const JobDetailDrawer: React.FC<Props> = ({ queue, jobId, onClose }) => {
+  const { error } = useToast()
   const { user } = useAuthStore()
   const canWrite = hasPermission(user, 'jobs:write')
   const { data: job, isLoading, isError } = useJobDetail(queue, jobId)
@@ -68,6 +70,15 @@ export const JobDetailDrawer: React.FC<Props> = ({ queue, jobId, onClose }) => {
               message: `Job ${jobId} was re-queued on "${queue}".`,
             })
           }
+        },
+        onError: (err) => {
+          setConfirmAction(null)
+          error(
+            action === 'remove' ? 'Remove Failed' : 'Retry Failed',
+            err instanceof Error
+              ? err.message
+              : `Unable to ${action} job ${jobId}. Please try again.`,
+          )
         },
       },
     )

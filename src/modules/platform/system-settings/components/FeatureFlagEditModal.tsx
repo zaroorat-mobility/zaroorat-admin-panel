@@ -29,23 +29,32 @@ export const FeatureFlagEditModal: React.FC<FeatureFlagEditModalProps> = ({
   onSubmit,
 }) => {
   const wasOpenRef = useRef(false)
-  const [localEnabled, setLocalEnabled] = useState(false)
+  const [localStatus, setLocalStatus] = useState<FeatureFlagStatus>('OFF')
+  const [localRollout, setLocalRollout] = useState<number>(0)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
     const justOpened = isOpen && !wasOpenRef.current
     wasOpenRef.current = isOpen
     if (!justOpened || !draft) return
-    setLocalEnabled(draft.status === 'ON' || draft.status === 'PARTIAL')
+    setLocalStatus(draft.status)
+    setLocalRollout(
+      draft.status === 'ON'
+        ? 100
+        : draft.status === 'OFF'
+          ? 0
+          : Math.min(99, Math.max(1, Number(draft.rolloutPercentage) || 50)),
+    )
     setConfirmOpen(false)
   }, [isOpen, draft])
+
+  const effectiveRollout =
+    localStatus === 'ON' ? 100 : localStatus === 'OFF' ? 0 : Math.min(99, Math.max(1, localRollout))
 
   const handleConfirm = () => {
     setConfirmOpen(false)
     if (draft) {
-      const nextStatus: FeatureFlagStatus = localEnabled ? 'ON' : 'OFF'
-      const nextRollout = localEnabled ? 100 : 0
-      onSubmit(draft.key, nextStatus, nextRollout)
+      onSubmit(draft.key, localStatus, effectiveRollout)
     }
   }
 
@@ -56,8 +65,16 @@ export const FeatureFlagEditModal: React.FC<FeatureFlagEditModalProps> = ({
   if (!draft) return null
 
   const flagName = meta?.name ?? draft.key
-  const wasEnabled = draft.status === 'ON' || draft.status === 'PARTIAL'
-  const willChange = localEnabled !== wasEnabled
+  const willChange =
+    localStatus !== draft.status ||
+    effectiveRollout !== Number(draft.rolloutPercentage)
+
+  const selectStatus = (status: FeatureFlagStatus) => {
+    setLocalStatus(status)
+    if (status === 'ON') setLocalRollout(100)
+    else if (status === 'OFF') setLocalRollout(0)
+    else if (localRollout <= 0 || localRollout >= 100) setLocalRollout(25)
+  }
 
   return (
     <>
@@ -101,39 +118,82 @@ export const FeatureFlagEditModal: React.FC<FeatureFlagEditModalProps> = ({
             </p>
           </div>
 
-          {/* Toggle */}
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-4">
-            <div>
-              <p className="text-xs font-bold text-[#1F2B6D] dark:text-white">Flag Status</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Enable or disable this flag for all users
-              </p>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
+          {/* Status Mode & Rollout */}
+          <div className="space-y-3 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold text-[#1F2B6D] dark:text-white">Flag Mode</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Enable globally, roll out to a percentage, or disable completely
+                </p>
+              </div>
               <StatusPill
-                label={localEnabled ? 'ON' : 'OFF'}
-                tone={localEnabled ? 'emerald' : 'slate'}
+                label={localStatus === 'PARTIAL' ? `PARTIAL (${effectiveRollout}%)` : localStatus}
+                tone={
+                  localStatus === 'ON' ? 'emerald' : localStatus === 'PARTIAL' ? 'amber' : 'slate'
+                }
                 showDot={false}
               />
-              <button
-                type="button"
-                role="switch"
-                aria-label={`Toggle ${flagName}`}
-                aria-checked={localEnabled}
-                onClick={() => setLocalEnabled((prev) => !prev)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  localEnabled
-                    ? 'bg-[#1F2B6D]'
-                    : 'bg-slate-300 dark:bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
-                    localEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
             </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(['OFF', 'PARTIAL', 'ON'] as const).map((mode) => {
+                const active = localStatus === mode
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => selectStatus(mode)}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                      active
+                        ? 'bg-[#1F2B6D] text-white border-[#1F2B6D] shadow-2xs'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                )
+              })}
+            </div>
+
+            {localStatus === 'PARTIAL' && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="feature-flag-rollout-input"
+                    className="font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Rollout Percentage
+                  </label>
+                  <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400">
+                    {effectiveRollout}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    id="feature-flag-rollout-range"
+                    type="range"
+                    min={1}
+                    max={99}
+                    value={effectiveRollout}
+                    onChange={(e) => setLocalRollout(Number(e.target.value))}
+                    className="flex-1 accent-[#1F2B6D] cursor-pointer"
+                  />
+                  <input
+                    id="feature-flag-rollout-input"
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={effectiveRollout}
+                    onChange={(e) => {
+                      const val = Math.min(99, Math.max(1, Number(e.target.value) || 1))
+                      setLocalRollout(val)
+                    }}
+                    className="w-16 h-8 px-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Dependencies */}
@@ -180,15 +240,29 @@ export const FeatureFlagEditModal: React.FC<FeatureFlagEditModalProps> = ({
 
       <ConfirmationModal
         isOpen={confirmOpen}
-        title={`${localEnabled ? 'Enable' : 'Disable'} ${flagName}?`}
+        title={`${
+          localStatus === 'ON'
+            ? 'Enable'
+            : localStatus === 'PARTIAL'
+              ? `Roll Out (${effectiveRollout}%)`
+              : 'Disable'
+        } ${flagName}?`}
         description={
-          localEnabled
-            ? `This will enable ${draft.key} for all users. Required prerequisites will be auto-enabled on deploy.`
-            : `This will disable ${draft.key}. Active dependents will be auto-disabled on deploy.`
+          localStatus === 'ON'
+            ? `This will enable ${draft.key} for 100% of traffic. Required prerequisites will be auto-enabled on deploy.`
+            : localStatus === 'PARTIAL'
+              ? `This will stage ${draft.key} for ${effectiveRollout}% of eligible traffic on deploy.`
+              : `This will disable ${draft.key}. Active dependents will be auto-disabled on deploy.`
         }
-        confirmText={localEnabled ? 'Enable Flag' : 'Disable Flag'}
+        confirmText={
+          localStatus === 'ON'
+            ? 'Enable Flag'
+            : localStatus === 'PARTIAL'
+              ? 'Stage Partial Rollout'
+              : 'Disable Flag'
+        }
         cancelText="Go Back"
-        variant={localEnabled ? 'info' : 'warning'}
+        variant={localStatus === 'OFF' ? 'warning' : 'info'}
         loading={isPending}
         onConfirm={handleConfirm}
         onCancel={() => setConfirmOpen(false)}

@@ -65,7 +65,7 @@ export interface DataTableProps<T = any> {
 export function DataTable<T extends Record<string, any> = any>({
   columns: initialColumns,
   data = [],
-  selectable: _selectable = true,
+  selectable = true,
   selectedIds: externalSelectedIds,
   onSelectionChange,
   onRowClick,
@@ -231,7 +231,7 @@ export function DataTable<T extends Record<string, any> = any>({
     resetPage();
   };
 
-  const colSpan = columns.length + 1 + (actionConfig ? 1 : 0) + (draggable ? 1 : 0);
+  const colSpan = columns.length + (selectable ? 1 : 0) + (actionConfig ? 1 : 0) + (draggable ? 1 : 0);
 
   const pagedIds = paged.map(row => String(row[rowIdKey]));
   const allPageSelected = pagedIds.length > 0 && pagedIds.every(id => selectedIds.has(id));
@@ -448,19 +448,21 @@ export function DataTable<T extends Record<string, any> = any>({
                   style={{ backgroundColor: "var(--color-table-header-bg)", borderRight: "1px solid var(--color-table-header-border)" }}
                 />
               )}
-              <th
-                className={cn("text-center", compact ? "w-8 px-2 py-2" : "w-12 px-4 py-3")}
-                style={{ backgroundColor: "var(--color-table-header-bg)", borderRight: "1px solid var(--color-table-header-border)" }}
-              >
-                <input
-                  type="checkbox"
-                  checked={allPageSelected}
-                  ref={el => { if (el) el.indeterminate = somePageSelected && !allPageSelected; }}
-                  onChange={toggleSelectAll}
-                  className="w-4 h-4 accent-primary cursor-pointer"
-                  title="Select all on this page"
-                />
-              </th>
+              {selectable && (
+                <th
+                  className={cn("text-center", compact ? "w-8 px-2 py-2" : "w-12 px-4 py-3")}
+                  style={{ backgroundColor: "var(--color-table-header-bg)", borderRight: "1px solid var(--color-table-header-border)" }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    ref={el => { if (el) el.indeterminate = somePageSelected && !allPageSelected; }}
+                    onChange={toggleSelectAll}
+                    className="w-4 h-4 accent-primary cursor-pointer"
+                    title="Select all on this page"
+                  />
+                </th>
+              )}
               {columns.map((col) => {
                 const align = col.align || "center";
                 return (
@@ -513,9 +515,11 @@ export function DataTable<T extends Record<string, any> = any>({
                       ⋮⋮
                     </td>
                   )}
-                  <td className={cn(compact ? "px-2 py-2" : "px-4 py-4", "text-center")} style={{ borderRight: "1px solid var(--color-table-header-border)" }}>
-                    <div className="w-4 h-4 bg-slate-200 dark:bg-dark-800 rounded mx-auto" />
-                  </td>
+                  {selectable && (
+                    <td className={cn(compact ? "px-2 py-2" : "px-4 py-4", "text-center")} style={{ borderRight: "1px solid var(--color-table-header-border)" }}>
+                      <div className="w-4 h-4 bg-slate-200 dark:bg-dark-800 rounded mx-auto" />
+                    </td>
+                  )}
                   {columns.map(col => {
                     const align = col.align || "center";
                     return (
@@ -583,14 +587,16 @@ export function DataTable<T extends Record<string, any> = any>({
                     {draggable && (
                       <td className={cn(compact ? "px-2 py-2 text-xs" : "px-4 py-3 text-sm", "text-center text-muted-foreground")} style={{ borderRight: "1px solid var(--color-table-header-border)" }}>⋮⋮</td>
                     )}
-                    <td className={cn(compact ? "px-2 py-2" : "px-4 py-3", "text-center")} style={{ borderRight: "1px solid var(--color-table-header-border)" }} onClick={e => toggleRow(id, e)}>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(id)}
-                        onChange={() => {}}
-                        className="w-4 h-4 accent-primary cursor-pointer"
-                      />
-                    </td>
+                    {selectable && (
+                      <td className={cn(compact ? "px-2 py-2" : "px-4 py-3", "text-center")} style={{ borderRight: "1px solid var(--color-table-header-border)" }} onClick={e => toggleRow(id, e)}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(id)}
+                          onChange={() => {}}
+                          className="w-4 h-4 accent-primary cursor-pointer"
+                        />
+                      </td>
+                    )}
                     {columns.map(col => {
                       const align = col.align || "center";
                       return (

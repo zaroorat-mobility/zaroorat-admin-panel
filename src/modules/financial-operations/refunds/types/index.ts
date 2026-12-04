@@ -15,6 +15,7 @@ export type RefundStatus =
   | 'under_review'
   | 'approved'
   | 'processing'
+  | 'failed'
   | 'completed'
   | 'rejected'
 
@@ -43,8 +44,14 @@ export interface RefundRequest extends BaseEntity {
   requestedAt: string
   reviewedBy?: string
   reviewedAt?: string
+  approvedBy?: string
+  approvedAt?: string
   processedBy?: string
   processedAt?: string
+  gatewayStatus?: string
+  gatewayRefundId?: string
+  failureReason?: string
+  dispatchAttempts?: number
   notes?: string
   approvalLevel: RefundApprovalLevel
   refundSource: RefundSource

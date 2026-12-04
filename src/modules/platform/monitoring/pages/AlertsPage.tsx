@@ -12,6 +12,7 @@ import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { SuccessModal } from '@/shared/components/SuccessModal'
+import { useToast } from '@/shared/context/toast'
 import {
   DetailsModal,
   ExecutiveDetailsKpiCard,
@@ -39,6 +40,7 @@ import type { AlertSeverity, MonitoringAlert } from '../types'
 type AlertTab = 'all' | 'open' | 'critical' | 'acknowledged'
 
 export const AlertsPage: React.FC = () => {
+  const { error } = useToast()
   const [activeTab, setActiveTab] = useState<AlertTab>('all')
   const [severityFilter, setSeverityFilter] = useState<'all' | AlertSeverity>('all')
   const [search, setSearch] = useState('')
@@ -108,6 +110,13 @@ export const AlertsPage: React.FC = () => {
           title: 'Alert Acknowledged',
           message: `"${target.title}" has been marked as acknowledged.`,
         })
+      },
+      onError: (err) => {
+        setAckTarget(null)
+        error(
+          'Acknowledge Failed',
+          err instanceof Error ? err.message : 'Unable to acknowledge alert. Please try again.',
+        )
       },
     })
   }

@@ -17,20 +17,14 @@ export const RefundFinancialBreakdown: React.FC<RefundFinancialBreakdownProps> =
   request,
   ride,
 }) => {
-  const estBaseFare = ride?.baseFare || 0
-  const estDistanceCharge = Math.max(
-    0,
-    (ride?.distanceCharge || 0) - (ride?.id === 'ride-101' ? 50 : 0),
-  )
-  const estTimeCharge = Math.max(0, (ride?.timeCharge || 0) - (ride?.id === 'ride-101' ? 20 : 0))
-  const estFinalFare = estBaseFare + estDistanceCharge + estTimeCharge - (ride?.discount || 0)
+  const estFinalFare = typeof ride?.quotedFare === 'number' ? ride.quotedFare : null
 
-  const items = [
+  const items: Array<{ name: string; amount: number | null; highlight: boolean }> = [
     { name: 'Estimated Upfront Fare', amount: estFinalFare, highlight: false },
-    { name: 'Final Charged Fare', amount: ride?.finalFare || 0, highlight: false },
+    { name: 'Final Charged Fare', amount: ride ? ride.finalFare : null, highlight: false },
     {
       name: 'Rider Paid Amount',
-      amount: ride?.paymentStatus === 'completed' ? ride.finalFare : 0,
+      amount: ride ? (ride.paymentStatus === 'completed' ? ride.finalFare : 0) : null,
       highlight: false,
     },
     { name: 'Refund Requested Value', amount: request.requestedAmount, highlight: true },
@@ -55,7 +49,13 @@ export const RefundFinancialBreakdown: React.FC<RefundFinancialBreakdownProps> =
             key={item.name}
             label={item.name}
             highlight={item.highlight}
-            value={item.amount > 0 ? `₹${item.amount.toFixed(2)}` : '₹0.00'}
+            value={
+              item.amount == null
+                ? 'Not Recorded'
+                : item.amount > 0
+                  ? `₹${item.amount.toFixed(2)}`
+                  : '₹0.00'
+            }
             valueClassName="font-mono"
           />
         ))}

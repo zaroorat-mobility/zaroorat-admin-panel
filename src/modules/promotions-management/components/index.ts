@@ -10,9 +10,11 @@ export {
   PromotionDetailsModal,
   CampaignFormModal,
   CampaignDetailsModal,
+  extractPromoApiError,
   splitIsoToDateTime,
   combineDateAndTime,
 } from './PromotionModals'
+export { PromotionFormModal } from './PromotionFormModal'
 export {
   SegmentFormModal,
   SegmentDetailsModal,
@@ -21,5 +23,6 @@ export {
   BannerFormModal,
   BannerDetailsModal,
   BannerImagePreview,
+  BANNER_PLACEMENTS,
   formatSegmentRulesSummary,
 } from './SegmentBatchBannerModals'

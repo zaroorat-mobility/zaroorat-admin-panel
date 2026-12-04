@@ -18,6 +18,10 @@ import { ActionDropdown } from '@/modules/driver-management/components/ActionDro
 import { Modal } from '@/shared/components/ui/Modal'
 import { ImagePreviewModal } from '@/modules/driver-management/components'
 import { useToast } from '@/shared/context/toast'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
+import { useCities } from '@/modules/geographic-management/hooks'
+import { buildServedLocationOptions } from '../utils/locationOptions'
 import { useDocumentCompliance, useDocumentSettings, useUpdateDocumentSettings, useReviewDocument } from '../hooks'
 import {
   FileText, Eye, Calendar, Settings,
@@ -193,8 +197,12 @@ export const DocumentControllerPage: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [lastUpdated, setLastUpdated] = useState(() => new Date().toLocaleTimeString())
 
+  const user = useAuthStore((state) => state.user)
+  const canReadGeography = hasPermission(user, 'geography:read')
+
   // Live Backend Data Integration
   const { data: compliancePage, refetch: refetchCompliance } = useDocumentCompliance({ limit: 100 })
+  const { data: servedCities } = useCities(true, { enabled: canReadGeography })
   const { data: settingsData } = useDocumentSettings()
   const { mutate: saveSettings, isPending: isSavingSettings } = useUpdateDocumentSettings()
   const { mutate: reviewDoc, isPending: isReviewing } = useReviewDocument()
@@ -280,7 +288,7 @@ export const DocumentControllerPage: React.FC = () => {
           mobile: d.mobile,
           email: d.email || undefined,
           avatarBg: 'bg-[#1F2B6D]',
-          city: d.city || 'Srinagar',
+          city: d.city?.trim() || '—',
           documentCategory: (normType as DocCategory) || 'insurance',
           documentType: docLabel,
           documentNumber: doc.documentNumber || doc.id.slice(0, 10).toUpperCase(),
@@ -314,6 +322,15 @@ export const DocumentControllerPage: React.FC = () => {
 
     return liveItems
   }, [compliancePage])
+
+  const locationOptions = useMemo(
+    () =>
+      buildServedLocationOptions(
+        servedCities,
+        allRecords.map((r) => r.city),
+      ),
+    [servedCities, allRecords],
+  )
 
   // Stat Card Metrics - dynamically computed from compliancePage meta or live records
   const statCounts = useMemo(() => {
@@ -906,14 +923,7 @@ export const DocumentControllerPage: React.FC = () => {
             setSelectedCity(val)
             setCurrentPage(1)
           }}
-          options={[
-            { value: 'all', label: 'All Locations' },
-            { value: 'Srinagar', label: 'Srinagar' },
-            { value: 'Jammu', label: 'Jammu' },
-            { value: 'Anantnag', label: 'Anantnag' },
-            { value: 'Baramulla', label: 'Baramulla' },
-            { value: 'Budgam', label: 'Budgam' },
-          ]}
+          options={locationOptions}
           className="lg:col-span-2"
         />
         <ExecutiveDateInput

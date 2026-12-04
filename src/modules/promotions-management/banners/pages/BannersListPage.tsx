@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import {
+  AlertCircle,
   CheckCircle2,
   Edit2,
   Eye,
@@ -15,6 +16,7 @@ import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Pagination } from '@/shared/components/Pagination'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import {
@@ -32,11 +34,13 @@ import {
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
 import {
+  BANNER_PLACEMENTS,
   BannerDetailsModal,
   BannerFormModal,
   BannerImagePreview,
   PlacementPill,
   PromoActivePill,
+  extractPromoApiError,
 } from '../../components'
 import {
   useActivateBanner,
@@ -49,25 +53,29 @@ import {
 } from '../../hooks'
 import type { BannerInput, PromoBanner } from '../../types'
 
-const PLACEMENTS = ['HOME', 'RIDE', 'WALLET', 'SPLASH', 'OFFERS'] as const
-
 export const BannersListPage: React.FC = () => {
   const canWrite = hasPermission(useAuthStore((s) => s.user), 'campaigns:write')
 
   const [placementTab, setPlacementTab] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const [formModalOpen, setFormModalOpen] = useState(false)
   const [editingBanner, setEditingBanner] = useState<PromoBanner | null>(null)
   const [detailBanner, setDetailBanner] = useState<PromoBanner | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PromoBanner | null>(null)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
     null,
   )
 
-  const { data, isLoading, isFetching, isError, refetch } = useBanners()
+  const { data, isLoading, isFetching, isError, refetch } = useBanners({
+    page,
+    limit: 25,
+    ...(placementTab !== 'all' ? { placement: placementTab } : {}),
+  })
   const { data: campaigns } = useCampaigns({ limit: 100 })
   const create = useCreateBanner()
   const update = useUpdateBanner()
@@ -76,6 +84,7 @@ export const BannersListPage: React.FC = () => {
   const remove = useDeleteBanner()
 
   const rows = data?.data ?? []
+  const meta = data?.meta
   const campaignCodeById = useMemo(
     () => new Map((campaigns?.data ?? []).map((c) => [c.id, c.code])),
     [campaigns?.data],
@@ -132,6 +141,9 @@ export const BannersListPage: React.FC = () => {
         })
         void handleRefresh()
       },
+      onError: (err: unknown) => {
+        setErrorNotice(extractPromoApiError(err, 'Could not update banner status.'))
+      },
     }
     if (row.isActive) deactivate.mutate(row.id, callbacks)
     else activate.mutate(row.id, callbacks)
@@ -148,6 +160,10 @@ export const BannersListPage: React.FC = () => {
           message: `Promo banner "${target.title || target.placement}" was deleted.`,
         })
         void handleRefresh()
+      },
+      onError: (err: unknown) => {
+        setDeleteTarget(null)
+        setErrorNotice(extractPromoApiError(err, 'Could not delete banner.'))
       },
     })
   }
@@ -274,11 +290,10 @@ export const BannersListPage: React.FC = () => {
   ]
 
   const tabs: ExecutiveTabItem[] = [
-    { id: 'all', label: 'All Placements', count: rows.length, icon: ImageIcon },
-    ...PLACEMENTS.map((p) => ({
+    { id: 'all', label: 'All Placements', icon: ImageIcon },
+    ...BANNER_PLACEMENTS.map((p) => ({
       id: p,
       label: p,
-      count: rows.filter((r) => r.placement === p).length,
     })),
   ]
 
@@ -286,6 +301,24 @@ export const BannersListPage: React.FC = () => {
 
   return (
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      {errorNotice && (
+        <div
+          role="alert"
+          className="mb-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setErrorNotice(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <ExecutivePageHeader
         title="In-App Promo Banners"
         description="Manage promotional artwork, screen placements, sort priority, and campaign links."
@@ -344,13 +377,21 @@ export const BannersListPage: React.FC = () => {
         />
       </InfoCardGrid>
 
-      <PillTabs tabs={tabs} activeTab={placementTab} onChange={setPlacementTab} />
+      <PillTabs
+        tabs={tabs}
+        activeTab={placementTab}
+        onChange={(id) => {
+          setPlacementTab(id)
+          setPage(1)
+        }}
+      />
 
       <ExecutiveFilterBar
         hasActiveFilters={hasFilters}
         onReset={() => {
           setStatusFilter('all')
           setSearch('')
+          setPage(1)
         }}
       >
         <ExecutiveFilterSelect
@@ -374,7 +415,7 @@ export const BannersListPage: React.FC = () => {
       </ExecutiveFilterBar>
 
       <SectionCard
-        title={`PROMO BANNERS (${filteredRows.length})`}
+        title={`PROMO BANNERS (${meta?.totalCount ?? filteredRows.length})`}
         subtitle="Click any row to preview uploaded artwork and inspect deep link targets."
         icon={<ImageIcon className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -390,8 +431,17 @@ export const BannersListPage: React.FC = () => {
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailBanner(row)}
           resultLabel="banners"
-          pageSizeOptions={[5, 10, 25, 50]}
+          pageSizeOptions={[25, 50]}
         />
+        {meta && meta.totalPages > 1 && (
+          <Pagination
+            currentPage={meta.currentPage}
+            totalPages={meta.totalPages}
+            pageSize={meta.pageSize}
+            totalCount={meta.totalCount}
+            onPageChange={setPage}
+          />
+        )}
       </SectionCard>
 
       <BannerFormModal

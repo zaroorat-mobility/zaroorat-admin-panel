@@ -48,7 +48,10 @@ export const RideMonitorPage: React.FC = () => {
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
   const [detailRide, setDetailRide] = useState<Ride | null>(null)
 
-  const { data, isLoading, isFetching, isError, refetch } = useRides({ search })
+  const { data, isLoading, isFetching, isError, refetch } = useRides({
+    search: search.trim() || undefined,
+    limit: 100,
+  })
   const allRides = data?.data || []
 
   const handleRefresh = async () => {
@@ -86,10 +89,12 @@ export const RideMonitorPage: React.FC = () => {
       label: 'Ride ID',
       sortable: true,
       align: 'left',
-      render: (val: string) => (
-        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
-          #{val}
-        </span>
+      render: (val: string, row) => (
+        <div title={val}>
+          <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs whitespace-nowrap">
+            {row.rideCode || `#${val.slice(0, 8)}`}
+          </span>
+        </div>
       ),
     },
     {
@@ -205,7 +210,7 @@ export const RideMonitorPage: React.FC = () => {
         dropActions.push({
           label: 'View Rider Profile',
           icon: <User className="h-3.5 w-3.5" />,
-          onClick: () => navigate(`/rider-management/riders/${row.riderId}`),
+          onClick: () => navigate(`/riders/${row.riderId}`),
         })
 
         return (
@@ -288,6 +293,7 @@ export const RideMonitorPage: React.FC = () => {
         icon={<Navigation className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
         <DataTable
+          key={activeTab}
           columns={columns}
           data={rides}
           compact={true}
@@ -299,7 +305,7 @@ export const RideMonitorPage: React.FC = () => {
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailRide(row)}
           resultLabel="rides"
-          pageSizeOptions={[5, 10, 25, 50]}
+          pageSizeOptions={[10, 25, 50]}
         />
       </SectionCard>
 
@@ -308,7 +314,7 @@ export const RideMonitorPage: React.FC = () => {
         onClose={() => setDetailRide(null)}
         onInvestigate={(id) => navigate(`/operations/ride-monitor/${id}`)}
         onViewDriver={(driverId) => navigate(`/driver-management/drivers/${driverId}`)}
-        onViewRider={(riderId) => navigate(`/rider-management/riders/${riderId}`)}
+        onViewRider={(riderId) => navigate(`/riders/${riderId}`)}
       />
     </PageWrapper>
   )

@@ -119,7 +119,7 @@ export const InitiatePayoutModal: React.FC<Props> = ({ isOpen, onClose, initialV
               onChange={(e) => setDriverId(e.target.value)}
               placeholder="Driver UUID"
               readOnly={Boolean(initialValues?.driverId)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
@@ -132,7 +132,7 @@ export const InitiatePayoutModal: React.FC<Props> = ({ isOpen, onClose, initialV
               onChange={(e) => setSettlementId(e.target.value)}
               placeholder="Settlement UUID"
               readOnly={Boolean(initialValues?.settlementId)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
             />
           </div>
         </div>
@@ -147,7 +147,7 @@ export const InitiatePayoutModal: React.FC<Props> = ({ isOpen, onClose, initialV
               value={bankAccountId}
               onChange={(e) => setBankAccountId(e.target.value)}
               placeholder="Bank Account UUID"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
@@ -161,7 +161,7 @@ export const InitiatePayoutModal: React.FC<Props> = ({ isOpen, onClose, initialV
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="e.g. 1250.00"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono font-bold"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
         </div>

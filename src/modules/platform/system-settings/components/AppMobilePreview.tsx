@@ -439,8 +439,8 @@ export const AppMobilePreview: React.FC<AppMobilePreviewProps> = ({
                 <p className="text-[10px] text-slate-500">We will send an OTP verification code</p>
               </div>
               <div className="flex items-center gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200">
-                <span className="text-xs font-bold text-[#1F2B6D]">🇮🇳 +91</span>
-                <span className="text-xs text-slate-400 font-mono">98765 43210</span>
+                <span className="text-xs font-bold text-[#1F2B6D]">+91</span>
+                <span className="text-xs text-slate-400 font-mono">••••• •••••</span>
               </div>
               <button
                 type="button"
@@ -453,7 +453,7 @@ export const AppMobilePreview: React.FC<AppMobilePreviewProps> = ({
                 <span className="text-[10px] text-slate-500">
                   Need help? Call{' '}
                   <span className="text-[#1F2B6D] font-semibold">
-                    {supportPhone || '+91 98765 43210'}
+                    {supportPhone || 'Not configured'}
                   </span>
                 </span>
               </div>
@@ -607,7 +607,7 @@ export const AppMobilePreview: React.FC<AppMobilePreviewProps> = ({
                   <div className="text-left">
                     <p className="text-[10px] text-slate-500 font-medium">Customer Hotline</p>
                     <p className="text-xs font-bold text-[#1F2B6D]">
-                      {supportPhone || '+91 98765 43210'}
+                      {supportPhone || 'Not configured'}
                     </p>
                   </div>
                 </div>
@@ -624,7 +624,7 @@ export const AppMobilePreview: React.FC<AppMobilePreviewProps> = ({
                   <div className="text-left">
                     <p className="text-[10px] text-slate-500 font-medium">Email Desk</p>
                     <p className="text-xs font-bold text-[#1F2B6D] truncate max-w-[150px]">
-                      {supportEmail || 'support@zaroorat.com'}
+                      {supportEmail || 'Not configured'}
                     </p>
                   </div>
                 </div>

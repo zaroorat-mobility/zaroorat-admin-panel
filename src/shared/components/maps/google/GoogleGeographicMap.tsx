@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { loadGoogleMapsSdk, onGoogleMapsAuthError } from './google-maps-loader'
 import { useGoogleMapsKey } from '@/shared/hooks/useGoogleMapsKey'
-import { AlertTriangle, Loader2, Navigation } from 'lucide-react'
+import { AlertTriangle, Loader2, Navigation, RefreshCw } from 'lucide-react'
 
 export interface GeographicZoneItem {
   id: string
@@ -72,6 +72,12 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [activeMapType, setActiveMapType] = useState(mapType)
+  const [retryNonce, setRetryNonce] = useState(0)
+
+  const onZoneClickRef = useRef(onZoneClick)
+  onZoneClickRef.current = onZoneClick
+  const onMapClickRef = useRef(onMapClick)
+  onMapClickRef.current = onMapClick
 
   useEffect(() => {
     setActiveMapType(mapType)
@@ -80,6 +86,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
   useEffect(() => {
     return onGoogleMapsAuthError((err) => {
       setLoadError(err)
+      setIsLoading(false)
     })
   }, [])
 
@@ -110,7 +117,8 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
           center: initialCenter,
           zoom,
           mapTypeId: activeMapType,
-          mapTypeControl: true,
+          mapTypeControl: false,
+          scaleControl: true,
           fullscreenControl: true,
           streetViewControl: false,
           zoomControl: true,
@@ -119,7 +127,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
 
         map.addListener('click', (e: google.maps.MapMouseEvent) => {
           if (!e.latLng) return
-          onMapClick?.({ lat: e.latLng.lat(), lng: e.latLng.lng() })
+          onMapClickRef.current?.({ lat: e.latLng.lat(), lng: e.latLng.lng() })
         })
 
         mapRef.current = map
@@ -138,7 +146,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
       isCancelled = true
       mapRef.current = null
     }
-  }, [apiKey, isResolving])
+  }, [apiKey, isResolving, retryNonce])
 
   // Update map type
   useEffect(() => {
@@ -147,13 +155,16 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
     }
   }, [activeMapType])
 
-  // Update Center & Zoom
+  // Update Center & Zoom when no zone/city polygon geometry is fitting bounds
   useEffect(() => {
-    if (mapRef.current && center) {
+    const hasGeometry =
+      (zones?.some((z) => (z.boundary?.[0]?.length ?? 0) >= 3) ?? false) ||
+      (cityBoundary?.[0]?.length ?? 0) >= 3
+    if (mapRef.current && center && !hasGeometry) {
       mapRef.current.setCenter(center)
       if (zoom) mapRef.current.setZoom(zoom)
     }
-  }, [center.lat, center.lng, zoom])
+  }, [center.lat, center.lng, zoom, zones, cityBoundary])
 
   // Sync City Boundary
   useEffect(() => {
@@ -228,7 +239,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
       })
 
       poly.addListener('click', () => {
-        onZoneClick?.(zone.id)
+        onZoneClickRef.current?.(zone.id)
       })
 
       zonePolysRef.current.set(zone.id, poly)
@@ -258,7 +269,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
       })
 
       marker.addListener('click', () => {
-        onZoneClick?.(zone.id)
+        onZoneClickRef.current?.(zone.id)
       })
 
       zoneMarkersRef.current.set(zone.id, marker)
@@ -275,7 +286,7 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
     if (hasPoints) {
       map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 })
     }
-  }, [zones, cityBoundary, visibleZoneTypes, selectedZoneType, isLoading, onZoneClick])
+  }, [zones, cityBoundary, visibleZoneTypes, selectedZoneType, isLoading])
 
   // Recenter Handler
   const handleRecenter = useCallback(() => {
@@ -344,6 +355,14 @@ export const GoogleGeographicMap: React.FC<GoogleGeographicMapProps> = memo(({
           <p className="mt-2 text-[11px] text-muted-foreground">
             Configure your active Google Maps API key in Settings &gt; Map Providers.
           </p>
+          <button
+            type="button"
+            onClick={() => setRetryNonce((n) => n + 1)}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs hover:bg-muted transition"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry Map
+          </button>
         </div>
       )}
     </div>

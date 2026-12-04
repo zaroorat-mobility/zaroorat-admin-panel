@@ -19,6 +19,8 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { AuditLogService } from '@/modules/audit-log/services'
@@ -61,6 +63,21 @@ type ComplaintDetailTab = 'overview' | 'conversation' | 'ride' | 'timeline' | 'a
 export const ComplaintDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canWriteComplaints =
+    hasPermission(user, 'operations:write') || hasPermission(user, 'support:write')
+  const canTriageDisputes =
+    hasPermission(user, 'finance:execute') ||
+    hasPermission(user, 'operations:write') ||
+    hasPermission(user, 'support:write')
+  const canReadDisputes =
+    hasPermission(user, 'operations:read') ||
+    hasPermission(user, 'support:read') ||
+    hasPermission(user, 'finance:read')
+  const canReadAudit = hasPermission(user, 'audit:read')
+  const disputeBasePath = hasPermission(user, 'operations:read')
+    ? '/operations/disputes'
+    : '/financial-operations/disputes'
 
   const [activeTab, setActiveTab] = useState<ComplaintDetailTab>('overview')
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
@@ -69,6 +86,7 @@ export const ComplaintDetailsPage: React.FC = () => {
   const [isResolveOpen, setIsResolveOpen] = useState(false)
   const [isCloseOpen, setIsCloseOpen] = useState(false)
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{
     title: string
     message: string
@@ -94,14 +112,14 @@ export const ComplaintDetailsPage: React.FC = () => {
   const { data: auditsRes, refetch: refetchAudits } = useQuery({
     queryKey: ['operations', 'complaint-audits', id],
     queryFn: () => AuditLogService.getAuditLogs({ search: id }),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && canReadAudit,
   })
   const linkedAudits = auditsRes?.data || []
 
   const { data: disputesRes, refetch: refetchDisputes } = useQuery({
     queryKey: ['operations', 'complaint-disputes', rideId],
     queryFn: () => FinancialService.getDisputes({ search: rideId }),
-    enabled: Boolean(rideId),
+    enabled: Boolean(rideId) && canReadDisputes,
   })
   const linkedDisputes = useMemo(
     () => (disputesRes?.data || []).filter((d) => d.rideId === rideId),
@@ -119,7 +137,8 @@ export const ComplaintDetailsPage: React.FC = () => {
   }
 
   const handleAssignToMe = () => {
-    if (!id) return
+    if (!id || !canWriteComplaints) return
+    setActionError(null)
     assignComplaint(
       { id, agentName: 'Support Specialist' },
       {
@@ -130,17 +149,24 @@ export const ComplaintDetailsPage: React.FC = () => {
             message: `Ticket #${id} is now assigned to Support Specialist for investigation.`,
           })
         },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to assign ticket.')
+        },
       },
     )
   }
 
   const handleMarkInvestigating = () => {
-    if (!id) return
+    if (!id || !canWriteComplaints) return
+    setActionError(null)
     updateStatus(
       { id, status: 'investigating' },
       {
         onSuccess: () => {
           void handleRefresh()
+        },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to update ticket status.')
         },
       },
     )
@@ -148,7 +174,8 @@ export const ComplaintDetailsPage: React.FC = () => {
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!id || !messageInput.trim()) return
+    if (!id || !messageInput.trim() || !canWriteComplaints) return
+    setActionError(null)
     addMessage(
       { id, body: messageInput.trim(), isInternal: isInternalNote },
       {
@@ -162,12 +189,16 @@ export const ComplaintDetailsPage: React.FC = () => {
               : 'Support update posted to ticket conversation log.',
           })
         },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to post ticket update.')
+        },
       },
     )
   }
 
   const handleResolveConfirm = (notes: string) => {
-    if (!id) return
+    if (!id || !canWriteComplaints) return
+    setActionError(null)
     resolveComplaint(
       { id, resolutionNotes: notes },
       {
@@ -179,12 +210,17 @@ export const ComplaintDetailsPage: React.FC = () => {
             message: `Resolution notes saved and ticket #${id} marked Resolved.`,
           })
         },
+        onError: (err) => {
+          setIsResolveOpen(false)
+          setActionError(err instanceof Error ? err.message : 'Failed to resolve ticket.')
+        },
       },
     )
   }
 
   const handleCloseConfirm = (notes: string) => {
-    if (!id) return
+    if (!id || !canWriteComplaints) return
+    setActionError(null)
     closeComplaint(
       { id, notes },
       {
@@ -195,6 +231,10 @@ export const ComplaintDetailsPage: React.FC = () => {
             title: 'Complaint Ticket Closed',
             message: `Ticket #${id} has been formally closed and archived.`,
           })
+        },
+        onError: (err) => {
+          setIsCloseOpen(false)
+          setActionError(err instanceof Error ? err.message : 'Failed to close ticket.')
         },
       },
     )
@@ -277,7 +317,7 @@ export const ComplaintDetailsPage: React.FC = () => {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {ticket.rideId && (
+            {ticket.rideId && canTriageDisputes && (
               <button
                 type="button"
                 onClick={() => setIsDisputeModalOpen(true)}
@@ -287,7 +327,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 <span>Log Payment Dispute</span>
               </button>
             )}
-            {ticket.status === 'open' && (
+            {canWriteComplaints && ticket.status === 'open' && (
               <button
                 type="button"
                 disabled={isAssigning}
@@ -298,7 +338,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 <span>{isAssigning ? 'Assigning…' : 'Assign to Specialist'}</span>
               </button>
             )}
-            {ticket.status === 'assigned' && (
+            {canWriteComplaints && ticket.status === 'assigned' && (
               <button
                 type="button"
                 disabled={isUpdatingStatus}
@@ -309,7 +349,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 <span>Start Investigating</span>
               </button>
             )}
-            {!isResolved && (
+            {canWriteComplaints && !isResolved && (
               <button
                 type="button"
                 onClick={() => setIsResolveOpen(true)}
@@ -319,7 +359,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 <span>Resolve Ticket</span>
               </button>
             )}
-            {ticket.status === 'resolved' && !isClosed && (
+            {canWriteComplaints && ticket.status === 'resolved' && !isClosed && (
               <button
                 type="button"
                 onClick={() => setIsCloseOpen(true)}
@@ -332,6 +372,22 @@ export const ComplaintDetailsPage: React.FC = () => {
           </div>
         }
       />
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <InfoCardGrid cols={4}>
         <InfoCard
@@ -448,46 +504,48 @@ export const ComplaintDetailsPage: React.FC = () => {
 
       {activeTab === 'conversation' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <SectionCard
-            title="SEND REPLY / LOG NOTE"
-            subtitle="Append a support specialist reply or internal investigation note."
-            icon={<Send className="w-[18px] h-[18px]" strokeWidth={2} />}
-            className="lg:col-span-1"
-          >
-            <form onSubmit={handleSendMessage} className="space-y-4">
-              <textarea
-                rows={4}
-                required
-                placeholder="Write specialist outreach notes, driver confirmation, or policy update..."
-                value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
-                className={EXECUTIVE_TEXTAREA_CLASS}
-              />
-              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={isInternalNote}
-                  onChange={(e) => setIsInternalNote(e.target.checked)}
-                  className="rounded border-slate-300"
+          {canWriteComplaints && (
+            <SectionCard
+              title="SEND REPLY / LOG NOTE"
+              subtitle="Append a support specialist reply or internal investigation note."
+              icon={<Send className="w-[18px] h-[18px]" strokeWidth={2} />}
+              className="lg:col-span-1"
+            >
+              <form onSubmit={handleSendMessage} className="space-y-4">
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Write specialist outreach notes, driver confirmation, or policy update..."
+                  value={messageInput}
+                  onChange={(e) => setMessageInput(e.target.value)}
+                  className={EXECUTIVE_TEXTAREA_CLASS}
                 />
-                <span>Mark as internal specialist note (hidden from customer)</span>
-              </label>
-              <button
-                type="submit"
-                disabled={isSendingMessage || !messageInput.trim()}
-                className={`${EXECUTIVE_PRIMARY_BTN_CLASS} w-full justify-center`}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{isSendingMessage ? 'Posting…' : 'Send Update'}</span>
-              </button>
-            </form>
-          </SectionCard>
+                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isInternalNote}
+                    onChange={(e) => setIsInternalNote(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  <span>Mark as internal specialist note (hidden from customer)</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={isSendingMessage || !messageInput.trim()}
+                  className={`${EXECUTIVE_PRIMARY_BTN_CLASS} w-full justify-center`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isSendingMessage ? 'Posting…' : 'Send Update'}</span>
+                </button>
+              </form>
+            </SectionCard>
+          )}
 
           <SectionCard
             title={`CORRESPONDENCE & NOTES (${conversationEvents.length})`}
             subtitle="Replies and notes captured along this complaint ticket."
             icon={<MessageSquare className="w-[18px] h-[18px]" strokeWidth={2} />}
-            className="lg:col-span-2"
+            className={canWriteComplaints ? 'lg:col-span-2' : 'lg:col-span-3'}
           >
             {conversationEvents.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
@@ -564,7 +622,8 @@ export const ComplaintDetailsPage: React.FC = () => {
             subtitle="Escalate billing anomalies directly into Financial Operations."
             icon={<DollarSign className="w-[18px] h-[18px]" strokeWidth={2} />}
             headerRight={
-              ticket.rideId && (
+              ticket.rideId &&
+              canTriageDisputes && (
                 <button
                   type="button"
                   onClick={() => setIsDisputeModalOpen(true)}
@@ -585,7 +644,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 {linkedDisputes.map((dispute) => (
                   <div
                     key={dispute.id}
-                    onClick={() => navigate(`/financial-operations/disputes/${dispute.id}`)}
+                    onClick={() => navigate(`${disputeBasePath}/${dispute.id}`)}
                     className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition"
                   >
                     <div className="space-y-0.5">
@@ -671,7 +730,7 @@ export const ComplaintDetailsPage: React.FC = () => {
         loading={isClosing}
       />
 
-      {ticket.rideId && (
+      {ticket.rideId && canTriageDisputes && (
         <CreateDisputeModal
           isOpen={isDisputeModalOpen}
           initialRideId={ticket.rideId}
@@ -682,7 +741,7 @@ export const ComplaintDetailsPage: React.FC = () => {
               title: 'Payment Dispute Logged',
               message: `Dispute #${created.id} was created for ride #${created.rideId}.`,
               primaryText: 'Open Dispute',
-              onPrimary: () => navigate(`/financial-operations/disputes/${created.id}`),
+              onPrimary: () => navigate(`${disputeBasePath}/${created.id}`),
             })
           }}
         />

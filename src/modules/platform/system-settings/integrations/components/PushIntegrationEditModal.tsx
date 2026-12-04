@@ -152,6 +152,7 @@ export const PushIntegrationEditModal: React.FC<PushIntegrationEditModalProps> =
                 }
                 className={SETTINGS_STUDIO_INPUT_CLASS}
               >
+                <option value="fcm">fcm (Firebase Cloud Messaging)</option>
                 <option value="mock">mock (Testing mode)</option>
               </select>
             </SettingFieldRow>

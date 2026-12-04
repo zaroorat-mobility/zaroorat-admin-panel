@@ -2,6 +2,32 @@ import { useEffect, useState } from 'react'
 import { getFileReadInfo } from '@/shared/services/file-upload.service'
 import { isFileId, isPdfUrl } from '@/shared/utils/file-ref'
 
+type FileReadInfo = Awaited<ReturnType<typeof getFileReadInfo>>
+
+const READ_URL_TTL_MS = 5 * 60 * 1000
+const readInfoCache = new Map<string, { info: FileReadInfo; expiresAt: number }>()
+const inFlightRequests = new Map<string, Promise<FileReadInfo>>()
+
+function fetchFileReadInfoCached(ref: string): Promise<FileReadInfo> {
+  const cached = readInfoCache.get(ref)
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.info)
+  }
+  const existing = inFlightRequests.get(ref)
+  if (existing) return existing
+
+  const req = getFileReadInfo(ref)
+    .then((info) => {
+      readInfoCache.set(ref, { info, expiresAt: Date.now() + READ_URL_TTL_MS })
+      return info
+    })
+    .finally(() => {
+      inFlightRequests.delete(ref)
+    })
+  inFlightRequests.set(ref, req)
+  return req
+}
+
 export function useFileReadUrl(ref?: string | null) {
   const [url, setUrl] = useState<string | null>(null)
   const [contentType, setContentType] = useState<string | null>(null)
@@ -29,7 +55,7 @@ export function useFileReadUrl(ref?: string | null) {
     setUrl(null)
     setContentType(null)
 
-    getFileReadInfo(ref)
+    fetchFileReadInfoCached(ref)
       .then((data) => {
         if (!cancelled) {
           setUrl(data.url)

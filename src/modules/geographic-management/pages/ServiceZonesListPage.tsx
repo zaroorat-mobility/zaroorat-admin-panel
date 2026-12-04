@@ -9,6 +9,7 @@ import {
   ExecutiveFilterBar,
   ExecutiveFilterSelect,
   ExecutivePageHeader,
+  ExecutiveSearchInput,
   PillTabs,
   SectionCard,
   EXECUTIVE_PAGE_WRAPPER_CLASS,
@@ -29,6 +30,8 @@ export const ServiceZonesListPage: React.FC = () => {
   const canWrite = hasPermission(user, 'geography:write')
   const [tab, setTab] = useState<ServiceZoneType | 'ALL'>('ALL')
   const [cityCode, setCityCode] = useState('')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [editZoneId, setEditZoneId] = useState<string | null>(null)
   const [pendingToggleZone, setPendingToggleZone] = useState<ServiceZoneListItem | null>(null)
@@ -83,6 +86,21 @@ export const ServiceZonesListPage: React.FC = () => {
     ],
     [cities],
   )
+
+  const filteredZones = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return data.filter((z) => {
+      if (statusFilter === 'active' && !z.isActive) return false
+      if (statusFilter === 'inactive' && z.isActive) return false
+      if (q) {
+        const hay = `${z.name} ${z.code} ${z.cityCode}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [data, search, statusFilter])
+
+  const hasFilters = Boolean(cityCode || search.trim() || statusFilter !== 'all' || tab !== 'ALL')
 
   const tabs: ExecutiveTabItem[] = [
     { id: 'ALL', label: 'All' },
@@ -238,25 +256,53 @@ export const ServiceZonesListPage: React.FC = () => {
         onChange={(id) => setTab(id as ServiceZoneType | 'ALL')}
       />
 
-      <ExecutiveFilterBar hasActiveFilters={Boolean(cityCode)} onReset={() => setCityCode('')}>
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setTab('ALL')
+          setCityCode('')
+          setSearch('')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by zone name, code, or city..."
+          className="lg:col-span-5"
+        />
         <ExecutiveFilterSelect
-          label="Filter by City"
+          label="City"
           value={cityCode}
           onChange={setCityCode}
           options={cityOptions}
-          className="lg:col-span-5"
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-3"
         />
       </ExecutiveFilterBar>
 
       <SectionCard
         title="Service Geofences"
         description="Operational coverage, airport pickup zones, and restricted geofences"
-        count={data.length}
+        count={filteredZones.length}
       >
         <DataTable
           columns={columns}
-          data={data}
+          data={filteredZones}
           isLoading={isLoading}
+          hideToolbar
+          emptyMessage="No service zones match the selected filters."
           onRowClick={(row) => navigate(`/geographic-management/service-zones/${row.id}`)}
         />
       </SectionCard>

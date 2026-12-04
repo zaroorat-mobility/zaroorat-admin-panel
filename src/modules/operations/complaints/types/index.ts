@@ -24,6 +24,9 @@ export interface ComplaintTimelineEvent {
 
 export interface Complaint extends BaseEntity {
   rideId?: string
+  userId?: string
+  driverId?: string
+  userPhoneNumber?: string
   driverName?: string
   driverPhone?: string
   raisedBy: 'rider' | 'driver' | 'admin'

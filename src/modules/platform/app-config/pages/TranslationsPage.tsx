@@ -8,7 +8,6 @@ import { SectionCard, StatusPill } from '@/shared/components/executive'
 import { hasPermission } from '@/infrastructure/permissions'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
-import { defaultLocales, stringsEn } from '@/design-system/tokens'
 import {
   SETTINGS_STUDIO_INPUT_CLASS,
   SettingsError,
@@ -25,8 +24,6 @@ import {
 import { getTranslations } from '../api'
 import { appConfigKey, useLocales, useUpsertTranslations } from '../hooks'
 import type { AppClient } from '../types'
-
-const BUNDLED_KEYS = Object.keys(stringsEn)
 
 interface TranslationTableRow {
   id: string
@@ -75,19 +72,11 @@ export const TranslationsPage: React.FC = () => {
   } = useLocales()
 
   const localesMeta: TranslationLocaleMeta[] = useMemo(() => {
-    if (localeRecords.length > 0) {
-      return localeRecords.map((l) => ({
-        code: l.code,
-        label: l.label,
-        nativeLabel: l.nativeLabel,
-        isRtl: l.isRtl,
-      }))
-    }
-    return defaultLocales.map((l) => ({
+    return localeRecords.map((l) => ({
       code: l.code,
       label: l.label,
       nativeLabel: l.nativeLabel,
-      isRtl: Boolean(l.isRtl),
+      isRtl: l.isRtl,
     }))
   }, [localeRecords])
 
@@ -107,13 +96,6 @@ export const TranslationsPage: React.FC = () => {
 
   const baseEntries = useMemo(() => {
     const next: Record<string, Record<string, string>> = {}
-    const enMap = stringsEn as Record<string, string>
-    for (const key of BUNDLED_KEYS) {
-      next[key] = {}
-      for (const locale of localeCodes) {
-        next[key][locale] = locale === 'en' ? (enMap[key] ?? '') : ''
-      }
-    }
     localeCodes.forEach((locale, i) => {
       const rows = translationQueries[i]?.data ?? []
       for (const row of rows) {
@@ -121,6 +103,11 @@ export const TranslationsPage: React.FC = () => {
         next[row.key][locale] = row.value
       }
     })
+    for (const key of Object.keys(next)) {
+      for (const locale of localeCodes) {
+        if (next[key][locale] === undefined) next[key][locale] = ''
+      }
+    }
     return next
   }, [localeCodes, translationQueries])
 
@@ -135,7 +122,7 @@ export const TranslationsPage: React.FC = () => {
   }, [app, baseEntries, liveOverrides])
 
   const headerActions = useMemo(
-    () => <PublishBar compact app={app} showReset={false} />,
+    () => <PublishBar compact app={app} showReset />,
     [app],
   )
   usePlatformPageActions(headerActions)
@@ -246,9 +233,9 @@ export const TranslationsPage: React.FC = () => {
   ).length
 
   const leftNavItems: SettingsSectionRailItem<AppClient>[] = [
-    { id: 'driver', label: 'Driver App', icon: Car, count: BUNDLED_KEYS.length },
-    { id: 'rider', label: 'Rider App', icon: User, count: BUNDLED_KEYS.length },
-    { id: 'admin', label: 'Admin Portal', icon: Shield, count: BUNDLED_KEYS.length },
+    { id: 'driver', label: 'Driver App', icon: Car, count: app === 'driver' ? allKeys.length : undefined },
+    { id: 'rider', label: 'Rider App', icon: User, count: app === 'rider' ? allKeys.length : undefined },
+    { id: 'admin', label: 'Admin Portal', icon: Shield, count: app === 'admin' ? allKeys.length : undefined },
   ]
 
   const columns: DataTableColumn<TranslationTableRow>[] = [

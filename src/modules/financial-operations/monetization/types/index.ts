@@ -5,6 +5,8 @@ export interface CommissionWalletItem {
   paymentModel: string | null
   pendingPaymentModel: string | null
   balance: number
+  reservedBalance?: number
+  availableBalance?: number
   currency: string
   lastTransactionAt: string | null
   totals: {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Car, Check, Plus, ShieldCheck, Trash2, UserCheck } from 'lucide-react'
+import { Car, Check, Hash, Plus, ShieldCheck, Trash2, UserCheck } from 'lucide-react'
 import { Button } from '@/shared/components/ui/Button'
 import { Modal } from '@/shared/components/ui/Modal'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
@@ -10,9 +10,24 @@ import {
   SettingsUnitNumberInput,
   SETTINGS_STUDIO_INPUT_CLASS,
 } from './SettingsFormComponents'
-import { formatDocKeyLabel, type OnboardingPreviewDraft } from './OnboardingFlowPreview'
+import {
+  APPLICATION_ID_PREFIX_RE,
+  formatApplicationIdPreview,
+  formatCustomerIdPreview,
+  formatDocKeyLabel,
+  type OnboardingPreviewDraft,
+} from './OnboardingFlowPreview'
+import type {
+  ApplicationIdFormat,
+  ApplicationIdSeparator,
+} from '@/modules/platform/system-settings/types'
 
-export type OnboardingSectionKey = 'driver' | 'vehicle' | 'compliance'
+export type OnboardingSectionKey =
+  | 'driver'
+  | 'vehicle'
+  | 'compliance'
+  | 'applicationId'
+  | 'customerId'
 
 export interface OnboardingSettingsEditModalProps {
   isOpen: boolean
@@ -20,7 +35,7 @@ export interface OnboardingSettingsEditModalProps {
   values: OnboardingPreviewDraft
   isPending?: boolean
   onClose: () => void
-  onSubmit: (values: OnboardingPreviewDraft) => Promise<void>
+  onSubmit: (values: OnboardingPreviewDraft, section: OnboardingSectionKey) => Promise<void>
 }
 
 const SECTION_META: Record<
@@ -50,6 +65,22 @@ const SECTION_META: Record<
     icon: <ShieldCheck className="w-5 h-5" />,
     confirmDescription:
       'Approval gate and expiry warning changes take effect immediately on all pending and new driver onboarding flows.',
+  },
+  applicationId: {
+    title: 'Application ID Format (SuperAdmin)',
+    subtitle:
+      'Customize the prefix and ID pattern used for newly submitted driver applications. Existing driver IDs are never altered.',
+    icon: <Hash className="w-5 h-5" />,
+    confirmDescription:
+      'This updated Application ID format applies only to newly created applications going forward. All existing driver IDs and historical references remain preserved.',
+  },
+  customerId: {
+    title: 'Customer ID Format (SuperAdmin)',
+    subtitle:
+      'Customize the prefix and ID pattern used for newly registered customers. Existing Customer IDs remain unchanged.',
+    icon: <Hash className="w-5 h-5" />,
+    confirmDescription:
+      'This updated Customer ID format applies only to newly registered customers going forward. All existing Customer IDs and historical references remain preserved.',
   },
 }
 
@@ -189,11 +220,29 @@ export const OnboardingSettingsEditModal: React.FC<OnboardingSettingsEditModalPr
     setConfirmOpen(false)
   }, [isOpen, values])
 
+  const appPrefixNormalized = draft.applicationIdPrefix.trim().toUpperCase()
+  const custPrefixNormalized = draft.customerIdPrefix.trim().toUpperCase()
+  const isIdSection = section === 'applicationId' || section === 'customerId'
+  const activePrefixNormalized =
+    section === 'customerId' ? custPrefixNormalized : appPrefixNormalized
+  const prefixError =
+    isIdSection && !APPLICATION_ID_PREFIX_RE.test(activePrefixNormalized)
+      ? 'Prefix must be 2 to 10 uppercase letters or digits (A-Z, 0-9).'
+      : null
+
   const handleConfirm = async () => {
+    if (!section || prefixError) return
     setConfirmOpen(false)
     setSaveError(null)
     try {
-      await onSubmit(draft)
+      await onSubmit(
+        {
+          ...draft,
+          applicationIdPrefix: appPrefixNormalized,
+          customerIdPrefix: custPrefixNormalized,
+        },
+        section,
+      )
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save onboarding settings')
     }
@@ -230,7 +279,7 @@ export const OnboardingSettingsEditModal: React.FC<OnboardingSettingsEditModalPr
                 variant="primary"
                 size="md"
                 loading={isPending}
-                disabled={isPending}
+                disabled={isPending || Boolean(prefixError)}
                 onClick={() => setConfirmOpen(true)}
                 icon={<Check className="w-4 h-4" />}
               >
@@ -297,6 +346,133 @@ export const OnboardingSettingsEditModal: React.FC<OnboardingSettingsEditModalPr
               </SettingFieldRow>
             </div>
           )}
+
+          {(section === 'applicationId' || section === 'customerId') && (() => {
+            const isCust = section === 'customerId'
+            const prefix = isCust ? draft.customerIdPrefix : draft.applicationIdPrefix
+            const format = isCust ? draft.customerIdFormat : draft.applicationIdFormat
+            const separator = isCust ? draft.customerIdSeparator : draft.applicationIdSeparator
+            const digits = isCust
+              ? draft.customerIdSequenceDigits
+              : draft.applicationIdSequenceDigits
+            const sample = isCust
+              ? formatCustomerIdPreview(draft)
+              : formatApplicationIdPreview(draft)
+            const defaultPrefix = isCust ? 'CUST' : 'DRV'
+            const defaultSep = isCust ? '-' : '_'
+            const noun = isCust ? 'Customer' : 'Application'
+
+            return (
+              <div className="space-y-5">
+                <SettingFieldRow
+                  label={`${noun} ID Prefix`}
+                  hint={`2 to 10 alphanumeric characters (automatically uppercased, e.g. ${defaultPrefix}, ZRT).`}
+                >
+                  <input
+                    value={prefix}
+                    maxLength={10}
+                    onChange={(e) => {
+                      const next = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+                      setDraft((prev) =>
+                        isCust
+                          ? { ...prev, customerIdPrefix: next }
+                          : { ...prev, applicationIdPrefix: next },
+                      )
+                    }}
+                    placeholder={defaultPrefix}
+                    className={`${SETTINGS_STUDIO_INPUT_CLASS} font-mono uppercase`}
+                  />
+                  {prefixError && (
+                    <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {prefixError}
+                    </p>
+                  )}
+                </SettingFieldRow>
+
+                <SettingFieldRow
+                  label="ID Generation Format"
+                  hint="Sequential formats reserve unique atomic numbers and never collide or overwrite existing IDs."
+                >
+                  <select
+                    value={format}
+                    onChange={(e) => {
+                      const next = e.target.value as ApplicationIdFormat
+                      setDraft((prev) =>
+                        isCust
+                          ? { ...prev, customerIdFormat: next }
+                          : { ...prev, applicationIdFormat: next },
+                      )
+                    }}
+                    className={SETTINGS_STUDIO_INPUT_CLASS}
+                  >
+                    <option value="TIMESTAMP_RANDOM">
+                      {`Prefix + Timestamp + Random (Default · e.g. ${defaultPrefix}${defaultSep}MWWCX0JP${defaultSep}A1B2)`}
+                    </option>
+                    <option value="DATE_SEQUENCE">
+                      {`Prefix + Date (YYYYMMDD) + Sequence (e.g. ${defaultPrefix}${defaultSep}20261202${defaultSep}00001)`}
+                    </option>
+                    <option value="PADDED_SEQUENCE">
+                      {`Prefix + Padded Sequence (e.g. ${defaultPrefix}${defaultSep}00001)`}
+                    </option>
+                  </select>
+                </SettingFieldRow>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <SettingFieldRow label="Separator" hint="Character placed between ID segments.">
+                    <select
+                      value={separator}
+                      onChange={(e) => {
+                        const next = e.target.value as ApplicationIdSeparator
+                        setDraft((prev) =>
+                          isCust
+                            ? { ...prev, customerIdSeparator: next }
+                            : { ...prev, applicationIdSeparator: next },
+                        )
+                      }}
+                      className={SETTINGS_STUDIO_INPUT_CLASS}
+                    >
+                      <option value="_">Underscore (_)</option>
+                      <option value="-">Hyphen (-)</option>
+                      <option value="">None (compact)</option>
+                    </select>
+                  </SettingFieldRow>
+
+                  {format !== 'TIMESTAMP_RANDOM' && (
+                    <SettingFieldRow
+                      label="Sequence Padding"
+                      hint="Number of zero-padded digits (4 to 8)."
+                    >
+                      <SettingsUnitNumberInput
+                        value={digits}
+                        onChange={(next) =>
+                          setDraft((prev) =>
+                            isCust
+                              ? { ...prev, customerIdSequenceDigits: next }
+                              : { ...prev, applicationIdSequenceDigits: next },
+                          )
+                        }
+                        min={4}
+                        max={8}
+                        unit="digits"
+                      />
+                    </SettingFieldRow>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-blue-200/80 dark:border-blue-800/60 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3 space-y-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#1F2B6D] dark:text-blue-300">
+                    {`Generated Preview (New ${noun}s Only)`}
+                  </p>
+                  <p className="text-sm font-mono font-bold text-[#1F2B6D] dark:text-white">
+                    {sample}
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Existing records keep their original IDs and historical references untouched.
+                  </p>
+                </div>
+              </div>
+            )
+          })()}
         </div>
       </Modal>
 

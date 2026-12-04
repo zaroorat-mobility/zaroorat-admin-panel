@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { UseFormRegister, Control, UseFormSetValue, UseFormWatch, UseFormGetValues } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
 import { SectionCard } from '@/shared/components/executive'
@@ -7,7 +8,15 @@ import CustomSelect from '@/shared/components/ui/CustomSelect'
 import SearchableDropdown from '@/shared/components/ui/SearchableDropdown'
 import DatePicker from '@/shared/components/ui/DatePicker'
 import { MapPin, Phone, User } from 'lucide-react'
-import type { DriverKycFormData } from '../../schemas'
+import { ImagePreviewModal } from '../ImagePreviewModal'
+import {
+  BLOOD_GROUP_OPTIONS,
+  EMERGENCY_RELATIONSHIP_OPTIONS,
+  LANGUAGE_OPTIONS,
+  sanitizeDigits,
+  sanitizeIndianMobile,
+  type DriverKycFormData,
+} from '../../schemas'
 
 interface PersonalDetailsStepProps {
   register: UseFormRegister<DriverKycFormData>
@@ -46,6 +55,9 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
   fetchCities,
   handlePostcodeBlur,
 }) => {
+  const [previewImage, setPreviewImage] = useState<string | null>(null)
+  const [previewTitle, setPreviewTitle] = useState('')
+
   return (
     <SectionCard
       title="Driver Profile & Personal Details"
@@ -69,11 +81,15 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
               required
               error={errors.profilePhotoUrl?.message}
               helperText="Upload a clear passport-style photo of the driver."
+              onPreview={(url, title) => {
+                setPreviewImage(url)
+                setPreviewTitle(title)
+              }}
             />
           )}
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
           <Input
             label="Full Name *"
             placeholder="Enter driver legal full name"
@@ -81,11 +97,21 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
             {...register('fullName')}
           />
 
-          <Input
-            label="Mobile Number *"
-            placeholder="Enter 10-digit mobile number"
-            error={errors.mobileNumber?.message}
-            {...register('mobileNumber')}
+          <Controller
+            name="mobileNumber"
+            control={control}
+            render={({ field }) => (
+              <Input
+                label="Mobile Number *"
+                placeholder="Enter 10-digit mobile number"
+                inputMode="numeric"
+                maxLength={10}
+                value={field.value ?? ''}
+                onChange={(e) => field.onChange(sanitizeIndianMobile(e.target.value))}
+                onBlur={field.onBlur}
+                error={errors.mobileNumber?.message}
+              />
+            )}
           />
 
           <Input
@@ -101,6 +127,7 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
             render={({ field }) => (
               <CustomSelect
                 label="Gender *"
+                placeholder="Select gender"
                 options={[
                   { label: 'Male', value: 'MALE' },
                   { label: 'Female', value: 'FEMALE' },
@@ -126,11 +153,68 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
             )}
           />
 
-          <Input
-            label="Preferred Language *"
-            placeholder="e.g. English, Hindi, Punjabi"
-            error={errors.preferredLanguage?.message}
-            {...register('preferredLanguage')}
+          <Controller
+            name="preferredLanguage"
+            control={control}
+            render={({ field }) => (
+              <CustomSelect
+                label="Preferred Language"
+                placeholder="Select preferred language (optional)"
+                options={LANGUAGE_OPTIONS.map((l) => ({ label: l.label, value: l.value }))}
+                value={field.value || ''}
+                onChange={field.onChange}
+                error={errors.preferredLanguage?.message}
+              />
+            )}
+          />
+
+          <Controller
+            name="bloodGroup"
+            control={control}
+            render={({ field }) => (
+              <CustomSelect
+                label="Blood Group"
+                placeholder="Select blood group (optional)"
+                options={BLOOD_GROUP_OPTIONS.map((bg) => ({ label: bg, value: bg }))}
+                value={field.value || ''}
+                onChange={field.onChange}
+                error={errors.bloodGroup?.message}
+              />
+            )}
+          />
+
+          <Controller
+            name="alternatePhone"
+            control={control}
+            render={({ field }) => (
+              <Input
+                label="Alternate Mobile Number"
+                placeholder="Optional 10-digit mobile number"
+                inputMode="numeric"
+                maxLength={10}
+                value={field.value ?? ''}
+                onChange={(e) => field.onChange(sanitizeIndianMobile(e.target.value))}
+                onBlur={field.onBlur}
+                error={errors.alternatePhone?.message}
+              />
+            )}
+          />
+
+          <Controller
+            name="drivingExperienceYears"
+            control={control}
+            render={({ field }) => (
+              <Input
+                label="Driving Experience (Years)"
+                placeholder="e.g. 5"
+                inputMode="numeric"
+                maxLength={2}
+                value={field.value ?? ''}
+                onChange={(e) => field.onChange(sanitizeDigits(e.target.value, 2))}
+                onBlur={field.onBlur}
+                error={errors.drivingExperienceYears?.message}
+              />
+            )}
           />
 
           <Input
@@ -150,7 +234,7 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
               Emergency Contact Details
             </h3>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
             <Input
               label="Emergency Contact Name *"
               placeholder="Enter emergency contact full name"
@@ -158,12 +242,55 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
               {...register('emergencyContactName')}
             />
 
-            <Input
-              label="Emergency Contact Number *"
-              placeholder="Enter 10-digit mobile number"
-              error={errors.emergencyContactNumber?.message}
-              {...register('emergencyContactNumber')}
+            <Controller
+              name="emergencyContactNumber"
+              control={control}
+              render={({ field }) => (
+                <Input
+                  label="Emergency Contact Number *"
+                  placeholder="Enter 10-digit mobile number"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={field.value ?? ''}
+                  onChange={(e) => field.onChange(sanitizeIndianMobile(e.target.value))}
+                  onBlur={field.onBlur}
+                  error={errors.emergencyContactNumber?.message}
+                />
+              )}
             />
+
+            <div className="md:col-span-2 space-y-2.5">
+              <Input
+                label="Relationship *"
+                placeholder="e.g. Brother, Father, Mother, Spouse"
+                error={errors.emergencyContactRelationship?.message}
+                {...register('emergencyContactRelationship')}
+              />
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                {EMERGENCY_RELATIONSHIP_OPTIONS.map((rel) => {
+                  const active = (watch('emergencyContactRelationship') || '').toLowerCase() === rel.toLowerCase()
+                  return (
+                    <button
+                      key={rel}
+                      type="button"
+                      onClick={() =>
+                        setValue('emergencyContactRelationship', rel, {
+                          shouldValidate: true,
+                          shouldDirty: true,
+                        })
+                      }
+                      className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                        active
+                          ? 'border-[#1F2B6D] bg-[#1F2B6D] text-white dark:border-blue-400 dark:bg-blue-500'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {rel}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -184,7 +311,7 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
             <Controller
               name="country"
               control={control}
@@ -206,12 +333,33 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
               )}
             />
 
-            <Input
-              label="Postcode / PIN Code *"
-              placeholder="Enter postcode (e.g. 560001)"
-              error={errors.postcode?.message}
-              {...register('postcode')}
-              onBlur={handlePostcodeBlur}
+            <Controller
+              name="postcode"
+              control={control}
+              render={({ field }) => {
+                const selectedCountry = (watch('country') || '').trim().toLowerCase()
+                const isIndia = !selectedCountry || selectedCountry === 'india'
+                return (
+                  <Input
+                    label="Postcode / PIN Code *"
+                    placeholder={isIndia ? 'Enter 6-digit PIN (e.g. 190001)' : 'Enter postal code'}
+                    inputMode={isIndia ? 'numeric' : 'text'}
+                    maxLength={isIndia ? 6 : 12}
+                    value={field.value ?? ''}
+                    onChange={(e) => {
+                      const next = isIndia
+                        ? sanitizeDigits(e.target.value, 6)
+                        : e.target.value.replace(/[^a-zA-Z0-9\s-]/g, '').slice(0, 12)
+                      field.onChange(next)
+                    }}
+                    onBlur={() => {
+                      field.onBlur()
+                      handlePostcodeBlur()
+                    }}
+                    error={errors.postcode?.message}
+                  />
+                )
+              }}
             />
 
             <Controller
@@ -252,12 +400,14 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
               )}
             />
 
-            <Input
-              label="Address Line 1 *"
-              placeholder="House no, Building, Street name"
-              error={errors.addressLine1?.message}
-              {...register('addressLine1')}
-            />
+            <div className="md:col-span-2">
+              <Input
+                label="Address Line 1 *"
+                placeholder="House no, Building, Street name"
+                error={errors.addressLine1?.message}
+                {...register('addressLine1')}
+              />
+            </div>
 
             <Input
               label="Address Line 2"
@@ -274,6 +424,12 @@ export const PersonalDetailsStep: React.FC<PersonalDetailsStepProps> = ({
             />
           </div>
         </div>
+      <ImagePreviewModal
+        isOpen={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        imageUrl={previewImage || ''}
+        title={previewTitle}
+      />
     </SectionCard>
   )
 }

@@ -586,6 +586,28 @@ export const useCreateDocumentSeries = () => {
   })
 }
 
+export const useDeactivateDocumentSeries = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deactivateDocumentSeries(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.documentSeries() })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useDeleteDocumentSeries = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deleteDocumentSeries(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.documentSeries() })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
 export const useComplianceTemplates = (
   documentType?: Parameters<typeof PricingManagementService.getComplianceTemplates>[0],
 ) =>
@@ -620,6 +642,28 @@ export const useActivateComplianceTemplate = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => PricingManagementService.activateComplianceTemplate(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'compliance-templates'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useDeactivateComplianceTemplate = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deactivateComplianceTemplate(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'compliance-templates'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useDeleteComplianceTemplate = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deleteComplianceTemplate(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['pricing-management', 'compliance-templates'] })
       qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })

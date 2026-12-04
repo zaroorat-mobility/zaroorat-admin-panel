@@ -76,6 +76,7 @@ interface SafetyIncidentDetailsModalProps {
   incident?: BackendSafetyIncidentDetail
   incidentId: string | null
   isAcknowledging?: boolean
+  canWrite?: boolean
   onClose: () => void
   onViewRide: (rideId: string) => void
   onAcknowledge: (id: string) => void
@@ -90,6 +91,7 @@ export const SafetyIncidentDetailsModal: React.FC<SafetyIncidentDetailsModalProp
   incident,
   incidentId,
   isAcknowledging = false,
+  canWrite = true,
   onClose,
   onViewRide,
   onAcknowledge,
@@ -151,7 +153,7 @@ export const SafetyIncidentDetailsModal: React.FC<SafetyIncidentDetailsModalProp
                 <span>View Ride ({incident.ride.rideCode})</span>
               </button>
             )}
-            {incident.status === 'OPEN' && (
+            {canWrite && incident.status === 'OPEN' && (
               <button
                 type="button"
                 disabled={isAcknowledging}
@@ -162,7 +164,7 @@ export const SafetyIncidentDetailsModal: React.FC<SafetyIncidentDetailsModalProp
                 <span>{isAcknowledging ? 'Acknowledging…' : 'Acknowledge Alert'}</span>
               </button>
             )}
-            {!isClosed && (
+            {canWrite && !isClosed && (
               <>
                 <button
                   type="button"

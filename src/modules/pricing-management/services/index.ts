@@ -132,10 +132,14 @@ export const PricingManagementService = {
   voidFiscalDocument: fiscalApi.voidFiscalDocument,
   getDocumentSeries: fiscalApi.getDocumentSeries,
   createDocumentSeries: fiscalApi.createDocumentSeries,
+  deactivateDocumentSeries: fiscalApi.deactivateDocumentSeries,
+  deleteDocumentSeries: fiscalApi.deleteDocumentSeries,
   getComplianceTemplates: fiscalApi.getComplianceTemplates,
   createComplianceTemplate: fiscalApi.createComplianceTemplate,
   approveComplianceTemplatePreview: fiscalApi.approveComplianceTemplatePreview,
   activateComplianceTemplate: fiscalApi.activateComplianceTemplate,
+  deactivateComplianceTemplate: fiscalApi.deactivateComplianceTemplate,
+  deleteComplianceTemplate: fiscalApi.deleteComplianceTemplate,
 }
 
 export default PricingManagementService

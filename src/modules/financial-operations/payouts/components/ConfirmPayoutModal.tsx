@@ -90,7 +90,7 @@ export const ConfirmPayoutModal: React.FC<Props> = ({ payout, onClose }) => {
             value={utr}
             onChange={(e) => setUtr(e.target.value)}
             placeholder="e.g. UTR329847120938"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
           />
         </div>
       </div>

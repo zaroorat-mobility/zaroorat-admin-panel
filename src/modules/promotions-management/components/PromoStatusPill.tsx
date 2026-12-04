@@ -42,10 +42,12 @@ export const PlacementPill: React.FC<{ placement: string }> = ({ placement }) =>
 
 const COUPON_TONE: Record<string, StatusPillTone> = {
   ACTIVE: 'emerald',
+  ASSIGNED: 'blue',
   ISSUED: 'blue',
   REDEEMED: 'indigo',
   USED: 'indigo',
   EXPIRED: 'rose',
+  VOID: 'slate',
   REVOKED: 'rose',
 }
 

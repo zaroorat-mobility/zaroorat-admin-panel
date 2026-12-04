@@ -14,13 +14,17 @@ import { Button } from '@/shared/components/ui/Button'
 import DatePicker from '@/shared/components/ui/DatePicker'
 import { Modal } from '@/shared/components/ui/Modal'
 import { EXECUTIVE_INPUT_CLASS, StatusPill } from '@/shared/components/executive'
+import { hasRole } from '@/infrastructure/permissions'
+import { useAuthStore } from '@/store/auth.store'
 import type { ReferralSegmentConfig } from '../constants'
 import { useCreateReferralProgram, useUpdateReferralProgram } from '../hooks'
 import type { ReferralProgram, ReferralProgramInput } from '../types'
 import {
   combineDateAndTimeToIso,
   extractReferralError,
+  sanitizeReferralCodeInput,
   splitIsoToDateAndTime,
+  validateReferralCode,
 } from '../utils'
 
 export interface ProgramFormModalProps {
@@ -32,6 +36,7 @@ export interface ProgramFormModalProps {
 }
 
 interface ProgramDraft {
+  code: string
   name: string
   referrerReward: number
   refereeReward: number
@@ -68,6 +73,7 @@ function buildInitialDraft(
   const defaults = getDefaultDateParts()
   if (!program) {
     return {
+      code: '',
       name: '',
       referrerReward: segment.defaultReferrerReward,
       refereeReward: segment.defaultRefereeReward,
@@ -95,6 +101,7 @@ function buildInitialDraft(
   )
 
   return {
+    code: program.code,
     name: program.name ?? '',
     referrerReward: program.referrerReward,
     refereeReward: program.refereeReward,
@@ -120,6 +127,8 @@ export const ProgramFormModal: React.FC<ProgramFormModalProps> = ({
   onSuccess,
 }) => {
   const isEdit = Boolean(program)
+  const isSuperAdmin = hasRole(useAuthStore((s) => s.user), ['system_admin'])
+  const canEditCode = !isEdit || isSuperAdmin
   const wasOpenRef = useRef(false)
   const create = useCreateReferralProgram()
   const update = useUpdateReferralProgram()
@@ -165,6 +174,13 @@ export const ProgramFormModal: React.FC<ProgramFormModalProps> = ({
 
   const validateAndOpenConfirm = () => {
     setError(null)
+    if (canEditCode) {
+      const codeError = validateReferralCode(draft.code, isEdit)
+      if (codeError) {
+        setError(codeError)
+        return
+      }
+    }
     if (!draft.validFromDate || !draft.validToDate) {
       setError('Both Valid From and Valid To dates are required.')
       return
@@ -188,7 +204,12 @@ export const ProgramFormModal: React.FC<ProgramFormModalProps> = ({
     setConfirmOpen(false)
     setError(null)
 
+    const normalizedCode = draft.code.trim().toUpperCase()
     const payload: ReferralProgramInput = {
+      ...(!isEdit && normalizedCode ? { code: normalizedCode } : {}),
+      ...(isEdit && isSuperAdmin && normalizedCode !== (program?.code ?? '')
+        ? { code: normalizedCode }
+        : {}),
       audience: segment.audience,
       name: draft.name.trim() || null,
       referrerReward: segment.monetary ? Number(draft.referrerReward) || 0 : 0,
@@ -307,20 +328,49 @@ export const ProgramFormModal: React.FC<ProgramFormModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {isEdit && program && (
-                <div className="space-y-1">
-                  <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
-                    Program Code
-                  </label>
-                  <input
-                    readOnly
-                    value={program.code}
-                    className={`${EXECUTIVE_INPUT_CLASS} font-mono bg-slate-100/80 dark:bg-slate-800/80 opacity-85`}
-                  />
-                </div>
-              )}
+              <div className="space-y-1">
+                <label
+                  htmlFor="program-manual-code-input"
+                  className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block"
+                >
+                  {segment.monetary ? 'Program / Reward Code' : 'Program Code'}{' '}
+                  {!isEdit ? (
+                    <span className="text-slate-400 font-normal">(manual or blank = auto)</span>
+                  ) : isSuperAdmin ? (
+                    <span className="text-rose-500">*</span>
+                  ) : (
+                    <span className="text-amber-600 dark:text-amber-400 font-normal">
+                      (SuperAdmin only to edit)
+                    </span>
+                  )}
+                </label>
+                <input
+                  id="program-manual-code-input"
+                  placeholder={segment.monetary ? 'e.g. DRIVER_BONUS500' : 'e.g. RIDER_INVITE26'}
+                  value={draft.code}
+                  maxLength={50}
+                  readOnly={isEdit && !isSuperAdmin}
+                  onChange={(e) => {
+                    if (isEdit && !isSuperAdmin) return
+                    setDraft((prev) => ({
+                      ...prev,
+                      code: sanitizeReferralCodeInput(e.target.value),
+                    }))
+                  }}
+                  className={`${EXECUTIVE_INPUT_CLASS} font-mono uppercase ${
+                    isEdit && !isSuperAdmin
+                      ? 'bg-slate-100/80 dark:bg-slate-800/80 opacity-85 cursor-not-allowed'
+                      : ''
+                  }`}
+                />
+                <span className="text-[10.5px] text-slate-400 block">
+                  {isEdit && !isSuperAdmin
+                    ? 'Only SuperAdmin (system_admin) can change an existing program code.'
+                    : '3–50 characters: A–Z, 0–9, underscore (_), or hyphen (-).'}
+                </span>
+              </div>
 
-              <div className={isEdit ? 'space-y-1' : 'space-y-1 md:col-span-2'}>
+              <div className="space-y-1">
                 <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
                   Program Display Name
                 </label>

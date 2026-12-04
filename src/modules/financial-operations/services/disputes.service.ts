@@ -1,6 +1,11 @@
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import type { QueryParams, PaginatedResponse } from '@/shared/types'
-import type { PaymentDispute, DisputeStatus, DisputeResolutionType } from '../types'
+import type {
+  PaymentDispute,
+  DisputeDepartment,
+  DisputeStatus,
+  DisputeResolutionType,
+} from '../types'
 
 const getDisputes = async (params?: QueryParams): Promise<PaginatedResponse<PaymentDispute>> => {
   const response = await api.get<PaginatedResponse<PaymentDispute>>(API_ENDPOINTS.finance.disputes, {
@@ -28,14 +33,32 @@ const createDispute = async (
     amount: data.amount,
     requestedAmount: data.requestedAmount,
     reason: data.reason,
+    ...(data.concernedDepartment ? { concernedDepartment: data.concernedDepartment } : {}),
   })
   return response.data.data
 }
 
-const assignDispute = async (id: string, agentName: string): Promise<PaymentDispute> => {
+const assignDispute = async (
+  id: string,
+  agentName: string,
+  concernedDepartment?: DisputeDepartment,
+): Promise<PaymentDispute> => {
   const response = await api.post<{ data: PaymentDispute }>(API_ENDPOINTS.finance.disputeAssign(id), {
     agentName,
+    ...(concernedDepartment ? { concernedDepartment } : {}),
   })
+  return response.data.data
+}
+
+const assignDepartment = async (
+  id: string,
+  concernedDepartment: DisputeDepartment,
+  notes?: string,
+): Promise<PaymentDispute> => {
+  const response = await api.post<{ data: PaymentDispute }>(
+    API_ENDPOINTS.finance.disputeDepartment(id),
+    { concernedDepartment, ...(notes ? { notes } : {}) },
+  )
   return response.data.data
 }
 
@@ -44,7 +67,7 @@ const updateDisputeStatus = async (
   status: DisputeStatus,
   notes?: string,
 ): Promise<PaymentDispute> => {
-  const response = await api.patch<{ data: PaymentDispute }>(
+  const response = await api.post<{ data: PaymentDispute }>(
     API_ENDPOINTS.finance.disputeStatus(id),
     { status, notes },
   )
@@ -80,6 +103,7 @@ export const FinancialService = {
   getDisputeById,
   createDispute,
   assignDispute,
+  assignDepartment,
   updateDisputeStatus,
   resolveDispute,
   closeDispute,

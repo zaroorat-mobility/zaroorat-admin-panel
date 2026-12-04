@@ -52,10 +52,18 @@ export const TransactionDetailsPage: React.FC = () => {
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
   const { data: txn, isLoading, isFetching, isError, refetch } = useTransaction(id!)
-  const { data: auditLogsRes, refetch: refetchAudits } = useFinanceAuditLogs()
+  const {
+    data: auditLogsRes,
+    isError: isAuditError,
+    refetch: refetchAudits,
+  } = useFinanceAuditLogs({ search: id, limit: 20 })
   const logs =
     auditLogsRes?.data?.filter(
-      (l) => l.entityId === txn?.entityId || l.entityId === txn?.transactionId,
+      (l) =>
+        l.entityId === txn?.id ||
+        l.entityId === txn?.entityId ||
+        l.entityId === txn?.transactionId ||
+        (txn?.transactionId ? l.notes?.includes(txn.transactionId) : false),
     ) || []
 
   const handleRefresh = async () => {
@@ -254,38 +262,68 @@ export const TransactionDetailsPage: React.FC = () => {
       {activeTab === 'financials' && (
         <FinanceSectionCard
           title="Ride Fare Component Breakdown"
-          subtitle="Component breakdown derived from the associated ride fare total."
+          subtitle="Authoritative fare components recorded on ride_fares."
           icon={<DollarSign className="w-[18px] h-[18px]" />}
           bodyClassName="p-4 sm:p-5"
         >
-          <FinanceSpecList>
-            <FinanceSpecRow
-              label="Base Ride Fare Charge"
-              value={`₹${(txn.rideFare * 0.4).toFixed(2)}`}
-              valueClassName="font-mono"
-            />
-            <FinanceSpecRow
-              label="Distance Charge"
-              value={`₹${(txn.rideFare * 0.4).toFixed(2)}`}
-              valueClassName="font-mono"
-            />
-            <FinanceSpecRow
-              label="Time Spent Charge"
-              value={`₹${(txn.rideFare * 0.1).toFixed(2)}`}
-              valueClassName="font-mono"
-            />
-            <FinanceSpecRow
-              label="Peak Hour Surge Tariff"
-              value={`₹${(txn.rideFare * 0.1).toFixed(2)}`}
-              valueClassName="font-mono"
-            />
-            <FinanceSpecRow
-              highlight
-              label="Total Expected Ride Fare"
-              value={`₹${txn.rideFare.toFixed(2)}`}
-              valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400 text-sm"
-            />
-          </FinanceSpecList>
+          {txn.fareBreakdown ? (
+            <FinanceSpecList>
+              <FinanceSpecRow
+                label="Base Ride Fare"
+                value={`₹${txn.fareBreakdown.baseFare.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Distance Charge"
+                value={`₹${txn.fareBreakdown.distanceFare.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Time Charge"
+                value={`₹${txn.fareBreakdown.timeFare.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Waiting Charge"
+                value={`₹${txn.fareBreakdown.waitingCharge.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Surge Amount"
+                value={`₹${txn.fareBreakdown.surgeAmount.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Tolls & Platform Fee"
+                value={`₹${(txn.fareBreakdown.tollAmount + txn.fareBreakdown.platformFee).toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Taxes / GST"
+                value={`₹${txn.fareBreakdown.taxAmount.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Discounts"
+                value={`-₹${txn.fareBreakdown.discountAmount.toFixed(2)}`}
+                valueClassName="font-mono text-emerald-600 dark:text-emerald-400"
+              />
+              <FinanceSpecRow
+                highlight
+                label="Total Ride Fare"
+                value={`₹${txn.fareBreakdown.totalFare.toFixed(2)}`}
+                valueClassName="font-mono text-[#1F2B6D] dark:text-blue-400 text-sm"
+              />
+            </FinanceSpecList>
+          ) : (
+            <div className="text-center py-8 text-xs text-slate-400">
+              <DollarSign className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-500" />
+              <p>
+                No itemized ride_fares record is attached to this transaction
+                {txn.purpose ? ` (${formatStatusLabel(txn.purpose)})` : ''}.
+              </p>
+            </div>
+          )}
         </FinanceSectionCard>
       )}
 
@@ -411,40 +449,46 @@ export const TransactionDetailsPage: React.FC = () => {
 
       {activeTab === 'refunds' && (
         <FinanceSectionCard
-          title="Linked Refund Transactions"
-          subtitle="Associated refund payouts deducted from this transaction."
+          title="Linked Refund Requests"
+          subtitle="Associated refund requests linked to this payment transaction."
           icon={<TrendingDown className="w-[18px] h-[18px]" />}
-          bodyClassName="p-4 sm:p-5"
+          bodyClassName="p-4 sm:p-5 space-y-3"
         >
-          {txn.refundAmount === 0 ? (
+          {(txn.linkedRefunds?.length ?? 0) === 0 ? (
             <div className="text-center py-8 text-xs text-slate-400">
               <Landmark className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-500" />
               <p>No refund requests linked to this ledger capture.</p>
             </div>
           ) : (
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex justify-between items-center bg-slate-50/70 dark:bg-slate-800/40">
-              <div>
-                <p className="text-sm font-bold text-[#1F2B6D] dark:text-white font-mono">
-                  Refund Reference: REF-2026-{txn.id}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Category: Double Payment · Status: Completed
-                </p>
+            txn.linkedRefunds!.map((refItem) => (
+              <div
+                key={refItem.id}
+                className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex justify-between items-center bg-slate-50/70 dark:bg-slate-800/40"
+              >
+                <div>
+                  <p className="text-sm font-bold text-[#1F2B6D] dark:text-white font-mono">
+                    {refItem.refundId}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Category: {formatStatusLabel(refItem.refundType || 'refund')} · Workflow:{' '}
+                    {formatStatusLabel(refItem.status)} · Gateway: {refItem.gatewayStatus}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="font-mono text-sm font-bold text-rose-600 dark:text-rose-400 block">
+                    -₹{refItem.amount.toFixed(2)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/financial-operations/refunds/${refItem.id}`)}
+                    className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline mt-1 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View Details</span>
+                    <Eye className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="text-right">
-                <span className="font-mono text-sm font-bold text-rose-600 dark:text-rose-400 block">
-                  -₹{txn.refundAmount.toFixed(2)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => navigate('/financial-operations/refunds')}
-                  className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline mt-1 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>View Details</span>
-                  <Eye className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+            ))
           )}
         </FinanceSectionCard>
       )}
@@ -452,39 +496,44 @@ export const TransactionDetailsPage: React.FC = () => {
       {activeTab === 'disputes' && (
         <FinanceSectionCard
           title="Linked Dispute Claims"
-          subtitle="Payment dispute tickets opened against this capture."
+          subtitle="Payment dispute tickets opened against this ride/transaction."
           icon={<ShieldAlert className="w-[18px] h-[18px]" />}
-          bodyClassName="p-4 sm:p-5"
+          bodyClassName="p-4 sm:p-5 space-y-3"
         >
-          {txn.variance === 0 ? (
+          {(txn.linkedDisputes?.length ?? 0) === 0 ? (
             <div className="text-center py-8 text-xs text-slate-400">
               <ShieldAlert className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-500" />
-              <p>No active disputes or estimate mismatches filed for this capture.</p>
+              <p>No active disputes recorded for this transaction.</p>
             </div>
           ) : (
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex justify-between items-center bg-slate-50/70 dark:bg-slate-800/40">
-              <div>
-                <p className="text-sm font-bold text-[#1F2B6D] dark:text-white font-mono">
-                  Dispute Reference: DISP-2026-{txn.id}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Type: Upfront Estimate Mismatch · Status: Resolved
-                </p>
+            txn.linkedDisputes!.map((disp) => (
+              <div
+                key={disp.id}
+                className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex justify-between items-center bg-slate-50/70 dark:bg-slate-800/40"
+              >
+                <div>
+                  <p className="text-sm font-bold text-[#1F2B6D] dark:text-white font-mono">
+                    {disp.disputeCode}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Type: {formatStatusLabel(disp.type)} · Status: {formatStatusLabel(disp.status)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="font-mono text-sm font-bold text-rose-600 dark:text-rose-400 block">
+                    ₹{disp.amount.toFixed(2)} disputed
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/financial-operations/disputes/${disp.id}`)}
+                    className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline mt-1 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View Details</span>
+                    <Eye className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="text-right">
-                <span className="font-mono text-sm font-bold text-rose-600 dark:text-rose-400 block">
-                  ₹{txn.variance.toFixed(2)} disputed
-                </span>
-                <button
-                  type="button"
-                  onClick={() => navigate('/financial-operations/disputes')}
-                  className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline mt-1 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>View Details</span>
-                  <Eye className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+            ))
           )}
         </FinanceSectionCard>
       )}
@@ -492,23 +541,31 @@ export const TransactionDetailsPage: React.FC = () => {
       {activeTab === 'settlements' && (
         <FinanceSectionCard
           title="Settlement Payout References"
-          subtitle="Driver settlement batch impact for this transaction."
+          subtitle="Driver settlement batch and payout status covering this transaction period."
           icon={<Landmark className="w-[18px] h-[18px]" />}
           bodyClassName="p-4 sm:p-5"
         >
-          {txn.status === 'failed' ? (
+          {!txn.linkedSettlement ? (
             <div className="text-center py-8 text-xs text-slate-400">
               <Landmark className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-500" />
-              <p>Settlement payout is not applicable for failed transaction authorizations.</p>
+              <p>No settlement batch has been generated for this transaction yet.</p>
             </div>
           ) : (
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex justify-between items-center bg-slate-50/70 dark:bg-slate-800/40">
               <div>
                 <p className="text-sm font-bold text-[#1F2B6D] dark:text-white font-mono">
-                  Settlement Batch: SET-2026-1001
+                  {txn.linkedSettlement.batchNumber
+                    ? `Settlement Batch: ${txn.linkedSettlement.batchNumber}`
+                    : `Settlement ID: ${txn.linkedSettlement.settlementId}`}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Payout Status: Paid
+                  Settlement Status: {formatStatusLabel(txn.linkedSettlement.settlementStatus)}
+                  {txn.linkedSettlement.payoutStatus
+                    ? ` · Payout Status: ${formatStatusLabel(txn.linkedSettlement.payoutStatus)}`
+                    : ''}
+                  {txn.linkedSettlement.payoutReference
+                    ? ` · UTR: ${txn.linkedSettlement.payoutReference}`
+                    : ''}
                 </p>
               </div>
               <div className="text-right">
@@ -517,10 +574,16 @@ export const TransactionDetailsPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => navigate('/financial-operations/settlements')}
+                  onClick={() =>
+                    navigate(
+                      txn.linkedSettlement?.batchId
+                        ? `/financial-operations/settlements/${txn.linkedSettlement.batchId}`
+                        : '/financial-operations/settlements',
+                    )
+                  }
                   className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline mt-1 inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <span>View Settlements</span>
+                  <span>View Settlement</span>
                   <Eye className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -547,7 +610,11 @@ export const TransactionDetailsPage: React.FC = () => {
           icon={<History className="w-[18px] h-[18px]" />}
           bodyClassName="p-4 sm:p-5"
         >
-          {logs.length === 0 ? (
+          {isAuditError ? (
+            <div className="text-center py-8 text-xs text-rose-600 dark:text-rose-400">
+              <p>Failed to load transaction audit trail.</p>
+            </div>
+          ) : logs.length === 0 ? (
             <div className="text-center py-8 text-xs text-slate-400">
               <FileText className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-500" />
               <p>No transaction-specific audit events found.</p>
@@ -576,7 +643,8 @@ export const TransactionDetailsPage: React.FC = () => {
                       <p className="text-xs text-slate-600 dark:text-slate-300">{log.notes}</p>
                     )}
                     <p className="text-[11px] text-slate-400 font-mono">
-                      Operator: {log.user} · IP: {log.ipAddress}
+                      Operator: {log.user}
+                      {log.ipAddress ? ` · IP: ${log.ipAddress}` : ''}
                     </p>
                   </div>
                   <span className="font-mono text-[11px] text-slate-400 whitespace-nowrap">

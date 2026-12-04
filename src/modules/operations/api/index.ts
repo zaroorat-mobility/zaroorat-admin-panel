@@ -231,6 +231,7 @@ export interface BackendLiveMap {
     driverLocation: { lat: number; lng: number; heading: number | null } | null
     encodedPolyline: string | null
     path: Array<{ lat: number; lng: number }> | null
+    isStraightLineFallback?: boolean
   }>
   drivers: Array<{
     id: string
@@ -560,8 +561,28 @@ export const operationsApi = {
     return response.data.data
   },
 
-  getRideDriverLocation: async (id: string) => {
-    const response = await api.get<{ data: any }>(API_ENDPOINTS.operations.rideDriverLocation(id))
+  getRideDriverLocation: async (
+    id: string,
+  ): Promise<{
+    latitude: number | null
+    longitude: number | null
+    heading: number | null
+    bearing: number | null
+    speedKmh: number | null
+    recordedAt: string | null
+    isLive: boolean
+  }> => {
+    const response = await api.get<{
+      data: {
+        latitude: number | null
+        longitude: number | null
+        heading: number | null
+        bearing: number | null
+        speedKmh: number | null
+        recordedAt: string | null
+        isLive: boolean
+      }
+    }>(API_ENDPOINTS.operations.rideDriverLocation(id))
     return response.data.data
   },
 
@@ -573,6 +594,7 @@ export const operationsApi = {
         distanceMeters: number | null
         durationSeconds: number | null
         encodedPolyline?: string
+        isStraightLineFallback?: boolean
         routingError?: string
       }
     }>(API_ENDPOINTS.operations.rideRoute(id))

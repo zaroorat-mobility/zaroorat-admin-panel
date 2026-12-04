@@ -15,6 +15,7 @@ import { DataTable } from '@/shared/components/DataTable'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
+import { exportCustomerProfilePdf } from '../utils/customerProfilePdf'
 import {
   User,
   MapPin,
@@ -639,11 +640,11 @@ export const RiderDetailsPage: React.FC = () => {
                   <button
                     className="w-full px-3.5 py-2 text-left text-[#1F2B6D] hover:bg-[#1F2B6D]/5 dark:text-[#8B93D9] flex items-center gap-2 font-medium cursor-pointer"
                     onClick={() => {
-                      window.print()
+                      exportCustomerProfilePdf(rider)
                       setIsMoreActionsOpen(false)
                     }}
                   >
-                    <span>Print Summary</span>
+                    <span>Export Profile PDF</span>
                   </button>
                 </div>
               )}

@@ -44,6 +44,7 @@ export function useSettlementRunState({
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedDriverIds, setSelectedDriverIds] = useState<string[]>([])
   const [driverMap, setDriverMap] = useState<Record<string, DriverSettlement>>({})
+  const [submitError, setSubmitError] = useState('')
 
   useEffect(() => {
     setPeriodStart(new Date(Date.now() - 15 * 86400000).toISOString().split('T')[0])
@@ -51,6 +52,7 @@ export function useSettlementRunState({
     setSearchQuery('')
     setSelectedDriverIds([])
     setDriverMap({})
+    setSubmitError('')
   }, [resetTrigger])
 
   const { data: searchResults = [] } = useSearchDrivers(searchQuery)
@@ -94,12 +96,25 @@ export function useSettlementRunState({
 
   const handleGenerate = async () => {
     if (selectedDriversData.length === 0) return
-    const created = await generate.mutateAsync({
-      periodStart,
-      periodEnd,
-      drivers: selectedDriversData,
-    })
-    onSuccess?.(created, selectedDriversData.length)
+    setSubmitError('')
+    try {
+      const created = await generate.mutateAsync({
+        periodStart,
+        periodEnd,
+        drivers: selectedDriversData,
+      })
+      onSuccess?.(created, selectedDriversData.length)
+    } catch (err) {
+      const maybe = err as {
+        response?: { data?: { error?: { message?: string }; message?: string } }
+        message?: string
+      }
+      setSubmitError(
+        maybe?.response?.data?.error?.message ||
+          maybe?.response?.data?.message ||
+          (err instanceof Error ? err.message : 'Failed to generate settlement batch.'),
+      )
+    }
   }
 
   return {
@@ -114,6 +129,7 @@ export function useSettlementRunState({
     driverMap,
     selectedDriversData,
     totals,
+    submitError,
     isPending: generate.isPending,
     handleSelectDriver,
     handleRemoveDriver,
@@ -246,6 +262,15 @@ export const GenerateSettlementModal: React.FC<GenerateSettlementModalProps> = (
       isSubmitting={run.isPending}
       submitDisabled={run.selectedDriversData.length === 0}
     >
+      {run.submitError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+        >
+          {run.submitError}
+        </div>
+      )}
+
       {/* Period Dates */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">

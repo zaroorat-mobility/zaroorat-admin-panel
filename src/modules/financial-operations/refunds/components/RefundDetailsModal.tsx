@@ -22,6 +22,8 @@ import {
   formatStatusLabel,
   type FinanceDetailsBadge,
 } from '../../components'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import type { RefundRequest, RefundStatus } from '../types'
 
 interface RefundDetailsModalProps {
@@ -52,10 +54,13 @@ export const RefundDetailsModal: React.FC<RefundDetailsModalProps> = ({
   onProcess,
   onViewRide,
 }) => {
+  const user = useAuthStore((s) => s.user)
   if (!request) return null
 
-  const canReview = ['requested', 'under_review'].includes(request.status)
-  const canProcess = ['approved', 'processing'].includes(request.status)
+  const canProcessRefunds =
+    hasPermission(user, 'finance:execute') || hasPermission(user, 'refunds:process_any')
+  const canReview = canProcessRefunds && ['requested', 'under_review'].includes(request.status)
+  const canProcess = canProcessRefunds && ['approved', 'processing', 'failed'].includes(request.status)
 
   return (
     <FinanceDetailsModal

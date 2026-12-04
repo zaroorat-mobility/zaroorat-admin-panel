@@ -27,6 +27,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
       'OTP_VERIFIED',
       'IN_PROGRESS',
       'DRIVER_AT_DROPOFF',
+      'PAYMENT_PENDING',
     ].includes(r.status),
   ).length
   const searching = rides.filter(
@@ -61,14 +62,14 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
   ).length
 
   return (
-    <InfoCardGrid cols={6} className="gap-3.5 w-full min-w-0">
+    <InfoCardGrid cols={3} className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3.5 w-full min-w-0">
       <InfoCard
         label="Live Rides"
         value={live}
         icon={Activity}
         variant="blue"
         loading={isLoading}
-        subtitle={`${assigned} assigned · active`}
+        subtitle={`${assigned} assigned · ${inProgress} on trip`}
       />
       <InfoCard
         label="Searching"
@@ -92,7 +93,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
         icon={Navigation}
         variant="blue"
         loading={isLoading}
-        subtitle={`${paymentPending} payment pending`}
+        subtitle={paymentPending > 0 ? `${paymentPending} payment pending` : 'Active trip execution'}
       />
       <InfoCard
         label="Completed Today"
@@ -108,9 +109,7 @@ export const RideSummaryCard: React.FC<RideSummaryCardProps> = ({ rides, isLoadi
         icon={XOctagon}
         variant="blue"
         loading={isLoading}
-        subtitle={
-          paymentPending > 0 ? `${paymentPending} payment pending` : 'Rider / driver / timeout'
-        }
+        subtitle="Rider / driver / timeout"
       />
     </InfoCardGrid>
   )

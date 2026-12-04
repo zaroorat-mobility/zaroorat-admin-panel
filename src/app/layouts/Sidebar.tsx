@@ -34,6 +34,7 @@ import {
   Shield,
   Compass,
   Radio,
+  Scale,
   ShieldAlert,
   Send,
 } from "lucide-react";
@@ -161,6 +162,7 @@ const navItems: NavItem[] = [
       { href: "/operations/live-dashboard", label: "Live Dashboard", icon: Radio, permission: "operations:read" },
       { href: "/operations/dispatch", label: "Dispatch Console", icon: Compass, permission: "operations:read" },
       { href: "/operations/complaints", label: "Complaints Queue", icon: LifeBuoy, permission: "operations:read" },
+      { href: "/operations/disputes", label: "Disputes", icon: Scale, permission: "operations:read" },
       { href: "/operations/safety-center", label: "Safety Center", icon: ShieldAlert, permission: "operations:read" }
     ],
   },

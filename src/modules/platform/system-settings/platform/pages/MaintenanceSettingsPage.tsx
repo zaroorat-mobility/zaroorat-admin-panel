@@ -136,7 +136,7 @@ export const MaintenanceSettingsPage: React.FC = () => {
   const { user } = useAuthStore()
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
-  const canWrite = hasPermission(user, 'platform:settings:write')
+  const canWrite = hasPermission(user, 'settings:write')
 
   const [activeSection, setActiveSection] = useState<MaintenanceSectionFilter>('ALL')
   const [previewMode, setPreviewMode] = useState<MaintenancePreviewMode>('downtime')
@@ -148,14 +148,14 @@ export const MaintenanceSettingsPage: React.FC = () => {
   const [liveMessage, setLiveMessage] = useState<string | null>(null)
   const [liveAdminAccess, setLiveAdminAccess] = useState<boolean | null>(null)
 
-  // Seed from API
+  // Sync from API whenever server data updates
   useEffect(() => {
-    if (data && liveEnabled === null) {
+    if (data) {
       setLiveEnabled(data.enabled)
       setLiveMessage(data.message)
       setLiveAdminAccess(data.allowAdminAccess)
     }
-  }, [data, liveEnabled])
+  }, [data])
 
   const currentEnabled = liveEnabled ?? data?.enabled ?? false
   const currentMessage = liveMessage ?? data?.message ?? ''

@@ -7,7 +7,7 @@ import { SectionCard, StatusPill } from '@/shared/components/executive'
 import { hasPermission } from '@/infrastructure/permissions'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
-import { defaultLocales, type AppLocaleSpec } from '@/design-system/tokens'
+import { type AppLocaleSpec } from '@/design-system/tokens'
 import {
   SETTINGS_STUDIO_GRID_CLASS,
   SettingsError,
@@ -52,7 +52,7 @@ export const LocalesSettingsPage: React.FC = () => {
   }, [localeRecords])
 
   const baseLocales = useMemo<AppLocaleSpec[]>(() => {
-    if (localeRecords.length === 0) return defaultLocales
+    if (localeRecords.length === 0) return []
     return localeRecords.map((l) => ({
       code: l.code,
       label: l.label,
@@ -80,7 +80,7 @@ export const LocalesSettingsPage: React.FC = () => {
       .map((loc) => ({ ...loc, id: loc.code }))
   }, [currentLocales, filter])
 
-  const headerActions = useMemo(() => <PublishBar compact showReset={false} />, [])
+  const headerActions = useMemo(() => <PublishBar compact showReset />, [])
   usePlatformPageActions(headerActions)
 
   const openAdd = useCallback(() => {

@@ -56,13 +56,14 @@ export const RideDetailsModal: React.FC<RideDetailsModalProps> = ({
   onViewRider,
 }) => {
   if (!ride) return null
+  const displayRideId = ride.rideCode || `#${ride.id.slice(0, 8)}`
 
   return (
     <DetailsModal
       isOpen={Boolean(ride)}
       onClose={onClose}
       badge={<Car className="w-4 h-4" />}
-      title={`Ride · #${ride.id}`}
+      title={`Ride · ${displayRideId}`}
       subtitle={`${ride.pickupLocation} → ${ride.dropLocation}`}
       statusBadges={[
         { label: formatStatusLabel(ride.status), tone: getRideTone(ride.status) },
@@ -123,14 +124,14 @@ export const RideDetailsModal: React.FC<RideDetailsModalProps> = ({
         <ExecutiveDetailsKpiCard
           icon={<Navigation className="w-3.5 h-3.5" />}
           label="Distance / Duration"
-          value={`${ride.distance} km`}
-          sublabel={`${ride.duration} mins elapsed`}
+          value={ride.distance > 0 ? `${ride.distance.toFixed(1)} km` : 'Pending'}
+          sublabel={ride.duration > 0 ? `${ride.duration} mins elapsed` : 'Duration not recorded'}
         />
         <ExecutiveDetailsKpiCard
           mono={false}
           icon={<ShieldAlert className="w-3.5 h-3.5" />}
           label="Security / SOS"
-          value={ride.otp ? `OTP ${ride.otp}` : 'No OTP'}
+          value={ride.otp ? `OTP ${ride.otp}` : 'OTP N/A'}
           sublabel={`SOS State: ${formatStatusLabel(ride.sosState)}`}
         />
       </div>
@@ -188,6 +189,7 @@ export const RideDetailsModal: React.FC<RideDetailsModalProps> = ({
 interface CancelRideModalProps {
   isOpen: boolean
   rideId: string
+  rideLabel?: string
   isSubmitting: boolean
   onClose: () => void
   onConfirm: (payload: { reasonCode: string; reasonText: string }) => void
@@ -196,6 +198,7 @@ interface CancelRideModalProps {
 export const CancelRideModal: React.FC<CancelRideModalProps> = ({
   isOpen,
   rideId,
+  rideLabel,
   isSubmitting,
   onClose,
   onConfirm,
@@ -220,7 +223,7 @@ export const CancelRideModal: React.FC<CancelRideModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       icon={<AlertTriangle className="w-5 h-5" />}
-      title={`Force Cancel Ride #${rideId}`}
+      title={`Force Cancel Ride ${rideLabel || `#${rideId.slice(0, 8)}`}`}
       subtitle="Administrative emergency cancellation frees the driver partner and terminates the active trip."
       maxWidthClass="max-w-lg"
       onSubmit={handleSubmit}

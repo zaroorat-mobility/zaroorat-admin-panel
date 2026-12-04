@@ -11,10 +11,15 @@ import { Input } from '@/shared/components/ui/Input'
 import CustomSelect from '@/shared/components/ui/CustomSelect'
 import SearchableDropdown from '@/shared/components/ui/SearchableDropdown'
 import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
   ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
   SectionCard,
   EXECUTIVE_PAGE_WRAPPER_CLASS,
   formatExecutiveTimestamp,
+  type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useCountries, useCreateState, useStates, useUpdateState } from '../hooks'
 import type { State, StateDivisionType } from '../types'
@@ -93,6 +98,42 @@ export const StatesListPage: React.FC = () => {
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
   const [successInfo, setSuccessInfo] = useState<{ title: string; message: string } | null>(null)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+  const [divisionTab, setDivisionTab] = useState<'ALL' | StateDivisionType>('ALL')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+
+  const divisionTabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'ALL', label: 'All Divisions', count: states.length },
+      {
+        id: 'STATE',
+        label: 'States',
+        count: states.filter((s) => s.divisionType === 'STATE').length,
+      },
+      {
+        id: 'UNION_TERRITORY',
+        label: 'Union Territories',
+        count: states.filter((s) => s.divisionType === 'UNION_TERRITORY').length,
+      },
+    ],
+    [states],
+  )
+
+  const filteredStates = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return states.filter((s) => {
+      if (divisionTab !== 'ALL' && s.divisionType !== divisionTab) return false
+      if (statusFilter === 'active' && !s.isActive) return false
+      if (statusFilter === 'inactive' && s.isActive) return false
+      if (q) {
+        const hay = `${s.name} ${s.code} ${s.isoCode ?? ''} ${s.lgdCode ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [divisionTab, search, states, statusFilter])
+
+  const hasFilters = Boolean(search.trim() || statusFilter !== 'all' || divisionTab !== 'ALL')
 
   const existingCodes = useMemo(() => new Set(states.map((s) => s.code.toUpperCase())), [states])
 
@@ -301,16 +342,62 @@ export const StatesListPage: React.FC = () => {
         }
       />
 
+      <PillTabs
+        tabs={divisionTabs}
+        activeTab={divisionTab}
+        onChange={(id) => setDivisionTab(id as 'ALL' | StateDivisionType)}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setDivisionTab('ALL')
+          setSearch('')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by state name, code, ISO, or LGD code..."
+          className="lg:col-span-5"
+        />
+        <ExecutiveFilterSelect
+          label="Division Type"
+          value={divisionTab}
+          onChange={(v) => setDivisionTab(v as 'ALL' | StateDivisionType)}
+          options={[
+            { value: 'ALL', label: 'All divisions' },
+            { value: 'STATE', label: 'State' },
+            { value: 'UNION_TERRITORY', label: 'Union Territory' },
+          ]}
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
+
       <SectionCard
         title="Operational States & Territories"
         description="Configured administrative states available when launching new cities"
-        count={states.length}
+        count={filteredStates.length}
       >
         <DataTable
           columns={columns}
-          data={states}
+          data={filteredStates}
           isLoading={isLoading}
-          searchPlaceholder="Search states..."
+          hideToolbar
+          emptyMessage="No states or union territories match the selected filters."
           pageSizeOptions={[10, 20, 50]}
         />
       </SectionCard>

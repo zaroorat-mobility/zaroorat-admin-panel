@@ -1,6 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { QueryParams } from '@/shared/types'
-import type { MilestoneInput, ReferralProgramInput } from '../types'
+import type {
+  MilestoneInput,
+  ReferralCodeInput,
+  ReferralCodeUpdateInput,
+  ReferralProgramInput,
+} from '../types'
 import { ReferralManagementService } from '../services'
 
 const QK = {
@@ -102,6 +107,39 @@ export const useReferralCodes = (params?: QueryParams) =>
     queryKey: QK.codes(params),
     queryFn: () => ReferralManagementService.getCodes(params),
   })
+
+export const useReferralCodeOwners = (
+  params: { audience: 'RIDER' | 'DRIVER'; search?: string; limit?: number },
+  enabled = true,
+) =>
+  useQuery({
+    queryKey: ['referral-management', 'code-owners', params],
+    queryFn: () => ReferralManagementService.getCodeOwners(params),
+    enabled,
+  })
+
+export const useCreateReferralCode = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: ReferralCodeInput) => ReferralManagementService.createCode(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['referral-management', 'codes'] })
+      qc.invalidateQueries({ queryKey: ['referral-management', 'programs'] })
+    },
+  })
+}
+
+export const useUpdateReferralCode = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: ReferralCodeUpdateInput }) =>
+      ReferralManagementService.updateCode(id, updates),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['referral-management', 'codes'] })
+      qc.invalidateQueries({ queryKey: ['referral-management', 'programs'] })
+    },
+  })
+}
 
 export const useActivateReferralCode = () => {
   const qc = useQueryClient()

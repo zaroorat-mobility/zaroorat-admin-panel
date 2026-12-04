@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -30,6 +32,8 @@ const fmt = (n: number) =>
 
 export const SettlementRunPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canExecuteSettlements = hasPermission(user, 'finance:execute')
   const [createdBatch, setCreatedBatch] = useState<{ batch: SettlementBatch; count: number } | null>(
     null,
   )
@@ -37,6 +41,29 @@ export const SettlementRunPage: React.FC = () => {
   const run = useSettlementRunState({
     onSuccess: (batch, count) => setCreatedBatch({ batch, count }),
   })
+
+  if (!canExecuteSettlements) {
+    return (
+      <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+        <FinanceSectionCard
+          title="Permission Required"
+          subtitle="Generating settlement batches requires finance:execute permission."
+          icon={<Calculator className="w-[18px] h-[18px]" />}
+          bodyClassName="p-6 text-xs text-slate-600 dark:text-slate-300 space-y-3"
+        >
+          <p>Contact a Finance Administrator to generate or approve driver settlements.</p>
+          <button
+            type="button"
+            onClick={() => navigate('/financial-operations/settlements')}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Settlements</span>
+          </button>
+        </FinanceSectionCard>
+      </PageWrapper>
+    )
+  }
 
   return (
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
@@ -58,6 +85,15 @@ export const SettlementRunPage: React.FC = () => {
       />
 
       {/* Step 1: Period Selection */}
+      {run.submitError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {run.submitError}
+        </div>
+      )}
+
       <FinanceSectionCard
         title="1. Settlement Period"
         subtitle="Select the date range for driver earnings calculation."

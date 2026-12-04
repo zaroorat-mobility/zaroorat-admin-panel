@@ -1,5 +1,28 @@
 import type { ReferralProgram } from './types'
 
+export const REFERRAL_CODE_PATTERN = /^[A-Z0-9_-]{3,50}$/
+
+/**
+ * Normalizes a manual referral or reward code input to uppercase allowed characters.
+ */
+export function sanitizeReferralCodeInput(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+}
+
+/**
+ * Validates referral/program code format (`^[A-Z0-9_-]{3,50}$`) and returns an error string or null.
+ */
+export function validateReferralCode(value: string, required = true): string | null {
+  const normalized = value.trim().toUpperCase()
+  if (!normalized) {
+    return required ? 'Referral code is required.' : null
+  }
+  if (!REFERRAL_CODE_PATTERN.test(normalized)) {
+    return 'Code must be 3–50 characters using letters, numbers, hyphens, or underscores.'
+  }
+  return null
+}
+
 /**
  * Formats an ISO timestamp as a readable Indian-locale date (e.g., "29 Nov 2026").
  */

@@ -47,11 +47,16 @@ const getDriverBreakdown = async (
 const generateSettlementBatch = async (
   periodStart: string,
   periodEnd: string,
-  _drivers?: DriverSettlement[],
+  drivers?: DriverSettlement[],
 ): Promise<SettlementBatch> => {
+  const driverIds = drivers?.map((d) => d.driverId).filter(Boolean)
   const response = await api.post<{ data: SettlementBatch }>(
     API_ENDPOINTS.finance.settlementGenerate,
-    { periodStart, periodEnd },
+    {
+      periodStart,
+      periodEnd,
+      ...(driverIds && driverIds.length > 0 ? { driverIds } : {}),
+    },
   )
   return response.data.data
 }

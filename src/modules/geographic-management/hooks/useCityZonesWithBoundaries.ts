@@ -3,7 +3,11 @@ import { getServiceZone } from '../api'
 import { useServiceZones } from './index'
 import type { ServiceZoneDetail } from '../types'
 
-export function useCityZonesWithBoundaries(cityCode?: string) {
+export function useCityZonesWithBoundaries(
+  cityCode?: string,
+  options?: { enabled?: boolean },
+) {
+  const enabled = options?.enabled ?? true
   const { data: list = [], isLoading: isLoadingList } = useServiceZones({
     ...(cityCode ? { cityCode } : {}),
     activeOnly: true,
@@ -13,9 +17,10 @@ export function useCityZonesWithBoundaries(cityCode?: string) {
   const [isLoadingBoundaries, setIsLoadingBoundaries] = useState(false)
 
   useEffect(() => {
-    if (!list.length) {
+    if (!enabled || !list.length) {
       // `list` is a new [] on every render while loading. A new [] here would re-render forever.
       setZonesWithBoundaries((prev) => (prev.length ? [] : prev))
+      setIsLoadingBoundaries(false)
       return
     }
 
@@ -44,11 +49,11 @@ export function useCityZonesWithBoundaries(cityCode?: string) {
     return () => {
       cancelled = true
     }
-  }, [list])
+  }, [enabled, list])
 
   return {
     zones: zonesWithBoundaries,
     zoneList: list,
-    isLoading: isLoadingList || isLoadingBoundaries,
+    isLoading: enabled && (isLoadingList || isLoadingBoundaries),
   }
 }

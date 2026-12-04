@@ -1,27 +1,187 @@
 import React, { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { usePricingHistory } from '../../hooks'
+import { PRICING_AUDIT_ENTITY_TYPES } from '../../api/governance.api'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { Pagination } from '@/shared/components/Pagination'
+import {
+  ExecutiveDateInput,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import type { AuditLogEntry } from '@/shared/services/auditLogger'
-import { ArrowLeft, RefreshCw, Search, History, Eye } from 'lucide-react'
+import { History, Eye } from 'lucide-react'
 import {
   AuditEventDetailsModal,
   classifyAuditModule,
   classifyAuditAction,
 } from '../components/AuditEventDetailsModal'
 
+type HistoryScopeTab = 'all' | 'rates' | 'cancellation' | 'tax_commission' | 'fiscal_settlement'
+
+const SCOPE_ENTITY_TYPES: Record<HistoryScopeTab, readonly string[]> = {
+  all: PRICING_AUDIT_ENTITY_TYPES,
+  rates: ['pricing_rule', 'surge_window', 'surge_zone'],
+  cancellation: ['cancellation_policy'],
+  tax_commission: [
+    'commission_configuration',
+    'commission_configuration_scope',
+    'tax_configuration',
+    'gst_recovery_configuration',
+    'legal_entity',
+    'company_gst_registration',
+    'city_supply_registration',
+  ],
+  fiscal_settlement: [
+    'fiscal_document',
+    'document_series',
+    'compliance_template',
+    'commission_collection_failure',
+  ],
+}
+
+const MODULE_ENTITY_TYPES: Record<string, readonly string[]> = {
+  'Fare Rule': ['pricing_rule'],
+  'Surge Rule': ['surge_window', 'surge_zone'],
+  'Cancellation Rule': ['cancellation_policy'],
+  Commission: ['commission_configuration', 'commission_configuration_scope'],
+  'Tax / GST': ['tax_configuration'],
+  'GST Recovery': ['gst_recovery_configuration'],
+  'Legal / GSTIN': ['legal_entity', 'company_gst_registration', 'city_supply_registration'],
+  Settlement: ['commission_collection_failure'],
+  'Fiscal / Invoices': ['fiscal_document', 'document_series', 'compliance_template'],
+}
+
+const ACTION_TO_SERVER_ACTION: Record<string, string | undefined> = {
+  Created: 'CREATE',
+  Updated: 'UPDATE',
+  Activated: 'UPDATE',
+  Deactivated: 'UPDATE',
+  Approved: 'APPROVE',
+  Recovered: 'UPDATE',
+  Waived: 'UPDATE',
+  Deleted: 'DELETE',
+}
+
+const SCOPE_TAB_MODULES: Record<HistoryScopeTab, readonly string[]> = {
+  all: [],
+  rates: ['Fare Rule', 'Surge Rule'],
+  cancellation: ['Cancellation Rule'],
+  tax_commission: ['Commission', 'Tax / GST', 'GST Recovery', 'Legal / GSTIN'],
+  fiscal_settlement: ['Fiscal / Invoices', 'Settlement'],
+}
+
 export const PricingHistoryPage: React.FC = () => {
-  const navigate = useNavigate()
+  const [scopeTab, setScopeTab] = useState<HistoryScopeTab>('all')
   const [search, setSearch] = useState('')
+  const [moduleFilter, setModuleFilter] = useState('all')
+  const [actionFilter, setActionFilter] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [page, setPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
-  const { data, isLoading, refetch } = usePricingHistory({ search })
+  const serverEntityTypes = useMemo(() => {
+    const scopeTypes = SCOPE_ENTITY_TYPES[scopeTab]
+    if (moduleFilter !== 'all' && MODULE_ENTITY_TYPES[moduleFilter]) {
+      const specific = MODULE_ENTITY_TYPES[moduleFilter]
+      const intersection = specific.filter((t) => scopeTypes.includes(t))
+      return intersection.length > 0 ? intersection : specific
+    }
+    return scopeTypes
+  }, [moduleFilter, scopeTab])
+
+  const queryParams = useMemo(
+    () => ({
+      page,
+      limit: 25,
+      entityTypes: serverEntityTypes,
+      ...(search.trim() ? { search: search.trim() } : {}),
+      ...(actionFilter !== 'all' && ACTION_TO_SERVER_ACTION[actionFilter]
+        ? { action: ACTION_TO_SERVER_ACTION[actionFilter] }
+        : {}),
+      ...(dateFrom ? { from: `${dateFrom}T00:00:00.000Z` } : {}),
+      ...(dateTo ? { to: `${dateTo}T23:59:59.999Z` } : {}),
+    }),
+    [actionFilter, dateFrom, dateTo, page, search, serverEntityTypes],
+  )
+
+  const { data, isLoading, isFetching, isError, refetch } = usePricingHistory(queryParams)
   const logs = useMemo(() => data?.data ?? [], [data?.data])
 
   const getModule = classifyAuditModule
   const getActionType = classifyAuditAction
+
+  const filteredLogs = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const allowedByTab = SCOPE_TAB_MODULES[scopeTab]
+    return logs.filter((log) => {
+      const mod = getModule(log.action, log.notes)
+      if (allowedByTab.length > 0 && !allowedByTab.includes(mod)) {
+        return false
+      }
+      if (moduleFilter !== 'all' && mod !== moduleFilter) {
+        return false
+      }
+      if (actionFilter !== 'all' && getActionType(log.action, log.notes) !== actionFilter) {
+        return false
+      }
+      if (dateFrom) {
+        const day = log.timestamp.slice(0, 10)
+        if (day < dateFrom) return false
+      }
+      if (dateTo) {
+        const day = log.timestamp.slice(0, 10)
+        if (day > dateTo) return false
+      }
+      if (q) {
+        const hay = `${log.action} ${log.actor} ${log.notes ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [actionFilter, dateFrom, dateTo, getActionType, getModule, logs, moduleFilter, scopeTab, search])
+
+  const hasFilters = Boolean(
+    scopeTab !== 'all' ||
+      search.trim() ||
+      moduleFilter !== 'all' ||
+      actionFilter !== 'all' ||
+      dateFrom ||
+      dateTo,
+  )
+
+  const scopeTabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Events' },
+    { id: 'rates', label: 'Fare & Surge' },
+    { id: 'cancellation', label: 'Cancellation' },
+    { id: 'tax_commission', label: 'Tax & Commission' },
+    { id: 'fiscal_settlement', label: 'Invoices & Settlement' },
+  ]
+
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const handleResetFilters = () => {
+    setScopeTab('all')
+    setSearch('')
+    setModuleFilter('all')
+    setActionFilter('all')
+    setDateFrom('')
+    setDateTo('')
+    setPage(1)
+  }
 
   const getEntityName = (action: string) => {
     const parts = action.split(': ')
@@ -150,88 +310,144 @@ export const PricingHistoryPage: React.FC = () => {
     },
   ]
 
+  const totalCount =
+    filteredLogs.length < logs.length
+      ? filteredLogs.length
+      : (data?.meta.totalCount ?? filteredLogs.length)
+
   return (
-    <PageWrapper className="space-y-4 pt-1 pb-6 px-3 sm:px-5 w-full max-w-full overflow-x-hidden">
-      {/* ─── 1. Header (Geographic Management Tokens) ───────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/pricing-management')}
-            title="Back to Pricing Control Center"
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition shadow-2xs cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 text-[#1F2B6D] dark:text-white" />
-          </button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2B6D] dark:text-white">
-              Pricing Audit History
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Chronological audit trail tracking tariff formulas, surge shifts, and cancellation penalties.
-            </p>
-          </div>
-        </div>
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Pricing Audit History"
+        description="Chronological audit trail tracking tariff formulas, surge shifts, commission changes, and tax governance."
+        backTo="/pricing-management"
+        backTitle="Back to Pricing Control Center"
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
+      />
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => refetch()}
-            title="Refresh logs"
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition shadow-2xs cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${isLoading ? 'animate-spin text-[#1F2B6D]' : ''}`}
-            />
-          </button>
-        </div>
-      </div>
+      <PillTabs
+        tabs={scopeTabs}
+        activeTab={scopeTab}
+        onChange={(id) => {
+          setScopeTab(id as HistoryScopeTab)
+          setModuleFilter('all')
+          setPage(1)
+        }}
+      />
 
-      {/* ─── 2. Consistent DataTable Container ─────────────────────────────── */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
-        {/* Table Header & Search Filter */}
-        <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0">
-              <History className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-blue-400" strokeWidth={2} />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
-                AUDIT TRAIL EVENTS ({logs.length})
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5 truncate">
-                Every rate revision, surge activation, and cancellation modification with administrative attribution.
-              </p>
-            </div>
-          </div>
+      <ExecutiveFilterBar hasActiveFilters={hasFilters} onReset={handleResetFilters}>
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
+          placeholder="Search keyword, actor, rule, or notes..."
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Module"
+          value={moduleFilter}
+          onChange={(val) => {
+            setModuleFilter(val)
+            setPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All modules' },
+            { value: 'Fare Rule', label: 'Fare Rule' },
+            { value: 'Surge Rule', label: 'Surge Rule' },
+            { value: 'Cancellation Rule', label: 'Cancellation Rule' },
+            { value: 'Commission', label: 'Commission' },
+            { value: 'Tax / GST', label: 'Tax / GST' },
+            { value: 'GST Recovery', label: 'GST Recovery' },
+            { value: 'Legal / GSTIN', label: 'Legal / GSTIN' },
+            { value: 'Fiscal / Invoices', label: 'Fiscal / Invoices' },
+            { value: 'Settlement', label: 'Settlement' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Action"
+          value={actionFilter}
+          onChange={(val) => {
+            setActionFilter(val)
+            setPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All actions' },
+            { value: 'Created', label: 'Created' },
+            { value: 'Updated', label: 'Updated' },
+            { value: 'Activated', label: 'Activated' },
+            { value: 'Deactivated', label: 'Deactivated' },
+            { value: 'Approved', label: 'Approved' },
+            { value: 'Recovered', label: 'Recovered' },
+            { value: 'Waived', label: 'Waived' },
+            { value: 'Deleted', label: 'Deleted' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="From Date"
+          placeholder="Start date"
+          value={dateFrom}
+          onChange={(val) => {
+            setDateFrom(val)
+            setPage(1)
+          }}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="To Date"
+          placeholder="End date"
+          value={dateTo}
+          onChange={(val) => {
+            setDateTo(val)
+            setPage(1)
+          }}
+          className="lg:col-span-2"
+        />
+      </ExecutiveFilterBar>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search keyword, actor, vehicle..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] shadow-2xs"
-            />
-          </div>
-        </div>
-
+      {/* ─── 2. Consistent SectionCard + DataTable (Matching Customer Management) ── */}
+      <SectionCard
+        title={`Audit Trail Events (${totalCount})`}
+        subtitle="Every rate revision, surge activation, GST update, and cancellation modification with administrative attribution"
+        icon={<History className="w-4 h-4" />}
+      >
         <DataTable
-          data={logs}
+          data={filteredLogs}
           columns={columns}
-          compact={true}
+          hideToolbar
+          hidePagination
+          compact
           isLoading={isLoading}
+          isError={isError}
+          onRetry={handleRefresh}
           selectable={false}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
-          hideToolbar={true}
-          className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(log) => setSelectedLog(log)}
           resultLabel="audit records"
-          pageSizeOptions={[5, 10, 25, 50]}
+          emptyState={{
+            title: 'No audit trail events found',
+            description: hasFilters
+              ? 'No pricing governance events match the active search or filter criteria.'
+              : 'Administrative pricing and tax changes will appear here.',
+          }}
         />
-      </div>
+        <Pagination
+          currentPage={data?.meta.currentPage ?? page}
+          totalPages={
+            filteredLogs.length < logs.length ? 1 : (data?.meta.totalPages ?? 1)
+          }
+          pageSize={data?.meta.pageSize ?? 25}
+          totalCount={totalCount}
+          onPageChange={setPage}
+        />
+      </SectionCard>
 
       <AuditEventDetailsModal log={selectedLog} onClose={() => setSelectedLog(null)} />
     </PageWrapper>

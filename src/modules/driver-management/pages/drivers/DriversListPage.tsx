@@ -59,7 +59,6 @@ export const DriversListPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<DriverTab>('all')
   const [search, setSearch] = useState('')
   const [vehicleFilter, setVehicleFilter] = useState('all')
-  const [planFilter, setPlanFilter] = useState('all')
   const [joinedFrom, setJoinedFrom] = useState('')
   const [joinedTo, setJoinedTo] = useState('')
 
@@ -169,7 +168,15 @@ export const DriversListPage: React.FC = () => {
         </span>
       )
     }
-    if (s === 'suspended' || s === 'blocked') {
+    if (s === 'blocked') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-900 shadow-2xs whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]" />
+          Blocked
+        </span>
+      )
+    }
+    if (s === 'suspended') {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-900 shadow-2xs whitespace-nowrap">
           <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]" />
@@ -177,79 +184,11 @@ export const DriversListPage: React.FC = () => {
         </span>
       )
     }
-    // Under review / pending
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A] dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-900 shadow-2xs whitespace-nowrap">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
-        Under Review
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF7ED] text-[#EA580C] border border-[#FED7AA] dark:bg-orange-950/50 dark:text-orange-400 dark:border-orange-900 shadow-2xs whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C]" />
+        Offline
       </span>
-    )
-  }
-
-  // Subscription Badge Helper matching screenshot
-  const renderSubscriptionBadge = (
-    sub?: DriverEntity['subscription'],
-    vehicleType?: string,
-    paymentModel?: string,
-  ) => {
-    if (paymentModel === 'COMMISSION') {
-      return (
-        <div className="flex flex-col items-start leading-tight">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-400 dark:border-blue-900 shadow-2xs whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-            Commission
-          </span>
-          <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium whitespace-nowrap">
-            Per-ride model
-          </span>
-        </div>
-      )
-    }
-    const status = sub?.status?.toLowerCase()
-    if (status === 'active') {
-      const subtitle =
-        sub?.planName ||
-        (vehicleType === 'auto'
-          ? 'Auto Monthly'
-          : vehicleType === 'bike'
-            ? 'Bike Monthly'
-            : 'Cab Monthly')
-      return (
-        <div className="flex flex-col items-start leading-tight">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8F8EE] text-[#16A34A] border border-[#BBF7D0] dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-900 shadow-2xs whitespace-nowrap">
-            <Check className="w-2.5 h-2.5 stroke-[3]" />
-            Active Plan
-          </span>
-          <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium whitespace-nowrap">
-            {subtitle}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'expired') {
-      const expText = sub?.expiryDate
-        ? `Expired ${new Date(sub.expiryDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
-        : 'Expired'
-      return (
-        <div className="flex flex-col items-start leading-tight">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-900 shadow-2xs whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]" />
-            Expired
-          </span>
-          <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium whitespace-nowrap">
-            {expText}
-          </span>
-        </div>
-      )
-    }
-    // Not Subscribed / none
-    return (
-      <div className="flex flex-col items-start leading-tight">
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F1F5F9] text-[#64748B] border border-[#E2E8F0] dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 shadow-2xs whitespace-nowrap">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#64748B]" />
-          Not Subscribed
-        </span>
-      </div>
     )
   }
 
@@ -357,6 +296,7 @@ export const DriversListPage: React.FC = () => {
         </span>
       ),
     },
+    // DRV-05: Pending additional column slot directly after Phone Number (`mobileNumber`)
     {
       key: 'vehicleDetails',
       label: 'Vehicle Details',
@@ -389,15 +329,6 @@ export const DriversListPage: React.FC = () => {
       align: 'left',
       width: '95px',
       render: (value) => renderStatusBadge(value),
-    },
-    {
-      key: 'subscription',
-      label: 'Subscription',
-      sortable: false,
-      align: 'left',
-      width: '110px',
-      render: (_, row) =>
-        renderSubscriptionBadge(row.subscription, row.vehicleType, row.paymentModel),
     },
     {
       key: 'walletBalance',
@@ -513,10 +444,21 @@ export const DriversListPage: React.FC = () => {
     },
   ]
 
-  // Determine source data: use live API drivers only
+  // Drivers Directory strictly displays approved (VERIFIED) fleet partners.
   const apiDrivers = data?.data ?? []
+  const verifiedFleetDrivers = useMemo(
+    () =>
+      apiDrivers.filter((d) => {
+        if (d.verificationStatus && d.verificationStatus.toUpperCase() !== 'VERIFIED') {
+          return false
+        }
+        const s = (d.driverStatus || '').toLowerCase()
+        return s !== 'pending' && s !== 'rejected'
+      }),
+    [apiDrivers],
+  )
   const enrichedData: DriverEntity[] = useMemo(() => {
-    return apiDrivers.map((d, i) => ({
+    return verifiedFleetDrivers.map((d, i) => ({
       ...d,
       rowIndex: i + 1,
       driverCode: d.driverCode || `DRV_${d.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`,
@@ -525,10 +467,13 @@ export const DriversListPage: React.FC = () => {
       registrationPlate: d.registrationPlate,
       subscription: d.subscription,
     }))
-  }, [apiDrivers])
+  }, [verifiedFleetDrivers])
 
   // Summary counts for KPI cards
-  const totalDrivers = data?.meta?.totalCount ?? enrichedData.length
+  const totalDrivers =
+    verifiedFleetDrivers.length === apiDrivers.length
+      ? (data?.meta?.totalCount ?? enrichedData.length)
+      : enrichedData.length
   const activeCount = useMemo(
     () =>
       enrichedData.filter(
@@ -574,20 +519,6 @@ export const DriversListPage: React.FC = () => {
         return false
       }
 
-      if (planFilter !== 'all') {
-        const isCommission = d.paymentModel === 'COMMISSION'
-        const subStatus = (d.subscription?.status || '').toLowerCase()
-        if (planFilter === 'commission' && !isCommission) return false
-        if (planFilter === 'active' && (isCommission || subStatus !== 'active')) return false
-        if (planFilter === 'expired' && (isCommission || subStatus !== 'expired')) return false
-        if (
-          planFilter === 'none' &&
-          (isCommission || subStatus === 'active' || subStatus === 'expired')
-        ) {
-          return false
-        }
-      }
-
       if (fromBound || toBound) {
         const joinedDate = d.joinedAt ? new Date(d.joinedAt) : null
         if (!joinedDate || Number.isNaN(joinedDate.getTime())) return false
@@ -606,7 +537,7 @@ export const DriversListPage: React.FC = () => {
 
       return true
     })
-  }, [enrichedData, activeTab, vehicleFilter, planFilter, joinedFrom, joinedTo, search])
+  }, [enrichedData, activeTab, vehicleFilter, joinedFrom, joinedTo, search])
 
   const tabs: ExecutiveTabItem[] = useMemo(
     () => [
@@ -620,7 +551,7 @@ export const DriversListPage: React.FC = () => {
   )
 
   const hasFilters = Boolean(
-    search.trim() || vehicleFilter !== 'all' || planFilter !== 'all' || joinedFrom || joinedTo,
+    search.trim() || vehicleFilter !== 'all' || joinedFrom || joinedTo,
   )
 
   // Custom Modal Handlers for Edit, Suspend, and Reactivate
@@ -743,7 +674,7 @@ export const DriversListPage: React.FC = () => {
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
       <ExecutivePageHeader
         title="Drivers Directory"
-        description="Monitor verified partners, ratings, duty statuses, subscriptions, and manage operational suspensions."
+        description="Monitor verified partners, ratings, duty statuses, wallet balances, and operational suspensions."
         liveIndicator
         lastUpdated={lastUpdated}
         onRefresh={handleRefresh}
@@ -797,7 +728,6 @@ export const DriversListPage: React.FC = () => {
         onReset={() => {
           setSearch('')
           setVehicleFilter('all')
-          setPlanFilter('all')
           setJoinedFrom('')
           setJoinedTo('')
         }}
@@ -807,7 +737,7 @@ export const DriversListPage: React.FC = () => {
           value={search}
           onChange={setSearch}
           placeholder="Search by driver name, code, mobile, or plate..."
-          className="lg:col-span-4"
+          className="lg:col-span-5"
         />
         <ExecutiveFilterSelect
           label="Vehicle Type"
@@ -819,20 +749,7 @@ export const DriversListPage: React.FC = () => {
             { value: 'auto', label: 'Auto' },
             { value: 'bike', label: 'Bike' },
           ]}
-          className="lg:col-span-2"
-        />
-        <ExecutiveFilterSelect
-          label="Subscription / Model"
-          value={planFilter}
-          onChange={setPlanFilter}
-          options={[
-            { value: 'all', label: 'All models' },
-            { value: 'active', label: 'Active Plan' },
-            { value: 'commission', label: 'Commission' },
-            { value: 'expired', label: 'Expired' },
-            { value: 'none', label: 'Not Subscribed' },
-          ]}
-          className="lg:col-span-2"
+          className="lg:col-span-3"
         />
         <ExecutiveDateInput
           label="Joined From"

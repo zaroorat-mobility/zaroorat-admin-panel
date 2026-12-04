@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, RefreshCw, ShieldAlert } from 'lucide-react'
 import { OperationsService } from '@/modules/operations/services'
@@ -8,7 +8,12 @@ import {
   FINANCE_INPUT_CLASS,
   FINANCE_TEXTAREA_CLASS,
 } from '../../components'
-import type { DisputeType, PaymentDispute } from '../types'
+import {
+  DISPUTE_DEPARTMENTS,
+  type DisputeDepartment,
+  type DisputeType,
+  type PaymentDispute,
+} from '../types'
 
 interface UseCreateDisputeFormOptions {
   initialRideId?: string
@@ -22,17 +27,21 @@ export function useCreateDisputeForm({
   onSuccess,
 }: UseCreateDisputeFormOptions) {
   const { mutate: createTicket, isPending } = useCreateDispute()
+  const submittingRef = useRef(false)
 
   const [rideId, setRideId] = useState(initialRideId)
   const [type, setType] = useState<DisputeType>('FARE_DIFFERENCE')
+  const [concernedDepartment, setConcernedDepartment] = useState<DisputeDepartment | ''>('')
   const [amount, setAmount] = useState<number>(0)
   const [requestedAmount, setRequestedAmount] = useState<number>(0)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
+    submittingRef.current = false
     setRideId(initialRideId)
     setType('FARE_DIFFERENCE')
+    setConcernedDepartment('')
     setAmount(0)
     setRequestedAmount(0)
     setReason('')
@@ -52,6 +61,7 @@ export function useCreateDisputeForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (submittingRef.current || isPending) return
     setError('')
 
     if (!rideId.trim()) {
@@ -60,6 +70,10 @@ export function useCreateDisputeForm({
     }
     if (!ride) {
       setError('Please provide a valid, existing Ride ID before logging the dispute.')
+      return
+    }
+    if (!ride.driverId) {
+      setError('This ride does not have an assigned driver and cannot be linked to a payment dispute.')
       return
     }
     if (amount <= 0) {
@@ -71,6 +85,7 @@ export function useCreateDisputeForm({
       return
     }
 
+    submittingRef.current = true
     createTicket(
       {
         rideId: ride.id,
@@ -78,18 +93,29 @@ export function useCreateDisputeForm({
         status: 'open',
         riderId: ride.riderId,
         riderName: ride.riderName,
-        driverId: ride.driverId || 'unassigned',
-        driverName: ride.driverName || 'Unassigned Driver',
+        driverId: ride.driverId,
+        driverName: ride.driverName || undefined,
         amount,
         requestedAmount: requestedAmount > 0 ? requestedAmount : amount,
         reason: reason.trim(),
+        ...(concernedDepartment ? { concernedDepartment } : {}),
       },
       {
         onSuccess: (created) => {
+          submittingRef.current = false
           onSuccess?.(created)
         },
         onError: (err) => {
-          setError(err instanceof Error ? err.message : 'Failed to log dispute ticket.')
+          submittingRef.current = false
+          const maybe = err as {
+            response?: { data?: { error?: { message?: string }; message?: string } }
+            message?: string
+          }
+          setError(
+            maybe?.response?.data?.error?.message ||
+              maybe?.response?.data?.message ||
+              (err instanceof Error ? err.message : 'Failed to log dispute ticket.'),
+          )
         },
       },
     )
@@ -100,6 +126,8 @@ export function useCreateDisputeForm({
     setRideId,
     type,
     setType,
+    concernedDepartment,
+    setConcernedDepartment,
     amount,
     setAmount,
     requestedAmount,
@@ -122,6 +150,8 @@ export const DisputeFormFields: React.FC<DisputeFormFieldsProps> = ({
   setRideId,
   type,
   setType,
+  concernedDepartment,
+  setConcernedDepartment,
   amount,
   setAmount,
   requestedAmount,
@@ -190,6 +220,24 @@ export const DisputeFormFields: React.FC<DisputeFormFieldsProps> = ({
           <option value="OTHER">Other Dispute Reason</option>
         </select>
       </div>
+    </div>
+
+    <div className="space-y-1.5">
+      <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+        Concerned Department
+      </label>
+      <select
+        value={concernedDepartment}
+        onChange={(e) => setConcernedDepartment(e.target.value as DisputeDepartment | '')}
+        className={FINANCE_INPUT_CLASS}
+      >
+        <option value="">Select Concerned Department (Optional)</option>
+        {DISPUTE_DEPARTMENTS.map((dept) => (
+          <option key={dept} value={dept}>
+            {dept}
+          </option>
+        ))}
+      </select>
     </div>
 
     {ride && (

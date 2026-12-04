@@ -1,5 +1,6 @@
 import React from 'react'
 import { FileImage } from '@/shared/components/FileImage'
+import { isPdfUrl } from '@/shared/utils/file-ref'
 import type { DriverKycFormData } from '../schemas'
 
 interface AcknowledgementTemplateProps {
@@ -35,9 +36,10 @@ export const AcknowledgementTemplate: React.FC<AcknowledgementTemplateProps> = (
               <p><span className="text-slate-500">Driver Partner Name:</span> <strong className="text-slate-800">{formValues.fullName || '—'}</strong></p>
               <p><span className="text-slate-500">Contact Number:</span> <strong className="text-slate-800">{formValues.mobileNumber || '—'}</strong></p>
               <p><span className="text-slate-500">Email Address:</span> <strong className="text-slate-800">{formValues.email || '—'}</strong></p>
-              <p><span className="text-slate-500">Gender / Date of Birth:</span> <strong className="text-slate-800">{formValues.gender} / {formValues.dateOfBirth || '—'}</strong></p>
-              <p><span className="text-slate-500">Preferred Language:</span> <strong className="text-slate-800">{formValues.preferredLanguage || '—'}</strong></p>
-              <p><span className="text-slate-500">Emergency Contact:</span> <strong className="text-slate-800">{formValues.emergencyContactName} ({formValues.emergencyContactNumber})</strong></p>
+              <p><span className="text-slate-500">Gender / Date of Birth:</span> <strong className="text-slate-800">{formValues.gender || '—'} / {formValues.dateOfBirth || '—'}</strong></p>
+              <p><span className="text-slate-500">Preferred Language / Blood Group:</span> <strong className="text-slate-800">{formValues.preferredLanguage || '—'} / {formValues.bloodGroup || '—'}</strong></p>
+              <p><span className="text-slate-500">Emergency Contact:</span> <strong className="text-slate-800">{formValues.emergencyContactName || '—'} ({formValues.emergencyContactRelationship || '—'}) • {formValues.emergencyContactNumber || '—'}</strong></p>
+              <p><span className="text-slate-500">Alternate Phone / Exp:</span> <strong className="text-slate-800">{formValues.alternatePhone || '—'} / {formValues.drivingExperienceYears !== undefined && formValues.drivingExperienceYears !== '' ? `${formValues.drivingExperienceYears} yrs` : '—'}</strong></p>
             </div>
             <div className="h-24 w-24 rounded-lg border border-slate-350 overflow-hidden bg-slate-50 flex-shrink-0 ml-6 flex items-center justify-center">
               <FileImage
@@ -66,7 +68,7 @@ export const AcknowledgementTemplate: React.FC<AcknowledgementTemplateProps> = (
           <h2 className="text-sm font-bold bg-slate-100 p-2 uppercase border border-slate-200 mb-4">3. Transport Asset Specifications</h2>
           <div className="grid grid-cols-2 gap-y-3 text-xs px-2">
             <p><span className="text-slate-500">Vehicle Type Class:</span> <strong className="text-slate-800 uppercase">{formValues.vehicleType || '—'}</strong></p>
-            <p><span className="text-slate-500">Brand / Model Variant:</span> <strong className="text-slate-800">{formValues.brand} {formValues.model || '—'}</strong></p>
+            <p><span className="text-slate-500">Brand / Model Variant:</span> <strong className="text-slate-800">{formValues.brand} {formValues.model || '—'} ({formValues.fuelType || '—'})</strong></p>
             <p><span className="text-slate-500">Registration Plate Code:</span> <strong className="text-slate-800 uppercase">{formValues.registrationNumber || '—'}</strong></p>
             <p><span className="text-slate-500">Exterior Color / Seats:</span> <strong className="text-slate-800">{formValues.color || '—'} ({formValues.seatCapacity} seats Capacity)</strong></p>
             <p><span className="text-slate-500">Manufacturing Year:</span> <strong className="text-slate-800">{formValues.manufacturingYear || '—'}</strong></p>
@@ -77,15 +79,64 @@ export const AcknowledgementTemplate: React.FC<AcknowledgementTemplateProps> = (
           <h2 className="text-sm font-bold bg-slate-100 p-2 uppercase border border-slate-200 mb-4">4. Compliance Document Checklists</h2>
           <div className="space-y-2.5 text-xs px-2">
             {[
-              { label: 'Driving License Front', file: formValues.licenseFrontUrl, docNum: formValues.licenseNo },
-              { label: 'Driving License Back', file: formValues.licenseBackUrl, docNum: formValues.licenseNo },
-              { label: 'Aadhaar Card Front', file: formValues.aadhaarFrontUrl, docNum: formValues.aadhaarNumber },
-              { label: 'Aadhaar Card Back', file: formValues.aadhaarBackUrl, docNum: formValues.aadhaarNumber },
+              {
+                label: 'Driving License Front / Single PDF',
+                file: formValues.licenseFrontUrl,
+                docNum: formValues.licenseNo,
+              },
+              {
+                label: 'Driving License Back',
+                file:
+                  formValues.licenseBackUrl ||
+                  (formValues.licenseIsPdf || isPdfUrl(formValues.licenseFrontUrl)
+                    ? 'single-pdf'
+                    : ''),
+                docNum: formValues.licenseNo,
+                singlePdfCovered: Boolean(
+                  !formValues.licenseBackUrl &&
+                    (formValues.licenseIsPdf || isPdfUrl(formValues.licenseFrontUrl)),
+                ),
+              },
+              {
+                label: 'Aadhaar Card Front / Single PDF',
+                file: formValues.aadhaarFrontUrl,
+                docNum: formValues.aadhaarNumber,
+              },
+              {
+                label: 'Aadhaar Card Back',
+                file:
+                  formValues.aadhaarBackUrl ||
+                  (formValues.aadhaarIsPdf || isPdfUrl(formValues.aadhaarFrontUrl)
+                    ? 'single-pdf'
+                    : ''),
+                docNum: formValues.aadhaarNumber,
+                singlePdfCovered: Boolean(
+                  !formValues.aadhaarBackUrl &&
+                    (formValues.aadhaarIsPdf || isPdfUrl(formValues.aadhaarFrontUrl)),
+                ),
+              },
               { label: 'PAN Card', file: formValues.panUrl, docNum: formValues.panNumber },
-              { label: 'Vehicle Registration Certificate (RC)', file: formValues.rcUrl, docNum: formValues.rcNumber },
+              {
+                label: 'Vehicle RC Front / Single PDF',
+                file: formValues.rcUrl,
+                docNum: formValues.rcNumber,
+              },
+              {
+                label: 'Vehicle RC Back',
+                file:
+                  formValues.rcBackUrl ||
+                  (formValues.rcIsPdf || isPdfUrl(formValues.rcUrl) ? 'single-pdf' : ''),
+                docNum: formValues.rcExpiry,
+                singlePdfCovered: Boolean(
+                  !formValues.rcBackUrl && (formValues.rcIsPdf || isPdfUrl(formValues.rcUrl)),
+                ),
+              },
+              { label: 'Vehicle Front Photo (Image)', file: formValues.vehicleFrontPhotoUrl, docNum: formValues.registrationNumber },
+              { label: 'Vehicle Back Photo (Image)', file: formValues.vehicleBackPhotoUrl, docNum: formValues.registrationNumber },
               { label: 'Vehicle Insurance Cover', file: formValues.insuranceUrl, docNum: formValues.insuranceNo },
               { label: 'Commercial Road Permit', file: formValues.permitUrl, docNum: formValues.permitNo },
               { label: 'Pollution Under Control (PUC) Certificate', file: formValues.pollutionUrl, docNum: formValues.pollutionNo },
+              { label: 'Police Verification (Optional)', file: formValues.policeVerificationUrl, docNum: formValues.policeVerificationNo },
               { label: 'Fitness Certificate (only Auto/Cab)', file: formValues.fitnessUrl, docNum: formValues.fitnessNo }
             ].map((doc, idx) => (
               <div key={idx} className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -93,7 +144,12 @@ export const AcknowledgementTemplate: React.FC<AcknowledgementTemplateProps> = (
                   <span className="border border-slate-400 rounded h-4 w-4 flex items-center justify-center font-bold text-[10px]">
                     {doc.file ? '✓' : ' '}
                   </span>
-                  <span>{doc.label}</span>
+                  <span>
+                    {doc.label}
+                    {'singlePdfCovered' in doc && doc.singlePdfCovered
+                      ? ' (Included in Single PDF)'
+                      : ''}
+                  </span>
                 </div>
                 <span className="text-slate-500 text-[10px]">Doc No: {doc.docNum || '—'}</span>
               </div>

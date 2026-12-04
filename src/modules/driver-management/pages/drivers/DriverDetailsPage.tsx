@@ -10,7 +10,6 @@ import {
   useAddDriverTimelineNote,
   useFlagVehicleForRenewal,
 } from '../../hooks'
-import type { DriverDetails } from '../../types'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import {
   DriverProfileHeaderCard,
@@ -35,6 +34,7 @@ import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
 import { formatRemainingValidity, resolveVehicleGallery } from '../../utils/vehicle-media'
+import { exportDriverProfilePdf } from '../../utils/driverProfilePdf'
 import {
   Car,
   FileText,
@@ -44,7 +44,6 @@ import {
   AlertTriangle,
   Edit,
   Edit2,
-  Calendar,
   Clock,
   Ban,
   ShieldCheck,
@@ -67,7 +66,6 @@ import {
   Upload,
   Eye,
   RefreshCw,
-  Crown,
   Zap,
   Receipt,
 } from 'lucide-react'
@@ -86,22 +84,10 @@ type DriverTab =
   | 'overview'
   | 'documents'
   | 'vehicle'
-  | 'subscription'
   | 'wallet'
   | 'rides'
   | 'ratings'
   | 'activity'
-
-/// Commission or Subscription is the driver's own choice, made in the driver app after
-/// approval. Shown as chosen; never assumed, and never set from here.
-function paymentPlan(driver: Pick<DriverDetails, 'paymentModel' | 'subscription'>) {
-  if (driver.paymentModel === 'COMMISSION') return { name: 'Commission', detail: 'Commission per ride' }
-  if (driver.subscription?.planName) {
-    return { name: driver.subscription.planName, detail: `${driver.subscription.status} plan` }
-  }
-  if (driver.paymentModel === 'SUBSCRIPTION') return { name: 'Subscription', detail: 'No active plan yet' }
-  return { name: 'Not chosen yet', detail: 'The driver picks it in the driver app' }
-}
 
 export const DriverDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
@@ -431,38 +417,6 @@ export const DriverDetailsPage: React.FC = () => {
 
     return (
       <div className="space-y-5 text-left font-sans">
-        {/* Subscription Active Banner (When viewing preserved wallet for a subscription driver) */}
-        {driver.paymentModel === 'SUBSCRIPTION' && (
-          <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <Crown className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-sm font-bold text-emerald-950 dark:text-white">
-                    Driver is Currently on Subscription Model ({driver.subscription?.planName || 'Active Plan'})
-                  </h4>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
-                    0% Ride Commission
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  All rides are currently covered by the active subscription plan. This wallet balance (₹{commissionWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) is preserved and will resume upon subscription completion.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('subscription')}
-              className="px-3.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-bold text-emerald-800 dark:text-emerald-300 transition shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5"
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span>View Active Subscription</span>
-            </button>
-          </div>
-        )}
-
         {/* ─── 1. TOP 3-COLUMN METRICS GRID ───────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* 1. Current Commission Wallet Card (Col 5) */}
@@ -782,48 +736,11 @@ export const DriverDetailsPage: React.FC = () => {
   const isSuspendedOrBlocked =
     driver.driverStatus === 'suspended' || driver.driverStatus === 'blocked'
 
-  const hasCommissionData = Boolean(
-    driver.commissionWallet ||
-    (driver.commissionLedger && driver.commissionLedger.length > 0) ||
-    driver.paymentModel === 'COMMISSION'
-  )
-  const hasSubscriptionData = Boolean(
-    driver.subscription ||
-    (driver.subscriptionPayments && driver.subscriptionPayments.length > 0) ||
-    driver.paymentModel === 'SUBSCRIPTION'
-  )
-
-  const isCommissionDriver =
-    driver.paymentModel === 'COMMISSION' ||
-    (!driver.subscription?.planName && Boolean(driver.commissionWallet))
-  const isSubscriptionDriver =
-    driver.paymentModel === 'SUBSCRIPTION' || Boolean(driver.subscription?.planName)
-
   const tabs: Array<{ id: DriverTab; label: string; icon: any; count?: number }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'documents', label: 'Documents', icon: FileText, count: driver.documents?.length ?? 0 },
     { id: 'vehicle', label: 'Vehicle', icon: Car },
-    ...(hasSubscriptionData
-      ? [
-          {
-            id: 'subscription' as const,
-            label: driver.paymentModel === 'SUBSCRIPTION' ? 'Subscription Plan' : 'Subscription Plan',
-            icon: Crown,
-          },
-        ]
-      : []),
-    ...(hasCommissionData
-      ? [
-          {
-            id: 'wallet' as const,
-            label: 'Commission Wallet',
-            icon: Wallet,
-          },
-        ]
-      : []),
-    ...(!hasSubscriptionData && !hasCommissionData
-      ? [{ id: 'subscription' as const, label: 'Payment Model', icon: CreditCard }]
-      : []),
+    { id: 'wallet', label: 'Commission Wallet', icon: Wallet },
     { id: 'rides', label: 'Rides & Performance', icon: TrendingUp },
     { id: 'ratings', label: 'Ratings & Reviews', icon: Star },
     { id: 'activity', label: 'Activity Logs', icon: Zap },
@@ -848,7 +765,7 @@ export const DriverDetailsPage: React.FC = () => {
               Driver Profile
             </h1>
             <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
-              View and manage driver details, documents, subscription, and status.
+              View and manage driver details, documents, wallet, and status.
             </p>
           </div>
         </div>
@@ -1028,56 +945,28 @@ export const DriverDetailsPage: React.FC = () => {
           onClick={() => setActiveTab('overview')}
         />
 
-        {/* 2. Billing: Commission Wallet OR Subscription Plan */}
-        {isCommissionDriver ? (
-          <ReviewSummaryCard
-            icon={<Wallet className="w-5 h-5 text-white" />}
-            iconBgColor="bg-[#1F2B6D]"
-            title="Commission Wallet"
-            value={`₹ ${Number(driverWallet).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-            subtitle="Prepaid commission balance"
-            valueColor="text-[#1F2B6D] dark:text-white"
-            badge={
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setIsTopUpModalOpen(true)
-                }}
-                className="px-2.5 py-1 rounded-lg bg-[#1F2B6D] hover:bg-[#182258] text-white text-[11px] font-bold transition flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
-              >
-                <Plus className="w-3 h-3" /> Top Up
-              </button>
-            }
-            onClick={() => setActiveTab('wallet')}
-          />
-        ) : isSubscriptionDriver ? (
-          <ReviewSummaryCard
-            icon={<Crown className="w-5 h-5 text-white" />}
-            iconBgColor="bg-[#1F2B6D]"
-            title="Subscription Plan"
-            value={driver.subscription?.planName || 'Active Plan'}
-            subtitle={
-              commissionWalletBalance > 0
-                ? `${driver.subscription?.remainingDays ?? 0}d left · ₹${commissionWalletBalance.toFixed(0)} preserved`
-                : `${driver.subscription?.remainingDays ?? 0} days remaining`
-            }
-            valueColor="text-[#1F2B6D] dark:text-white"
-            badge={<ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-            onClick={() => setActiveTab('subscription')}
-          />
-        ) : (
-          <ReviewSummaryCard
-            icon={<CreditCard className="w-5 h-5 text-white" />}
-            iconBgColor="bg-[#1F2B6D]"
-            title="Payment Model"
-            value="Not Chosen Yet"
-            subtitle="Driver picks in mobile app"
-            valueColor="text-[#1F2B6D] dark:text-white"
-            badge={<ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-            onClick={() => setActiveTab('subscription')}
-          />
-        )}
+        {/* 2. Commission Wallet */}
+        <ReviewSummaryCard
+          icon={<Wallet className="w-5 h-5 text-white" />}
+          iconBgColor="bg-[#1F2B6D]"
+          title="Commission Wallet"
+          value={`₹ ${Number(driverWallet).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          subtitle="Prepaid commission balance"
+          valueColor="text-[#1F2B6D] dark:text-white"
+          badge={
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setIsTopUpModalOpen(true)
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#1F2B6D] hover:bg-[#182258] text-white text-[11px] font-bold transition flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
+            >
+              <Plus className="w-3 h-3" /> Top Up
+            </button>
+          }
+          onClick={() => setActiveTab('wallet')}
+        />
 
         {/* 3. Payout Earnings */}
         <ReviewSummaryCard
@@ -1088,7 +977,7 @@ export const DriverDetailsPage: React.FC = () => {
           subtitle="Net fare payable to driver"
           valueColor="text-[#1F2B6D] dark:text-white"
           badge={<ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-          onClick={() => setActiveTab(isCommissionDriver ? 'wallet' : 'rides')}
+          onClick={() => setActiveTab('rides')}
         />
 
         {/* 4. Total Rides */}
@@ -1274,63 +1163,6 @@ export const DriverDetailsPage: React.FC = () => {
                   setIsEditModalOpen(true)
                 }}
               />
-
-              {/* Subscription Details */}
-              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3.5">
-                <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs">
-                      <CreditCard className="w-3.5 h-3.5 text-white" />
-                    </div>
-                    <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px]">
-                      Subscription & Plan
-                    </h3>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500 font-medium">Model / Plan</span>
-                    <span className="font-bold text-[#1F2B6D] dark:text-white">
-                      {paymentPlan(driver).name}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500 font-medium">Status</span>
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${(driver as any).subscription?.status === 'ACTIVE'
-                        ? 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
-                        : 'text-slate-600 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                      }`}>
-                      {(driver as any).subscription?.status === 'ACTIVE' && <Check className="w-3 h-3 stroke-[3]" />}
-                      {(driver as any).subscription?.status || paymentPlan(driver).detail}
-                    </span>
-                  </div>
-                  {(driver as any).subscription?.startDate && (
-                    <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-500 font-medium">Start Date</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {new Date((driver as any).subscription.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </span>
-                    </div>
-                  )}
-                  {(driver as any).subscription?.endDate && (
-                    <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-500 font-medium">End Date</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {new Date((driver as any).subscription.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </span>
-                    </div>
-                  )}
-                  {(driver as any).subscription?.amount != null && (
-                    <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-500 font-medium">Amount</span>
-                      <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">
-                        ₹ {Number((driver as any).subscription.amount).toLocaleString('en-IN')}.00
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
 
             {/* COLUMN 3: Commission Wallet & Quick Actions */}
@@ -1493,7 +1325,7 @@ export const DriverDetailsPage: React.FC = () => {
                   {/* 6. Download Profile */}
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={() => exportDriverProfilePdf(driver)}
                     className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
                   >
                     <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
@@ -1540,13 +1372,15 @@ export const DriverDetailsPage: React.FC = () => {
               {(driver.documents ?? [])
                 .filter((d) => activeDocCategory === 'all' || (activeDocCategory === 'vehicle' ? d.category === 'vehicle' : d.category !== 'vehicle'))
                 .map((doc) => (
-                  <ReviewDocumentCard
+                    <ReviewDocumentCard
                     key={doc.id}
                     id={doc.id}
                     name={doc.docType.replace(/_/g, ' ').toUpperCase()}
                     number={doc.docNumber || '—'}
                     status={doc.verifyStatus === 'approved' ? 'Verified' : doc.verifyStatus}
                     image={resolveFileRef(doc.fileUrl, doc.fileId)}
+                    isPdf={Boolean(doc.isPdf || doc.contentType === 'application/pdf')}
+                    hasBack={Boolean(doc.backFileId)}
                     expiryDate={doc.expiryDate}
                     uploaded={doc.createdAt ? new Date(doc.createdAt).toLocaleDateString('en-IN') : undefined}
                     variant="standard"
@@ -2192,372 +2026,7 @@ export const DriverDetailsPage: React.FC = () => {
           </div>
         )}
 
-        {/* ─── 4. SUBSCRIPTION TAB ─────────────────────────────────────────── */}
-        {activeTab === 'subscription' && (() => {
-          const planInfo = paymentPlan(driver)
-          const isUnchosen = planInfo.name === 'Not chosen yet'
-
-          if (isUnchosen) {
-            return (
-              <div className="space-y-4 text-left">
-                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Payment Model</span>
-                    <h4 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                      Not chosen yet
-                    </h4>
-                    <p className="text-xs text-slate-400">
-                      The driver picks it in the driver app. Commission or Subscription is chosen by the driver in
-                      the driver app.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )
-          }
-
-          if (isCommissionDriver && !driver.subscription) {
-            return (
-              <div className="space-y-4 text-left">
-                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Payment Model</span>
-                    <h4 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                      Commission Model (Active)
-                    </h4>
-                    <p className="text-xs text-slate-400">
-                      This driver is currently operating under the Commission per-ride model. No active subscription plan is in effect.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('wallet')}
-                    className="px-4 py-2 bg-[#1F2B6D] hover:bg-[#182258] text-white rounded-lg text-xs font-semibold cursor-pointer shadow-sm transition shrink-0"
-                  >
-                    View Commission Wallet
-                  </button>
-                </div>
-              </div>
-            )
-          }
-
-          if (!driver.subscription) {
-            return (
-              <div className="space-y-4 text-left">
-                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Subscription Status</span>
-                    <h4 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                      No Active Subscription Plan
-                    </h4>
-                    <p className="text-xs text-slate-400">
-                      This driver has selected the Subscription model in the driver app, but has not purchased an active plan yet.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )
-          }
-
-          const sub = driver.subscription
-          const subscriptionData = {
-            planName: sub.planName || 'Subscription Plan',
-            subtitle: driver.vehicleType
-              ? `For ${driver.vehicleType.charAt(0).toUpperCase() + driver.vehicleType.slice(1)} Drivers`
-              : 'Driver Plan',
-            price: sub.amount != null ? Number(sub.amount).toFixed(2) : '—',
-            status: sub.status || 'Active',
-            startDate: sub.startDate
-              ? new Date(sub.startDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-              : '—',
-            endDate: sub.endDate
-              ? new Date(sub.endDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-              : '—',
-            remainingDays: sub.remainingDays != null ? sub.remainingDays : 0,
-            autoRenew: sub.autoRenew !== false,
-            paymentMethod: 'Razorpay (UPI/Card)',
-          }
-
-          const planFeatures = [
-            'Access to ride requests',
-            'Priority during high demand',
-            'In-app navigation',
-            'Customer support',
-            'Earnings analytics',
-            'Standard commission rates',
-            'Access to promotions and incentives',
-          ]
-
-          const paymentHistoryRows = driver.subscriptionPayments || []
-
-          const subscriptionTimelineNodes =
-            driver.subscriptionTimeline && driver.subscriptionTimeline.length > 0
-              ? driver.subscriptionTimeline.map((item) => ({
-                  icon:
-                    item.iconType === 'check' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 stroke-[3]" />
-                    ) : item.iconType === 'shield' ? (
-                      <ShieldCheck className="w-3.5 h-3.5 text-white" />
-                    ) : item.iconType === 'refresh' ? (
-                      <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
-                    ) : (
-                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                    ),
-                  nodeBg:
-                    item.iconType === 'shield'
-                      ? 'bg-[#1F2B6D] text-white'
-                      : item.iconType === 'check'
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                        : 'bg-blue-100 dark:bg-blue-900/40 text-blue-600',
-                  title: item.title,
-                  subtitle: item.subtitle,
-                  date: item.date,
-                }))
-              : []
-
-          return (
-            <div className="space-y-5 text-left font-sans">
-              {/* Preserved Commission Wallet Banner (For drivers who switched from Commission to Subscription) */}
-              {hasCommissionData && commissionWalletBalance > 0 && (
-                <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/70 dark:bg-blue-950/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                      <Wallet className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-[#1F2B6D] dark:text-white">
-                          Preserved Commission Wallet Balance: ₹{commissionWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </h4>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                          Preserved from Commission Period
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Driver previously operated under the Commission Model. This prepaid balance is safely preserved and will become active again if the driver reverts to the Commission Model.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('wallet')}
-                    className="px-3.5 py-1.5 rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-bold text-[#1F2B6D] dark:text-blue-300 transition shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5"
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    <span>View Commission History</span>
-                  </button>
-                </div>
-              )}
-
-              {/* ─── 1. TOP 3-COLUMN METRICS GRID ───────────────────────────── */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                {/* 1. Current Subscription Card (Col 7) */}
-                <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                          <Crown className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] truncate">
-                          Current Subscription
-                        </h3>
-                        <Badge variant="success" className="gap-1.5 font-sans ml-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          {subscriptionData.status}
-                        </Badge>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3.5 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 my-3.5">
-                      <div className="w-12 h-12 rounded-lg bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0 shadow-2xs">
-                        <Crown className="w-6 h-6" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white tracking-tight truncate">
-                          {subscriptionData.planName}
-                        </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium truncate">
-                          {subscriptionData.subtitle}
-                        </p>
-                        <p className="text-sm font-bold text-[#1F2B6D] dark:text-slate-200 mt-1">
-                          ₹ {subscriptionData.price} <span className="text-xs font-normal text-slate-400">/ month</span>
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-left">
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Start Date</span>
-                      <span className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 mt-1 block">{subscriptionData.startDate}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">End Date</span>
-                      <span className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 mt-1 block">{subscriptionData.endDate}</span>
-                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50">
-                        {subscriptionData.remainingDays} days remaining
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Auto Renew</span>
-                      <div className="flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
-                        <CheckCircle2 className="w-3.5 h-3.5 fill-emerald-500 text-white" />
-                        <span>{subscriptionData.autoRenew ? 'Enabled' : 'Disabled'}</span>
-                      </div>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Payment Method</span>
-                      <span className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 mt-1 block">{subscriptionData.paymentMethod}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Plan Features Card (Col 5) */}
-                <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] truncate">
-                          Plan Features
-                        </h3>
-                      </div>
-                    </div>
-                    <div className="space-y-2.5 pt-3.5">
-                      {planFeatures.map((feat, idx) => (
-                        <div key={idx} className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300">
-                          <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                            <Check className="w-2.5 h-2.5 stroke-[3]" />
-                          </div>
-                          <span>{feat}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* ─── 2. BOTTOM 2-COLUMN GRID: PAYMENT & SUBSCRIPTION HISTORY ─ */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* 4. Payment History Table (Col 8) */}
-                <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-                  <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                        <Receipt className="w-3.5 h-3.5 text-white" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] leading-tight">
-                          Payment History
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-0.5">List of all subscription payments.</p>
-                      </div>
-                    </div>
-                  </div>
-                  <Table containerClassName="overflow-x-auto" className="w-full text-xs">
-                    <TableHeader className="bg-slate-50/70 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
-                      <TableRow>
-                        <TableHead className="py-2.5 px-3 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal w-10">#</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Payment Date</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Plan</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Amount</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Status</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Payment Method</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Transaction ID</TableHead>
-                        <TableHead className="py-2.5 px-3 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Invoice</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {paymentHistoryRows.length > 0 ? (
-                        paymentHistoryRows.map((row, idx) => (
-                          <TableRow key={row.id || idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
-                            <TableCell className="py-3 px-3 text-center text-slate-400 font-medium">{idx + 1}</TableCell>
-                            <TableCell className="py-3 px-3 text-slate-700 dark:text-slate-200 font-medium">{row.date}</TableCell>
-                            <TableCell className="py-3 px-3 text-slate-800 dark:text-slate-100 font-semibold">{row.plan}</TableCell>
-                            <TableCell className="py-3 px-3 text-[#1F2B6D] dark:text-white font-bold">{row.amount}</TableCell>
-                            <TableCell className="py-3 px-3">
-                              <Badge variant="success" className="gap-1 font-sans">
-                                <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                {row.status}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="py-3 px-3 text-slate-600 dark:text-slate-300">{row.method}</TableCell>
-                            <TableCell className="py-3 px-3 font-mono text-xs text-slate-600 dark:text-slate-400">{row.txId}</TableCell>
-                            <TableCell className="py-3 px-3 text-center">
-                              <span className="text-slate-400 text-xs">—</span>
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      ) : (
-                        <TableRow>
-                          <TableCell colSpan={8} className="py-8 text-center text-slate-400 text-xs">
-                            No subscription payments recorded yet.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                {/* 5. Subscription History Timeline (Col 4) */}
-                <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-                  <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                        <History className="w-3.5 h-3.5 text-white" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] leading-tight">
-                          Subscription History
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-0.5">History of plan changes, renewals and status updates.</p>
-                      </div>
-                    </div>
-                    <Badge variant="success">Active</Badge>
-                  </div>
-                  <div className="p-5">
-                    <div className="relative space-y-5 before:absolute before:left-4 before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800">
-                      {subscriptionTimelineNodes.length > 0 ? (
-                        subscriptionTimelineNodes.map((item, idx) => (
-                          <div key={idx} className="relative flex items-start gap-3.5">
-                            <div className={cn(
-                              "w-8 h-8 rounded-full flex items-center justify-center shrink-0 z-10 ring-4 ring-white dark:ring-slate-900 shadow-2xs",
-                              item.nodeBg
-                            )}>
-                              {item.icon}
-                            </div>
-                            <div className="text-left space-y-0.5 flex-1 min-w-0 pt-0.5">
-                              <p className="text-[13px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
-                                {item.title}
-                              </p>
-                              {item.subtitle && (
-                                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                                  {item.subtitle}
-                                </p>
-                              )}
-                              <p className="text-[11px] text-slate-400 mt-0.5">
-                                {item.date}
-                              </p>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-center py-6 text-slate-400 text-xs">
-                          No subscription events recorded yet.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
-        })()}
-
-        {/* ─── 5. COMMISSION WALLET TAB ─────────────────────────────────────── */}
+        {/* ─── 4. COMMISSION WALLET TAB ─────────────────────────────────────── */}
         {activeTab === 'wallet' && renderCommissionWalletSection()}
 
         {/* ─── 6. RIDES & PERFORMANCE TAB ──────────────────────────────────── */}

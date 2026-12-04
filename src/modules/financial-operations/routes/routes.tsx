@@ -10,6 +10,9 @@ import { TransactionReconciliationPage } from '../transactions/pages/Transaction
 import { FinanceAuditLogsPage } from '../audit-logs'
 import { PayoutsListPage } from '../payouts'
 import { DriverMonetizationPage } from '../monetization'
+import { DriverWalletBalancesPage } from '../monetization/pages/DriverWalletBalancesPage'
+import { CommissionLedgerPage } from '../commissions/pages/CommissionLedgerPage'
+import { GstLedgerPage } from '../gst/pages/GstLedgerPage'
 
 export const FinancialOperationsRoutes: React.FC = () => {
   return (
@@ -38,6 +41,11 @@ export const FinancialOperationsRoutes: React.FC = () => {
 
       {/* Driver Commission Wallets, Recovery & Subscriptions */}
       <Route path="monetization" element={<DriverMonetizationPage />} />
+      <Route path="driver-wallets" element={<DriverWalletBalancesPage />} />
+
+      {/* Ledger Breakdown Views */}
+      <Route path="commissions" element={<CommissionLedgerPage />} />
+      <Route path="gst" element={<GstLedgerPage />} />
 
       {/* Disputes sub-module */}
       <Route path="disputes" element={<DisputesListPage />} />

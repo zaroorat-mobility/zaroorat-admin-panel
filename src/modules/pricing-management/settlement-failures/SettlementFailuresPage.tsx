@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Eye,
@@ -12,7 +12,11 @@ import { Modal } from '@/shared/components/ui/Modal'
 import { Button } from '@/shared/components/ui/Button'
 import { Input } from '@/shared/components/ui/Input'
 import {
+  ExecutiveDateInput,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
   ExecutivePageHeader,
+  ExecutiveSearchInput,
   PillTabs,
   SectionCard,
   EXECUTIVE_PAGE_WRAPPER_CLASS,
@@ -36,6 +40,10 @@ type FailureStatusTab = 'OPEN' | 'RECOVERED' | 'WAIVED'
 export const SettlementFailuresPage: React.FC = () => {
   const toast = useToast()
   const [statusFilter, setStatusFilter] = useState<FailureStatusTab>('OPEN')
+  const [search, setSearch] = useState('')
+  const [kindFilter, setKindFilter] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [waiveTarget, setWaiveTarget] = useState<SettlementFailureDto | null>(null)
   const [waiveReason, setWaiveReason] = useState('')
   const [confirmWaiveOpen, setConfirmWaiveOpen] = useState(false)
@@ -61,6 +69,30 @@ export const SettlementFailuresPage: React.FC = () => {
   const sweepMutation = useSweepStaleReservations()
 
   const failures = failuresPage?.data ?? []
+
+  const kindOptions = useMemo(() => {
+    const kinds = Array.from(new Set(failures.map((f) => f.kind).filter(Boolean))).sort()
+    return [
+      { value: 'all', label: 'All failure kinds' },
+      ...kinds.map((k) => ({ value: k, label: k })),
+    ]
+  }, [failures])
+
+  const filteredFailures = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return failures.filter((f) => {
+      if (kindFilter !== 'all' && f.kind !== kindFilter) return false
+      if (dateFrom && f.createdAt.slice(0, 10) < dateFrom) return false
+      if (dateTo && f.createdAt.slice(0, 10) > dateTo) return false
+      if (q) {
+        const hay = `${f.rideId} ${f.driverId} ${f.kind}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [dateFrom, dateTo, failures, kindFilter, search])
+
+  const hasFilters = Boolean(search.trim() || kindFilter !== 'all' || dateFrom || dateTo)
 
   const handleRefresh = async () => {
     await Promise.allSettled([refetch(), refetchRecon()])
@@ -224,23 +256,64 @@ export const SettlementFailuresPage: React.FC = () => {
         onChange={(id) => setStatusFilter(id as FailureStatusTab)}
       />
 
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch('')
+          setKindFilter('all')
+          setDateFrom('')
+          setDateTo('')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by Ride ID, Driver ID, or failure kind..."
+          className="lg:col-span-5"
+        />
+        <ExecutiveFilterSelect
+          label="Failure Kind"
+          value={kindFilter}
+          onChange={setKindFilter}
+          options={kindOptions}
+          className="lg:col-span-3"
+        />
+        <ExecutiveDateInput
+          label="From Date"
+          placeholder="Start date"
+          value={dateFrom}
+          onChange={setDateFrom}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="To Date"
+          placeholder="End date"
+          value={dateTo}
+          onChange={setDateTo}
+          className="lg:col-span-2"
+        />
+      </ExecutiveFilterBar>
+
       <SectionCard
         title="Settlement Failure Queue"
         description="Audit and recover pending commission or GST settlement debits"
-        count={failures.length}
+        count={filteredFailures.length}
         bodyClassName="p-4 sm:p-5"
       >
         {isLoading ? (
           <div className="py-10 text-center text-xs text-slate-400">
             Loading settlement failures...
           </div>
-        ) : failures.length === 0 ? (
+        ) : filteredFailures.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-400">
-            No {statusFilter.toLowerCase()} settlement failures found.
+            {hasFilters
+              ? 'No settlement failures match the selected filters.'
+              : `No ${statusFilter.toLowerCase()} settlement failures found.`}
           </div>
         ) : (
           <div className="space-y-2.5">
-            {failures.map((f) => (
+            {filteredFailures.map((f) => (
               <div
                 key={f.id}
                 onClick={() => setDetailFailure(f)}

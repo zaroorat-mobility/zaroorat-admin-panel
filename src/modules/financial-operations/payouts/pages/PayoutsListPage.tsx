@@ -3,12 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import {
   FinanceFilterBar,
   FinancePageHeader,
   FinancePillTabs,
   FinanceSearchInput,
   FinanceSectionCard,
+  FinanceServerPagination,
   FinanceStatusPill,
   FINANCE_OUTLINE_BTN_CLASS,
   FINANCE_PAGE_WRAPPER_CLASS,
@@ -35,8 +38,14 @@ export const PayoutsListPage: React.FC = () => {
   const [searchParams] = useSearchParams()
   const initialStatus = searchParams.get('status') || 'all'
 
+  const user = useAuthStore((s) => s.user)
+  const canExecutePayouts =
+    hasPermission(user, 'finance:execute') || hasPermission(user, 'payouts:execute')
+
   const [statusFilter, setStatusFilter] = useState(initialStatus)
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
   const [isInitiateOpen, setIsInitiateOpen] = useState(false)
@@ -55,8 +64,8 @@ export const PayoutsListPage: React.FC = () => {
   const { data: res, isLoading, isFetching, isError, refetch } = usePayouts({
     status: statusFilter,
     search: search.trim() || undefined,
-    limit: 100,
-    page: 1,
+    limit,
+    page,
   })
   const rows = res?.data ?? []
 
@@ -203,7 +212,7 @@ export const PayoutsListPage: React.FC = () => {
         const bankLabel = row.bankAccount
           ? `${row.bankAccount.bankName ?? 'Bank'} ••••${row.bankAccount.last4 ?? 'XXXX'} (${row.bankAccount.ifscCode ?? ''})`
           : undefined
-        if (row.status === 'INITIATED') {
+        if (row.status === 'INITIATED' && canExecutePayouts) {
           return (
             <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
               <button
@@ -269,14 +278,16 @@ export const PayoutsListPage: React.FC = () => {
               <Landmark className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
               <span>View Settlements</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setIsInitiateOpen(true)}
-              className={FINANCE_PRIMARY_BTN_CLASS}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Record New Payout</span>
-            </button>
+            {canExecutePayouts && (
+              <button
+                type="button"
+                onClick={() => setIsInitiateOpen(true)}
+                className={FINANCE_PRIMARY_BTN_CLASS}
+              >
+                <Plus className="w-4 h-4" />
+                <span>Record New Payout</span>
+              </button>
+            )}
           </>
         }
       />
@@ -316,18 +327,34 @@ export const PayoutsListPage: React.FC = () => {
         />
       </InfoCardGrid>
 
-      <FinancePillTabs tabs={tabs} activeTab={statusFilter} onChange={setStatusFilter} />
+      <FinancePillTabs
+        tabs={tabs}
+        activeTab={statusFilter}
+        onChange={(next) => {
+          setStatusFilter(next)
+          setPage(1)
+        }}
+      />
 
       <FinanceSectionCard
-        title={`DRIVER PAYOUTS (${rows.length})`}
+        title={`DRIVER PAYOUTS (${res?.meta?.totalCount ?? rows.length})`}
         subtitle="Use Confirm UTR after completing the bank transfer, or go to Settlements to pay directly from a driver batch."
         icon={<Landmark className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
         <div className="p-4 border-b border-slate-100 dark:border-slate-800">
-          <FinanceFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+          <FinanceFilterBar
+            hasActiveFilters={Boolean(search.trim())}
+            onReset={() => {
+              setSearch('')
+              setPage(1)
+            }}
+          >
             <FinanceSearchInput
               value={search}
-              onChange={setSearch}
+              onChange={(val) => {
+                setSearch(val)
+                setPage(1)
+              }}
               placeholder="Search by driver name, code, phone, or UTR reference..."
               className="lg:col-span-12"
             />
@@ -343,6 +370,7 @@ export const PayoutsListPage: React.FC = () => {
           onRetry={() => void refetch()}
           selectable={false}
           hideToolbar={true}
+          hidePagination={true}
           className="border-0 shadow-none rounded-none bg-transparent"
           resultLabel="payouts"
           emptyState={{
@@ -350,6 +378,16 @@ export const PayoutsListPage: React.FC = () => {
             description: 'Open any Settlement Batch to initiate driver payouts, or adjust your filter.',
           }}
         />
+        {res?.meta && (
+          <FinanceServerPagination
+            currentPage={res.meta.currentPage}
+            totalPages={res.meta.totalPages}
+            totalCount={res.meta.totalCount}
+            pageSize={res.meta.pageSize}
+            label="payouts"
+            onPageChange={setPage}
+          />
+        )}
       </FinanceSectionCard>
 
       <InitiatePayoutModal isOpen={isInitiateOpen} onClose={() => setIsInitiateOpen(false)} />

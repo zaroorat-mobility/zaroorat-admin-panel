@@ -1153,6 +1153,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       expiryDate={doc.expiryDate}
                       isExpired={doc.isExpired}
                       uploaded={doc.uploaded}
@@ -1196,6 +1199,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       expiryDate={doc.expiryDate}
                       isExpired={doc.isExpired}
                       uploaded={doc.uploaded}
@@ -1547,6 +1553,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       isExpired={doc.isExpired}
                       variant="compact"
                       onClick={() => setSelectedDocument(doc)}
@@ -1582,6 +1591,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       isExpired={doc.isExpired}
                       variant="compact"
                       onClick={() => setSelectedDocument(doc)}

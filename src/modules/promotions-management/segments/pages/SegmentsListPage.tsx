@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
+  AlertCircle,
   CheckCircle2,
   Edit2,
   Eye,
@@ -14,6 +15,7 @@ import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Pagination } from '@/shared/components/Pagination'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
@@ -30,10 +32,11 @@ import {
   type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
+import { hasPermission, hasRole } from '@/infrastructure/permissions'
 import {
   SegmentDetailsModal,
   SegmentFormModal,
+  extractPromoApiError,
   formatSegmentRulesSummary,
   type MultiCheckOption,
 } from '../../components'
@@ -49,21 +52,29 @@ import type { AudienceSegment, SegmentInput } from '../../types'
 type SegmentTab = 'all' | 'dynamic' | 'static'
 
 export const SegmentsListPage: React.FC = () => {
-  const canWrite = hasPermission(useAuthStore((s) => s.user), 'campaigns:write')
+  const user = useAuthStore((s) => s.user)
+  const canWrite = hasPermission(user, 'campaigns:write')
+  const isSuperAdmin = hasRole(user, ['system_admin'])
 
   const [activeTab, setActiveTab] = useState<SegmentTab>('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const [formModalOpen, setFormModalOpen] = useState(false)
   const [editingSegment, setEditingSegment] = useState<AudienceSegment | null>(null)
   const [detailSegment, setDetailSegment] = useState<AudienceSegment | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AudienceSegment | null>(null)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
     null,
   )
 
-  const { data, isLoading, isFetching, isError, refetch } = useSegments()
+  const { data, isLoading, isFetching, isError, refetch } = useSegments({
+    page,
+    limit: 25,
+    ...(search.trim() ? { search: search.trim() } : {}),
+  })
   const { data: cities } = useCities()
   const { data: vehicleTypes } = useQuery({
     queryKey: ['vehicle-types'],
@@ -80,6 +91,7 @@ export const SegmentsListPage: React.FC = () => {
   const remove = useDeleteSegment()
 
   const rows = data?.data ?? []
+  const meta = data?.meta
 
   const handleRefresh = async () => {
     await refetch()
@@ -88,8 +100,8 @@ export const SegmentsListPage: React.FC = () => {
 
   const dynamicCount = useMemo(() => rows.filter((r) => r.isDynamic).length, [rows])
   const staticCount = rows.length - dynamicCount
-  const firstRideCount = useMemo(
-    () => rows.filter((r) => Boolean(r.rules?.firstRideOnly)).length,
+  const rideLimitedCount = useMemo(
+    () => rows.filter((r) => Boolean(r.rules?.maxEligibleRides ?? r.rules?.firstRideOnly)).length,
     [rows],
   )
   const totalReach = useMemo(
@@ -151,6 +163,7 @@ export const SegmentsListPage: React.FC = () => {
   const handleConfirmDelete = () => {
     if (!deleteTarget) return
     const target = deleteTarget
+    setErrorNotice(null)
     remove.mutate(target.id, {
       onSuccess: () => {
         setDeleteTarget(null)
@@ -159,6 +172,10 @@ export const SegmentsListPage: React.FC = () => {
           message: `Audience segment "${target.name}" (${target.code}) was removed.`,
         })
         void handleRefresh()
+      },
+      onError: (err: unknown) => {
+        setDeleteTarget(null)
+        setErrorNotice(extractPromoApiError(err, 'Could not delete audience segment.'))
       },
     })
   }
@@ -232,7 +249,7 @@ export const SegmentsListPage: React.FC = () => {
             onClick: () => setDetailSegment(row),
           },
         ]
-        if (canWrite) {
+        if (isSuperAdmin) {
           dropActions.push({
             label: 'Edit Segment',
             icon: <Edit2 className="h-3.5 w-3.5" />,
@@ -275,7 +292,7 @@ export const SegmentsListPage: React.FC = () => {
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
       <ExecutivePageHeader
         title="Audience Segments"
-        description="Define targeted rider cohorts by operating city, vehicle class, and first-ride rules."
+        description="Define targeted rider cohorts by operating city, vehicle class, and eligible ride limits."
         lastUpdated={lastUpdated}
         onRefresh={() => void handleRefresh()}
         isRefreshing={isFetching}
@@ -314,12 +331,12 @@ export const SegmentsListPage: React.FC = () => {
           subtitle="Evaluated live by rules"
         />
         <InfoCard
-          label="First-Ride Segments"
-          value={firstRideCount}
+          label="Ride-Limited Segments"
+          value={rideLimitedCount}
           icon={Sparkles}
           variant="blue"
           loading={isLoading}
-          subtitle="New user acquisition cohorts"
+          subtitle="Cohorts capped by trip count"
         />
         <InfoCard
           label="Estimated Total Reach"
@@ -337,18 +354,46 @@ export const SegmentsListPage: React.FC = () => {
         onChange={(id) => setActiveTab(id as SegmentTab)}
       />
 
-      <ExecutiveFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+      <ExecutiveFilterBar
+        hasActiveFilters={Boolean(search.trim())}
+        onReset={() => {
+          setSearch('')
+          setPage(1)
+        }}
+      >
         <ExecutiveSearchInput
           label="Search Segments"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search segment code, name, or description..."
           className="lg:col-span-12"
         />
       </ExecutiveFilterBar>
 
+      {errorNotice && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setErrorNotice(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <SectionCard
-        title={`AUDIENCE SEGMENTS (${filteredRows.length})`}
+        title={`AUDIENCE SEGMENTS (${meta?.totalCount ?? filteredRows.length})`}
         subtitle="Click any row to inspect city/vehicle rule predicates or modify targeting."
         icon={<Users className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -364,8 +409,17 @@ export const SegmentsListPage: React.FC = () => {
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailSegment(row)}
           resultLabel="segments"
-          pageSizeOptions={[5, 10, 25, 50]}
+          pageSizeOptions={[25, 50]}
         />
+        {meta && meta.totalPages > 1 && (
+          <Pagination
+            currentPage={meta.currentPage}
+            totalPages={meta.totalPages}
+            pageSize={meta.pageSize}
+            totalCount={meta.totalCount}
+            onPageChange={setPage}
+          />
+        )}
       </SectionCard>
 
       <SegmentFormModal
@@ -383,7 +437,10 @@ export const SegmentsListPage: React.FC = () => {
 
       <SegmentDetailsModal
         segment={detailSegment}
-        canWrite={canWrite}
+        vehicleLabelMap={Object.fromEntries(
+          (vehicleTypes ?? []).map((vt) => [vt.id, `${vt.code} — ${vt.name}`]),
+        )}
+        canWrite={isSuperAdmin}
         onClose={() => setDetailSegment(null)}
         onEdit={(seg) => {
           setEditingSegment(seg)

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertCircle,
   Calendar,
@@ -7,6 +8,7 @@ import {
   Eye,
   FileText,
   LifeBuoy,
+  RefreshCw,
   ShieldAlert,
   Tag,
   User,
@@ -24,6 +26,7 @@ import {
   type DetailsBadge,
 } from '@/shared/components/executive'
 import { useCreateComplaint } from '../../hooks'
+import { OperationsService } from '../../services'
 import type {
   Complaint,
   ComplaintCategory,
@@ -51,20 +54,37 @@ export function useCreateComplaintForm({
   onSuccess,
 }: UseCreateComplaintFormOptions = {}) {
   const { mutate: createTicket, isPending } = useCreateComplaint()
+  const submittingRef = useRef(false)
 
   const [category, setCategory] = useState<ComplaintCategory>('Driver Behaviour')
   const [priority, setPriority] = useState<ComplaintPriority>('medium')
   const [raisedBy, setRaisedBy] = useState<'rider' | 'driver' | 'admin'>(initialRaisedBy)
   const [raisedByName, setRaisedByName] = useState(initialRaisedByName)
+  const [userPhoneNumber, setUserPhoneNumber] = useState('')
   const [rideId, setRideId] = useState(initialRideId)
   const [description, setDescription] = useState('')
   const [error, setError] = useState('')
 
+  const trimmedRideRef = rideId.trim()
+  const shouldLookupRide = trimmedRideRef.length >= 3
+  const {
+    data: verifiedRide,
+    isLoading: isLoadingRide,
+    isError: isRideError,
+  } = useQuery({
+    queryKey: ['operations', 'complaint-ride-lookup', trimmedRideRef],
+    queryFn: () => OperationsService.getRideById(trimmedRideRef),
+    enabled: shouldLookupRide,
+    retry: false,
+  })
+
   useEffect(() => {
+    submittingRef.current = false
     setCategory('Driver Behaviour')
     setPriority('medium')
     setRaisedBy(initialRaisedBy)
     setRaisedByName(initialRaisedByName)
+    setUserPhoneNumber('')
     setRideId(initialRideId)
     setDescription('')
     setError('')
@@ -72,31 +92,51 @@ export function useCreateComplaintForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!raisedByName.trim()) {
-      setError('Raised by name is required.')
+    if (submittingRef.current || isPending) return
+
+    if (!raisedByName.trim() || raisedByName.trim().length < 2) {
+      setError('Raiser name must be at least 2 characters.')
       return
     }
-    if (!description.trim()) {
-      setError('Description is required.')
+    if (!description.trim() || description.trim().length < 3) {
+      setError('Description must be at least 3 characters.')
+      return
+    }
+    if (trimmedRideRef && isLoadingRide) {
+      setError('Verifying the associated ride reference. Please wait a moment.')
+      return
+    }
+    if (trimmedRideRef && (isRideError || !verifiedRide)) {
+      setError(`Associated ride "${trimmedRideRef}" could not be found. Verify the Ride ID or Ride Code.`)
+      return
+    }
+    if (raisedBy === 'driver' && verifiedRide && !verifiedRide.driverId && !userPhoneNumber.trim()) {
+      setError('This ride has no assigned driver. Enter the driver phone number or switch Raiser Entity.')
       return
     }
 
     setError('')
+    submittingRef.current = true
     createTicket(
       {
         category,
         priority,
         raisedBy,
         raisedByName: raisedByName.trim(),
-        rideId: rideId.trim() || undefined,
+        userPhoneNumber: userPhoneNumber.trim() || undefined,
+        rideId: verifiedRide ? verifiedRide.id : trimmedRideRef || undefined,
+        userId: verifiedRide && raisedBy !== 'driver' ? verifiedRide.riderId : undefined,
+        driverId: verifiedRide && raisedBy === 'driver' ? verifiedRide.driverId : undefined,
         description: description.trim(),
         status: 'open',
       },
       {
         onSuccess: (created) => {
+          submittingRef.current = false
           onSuccess?.(created)
         },
         onError: (err) => {
+          submittingRef.current = false
           setError(err instanceof Error ? err.message : 'Failed to log complaint ticket.')
         },
       },
@@ -112,8 +152,14 @@ export function useCreateComplaintForm({
     setRaisedBy,
     raisedByName,
     setRaisedByName,
+    userPhoneNumber,
+    setUserPhoneNumber,
     rideId,
     setRideId,
+    verifiedRide,
+    isLoadingRide,
+    isRideError,
+    shouldLookupRide,
     description,
     setDescription,
     error,
@@ -138,8 +184,14 @@ export const ComplaintFormFields: React.FC<ComplaintFormFieldsProps> = ({
   setRaisedBy,
   raisedByName,
   setRaisedByName,
+  userPhoneNumber,
+  setUserPhoneNumber,
   rideId,
   setRideId,
+  verifiedRide,
+  isLoadingRide,
+  isRideError,
+  shouldLookupRide,
   description,
   setDescription,
   error,
@@ -218,6 +270,7 @@ export const ComplaintFormFields: React.FC<ComplaintFormFieldsProps> = ({
         <input
           type="text"
           required
+          minLength={2}
           readOnly={lockRaiser}
           placeholder="e.g. Aditya Sharma"
           value={raisedByName}
@@ -227,18 +280,49 @@ export const ComplaintFormFields: React.FC<ComplaintFormFieldsProps> = ({
       </div>
     </div>
 
-    <div className="space-y-1.5">
-      <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-        Associated Ride ID (Optional)
-      </label>
-      <input
-        type="text"
-        readOnly={lockRideId}
-        placeholder="e.g. ride-101"
-        value={rideId}
-        onChange={(e) => setRideId(e.target.value)}
-        className={`${EXECUTIVE_INPUT_CLASS} font-mono`}
-      />
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="space-y-1.5">
+        <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+          Customer / Driver Phone (Optional)
+        </label>
+        <input
+          type="tel"
+          placeholder="e.g. +919876543210"
+          value={userPhoneNumber}
+          onChange={(e) => setUserPhoneNumber(e.target.value)}
+          className={`${EXECUTIVE_INPUT_CLASS} font-mono`}
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+          Associated Ride ID / Code (Optional)
+        </label>
+        <div className="relative">
+          <input
+            type="text"
+            readOnly={lockRideId}
+            placeholder="e.g. Ride Code or UUID"
+            value={rideId}
+            onChange={(e) => setRideId(e.target.value)}
+            className={`${EXECUTIVE_INPUT_CLASS} font-mono`}
+          />
+          {shouldLookupRide && isLoadingRide && (
+            <RefreshCw className="h-3.5 w-3.5 text-slate-400 absolute right-3 top-3 animate-spin" />
+          )}
+        </div>
+        {shouldLookupRide && verifiedRide && (
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+            ✓ Verified Ride: {verifiedRide.riderName} (Rider)
+            {verifiedRide.driverName ? ` · ${verifiedRide.driverName} (Driver)` : ''}
+          </p>
+        )}
+        {shouldLookupRide && isRideError && (
+          <p className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
+            ⚠ Ride not found. Check the Ride ID or Ride Code.
+          </p>
+        )}
+      </div>
     </div>
 
     <div className="space-y-1.5">
@@ -247,8 +331,9 @@ export const ComplaintFormFields: React.FC<ComplaintFormFieldsProps> = ({
       </label>
       <textarea
         required
+        minLength={3}
         rows={4}
-        placeholder="Provide customer concern, safety report, or trip issue notes..."
+        placeholder="Provide customer concern, safety report, or trip issue notes (min 3 characters)..."
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         className={EXECUTIVE_TEXTAREA_CLASS}

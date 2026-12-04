@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useRefund, useStartRefundReview } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -49,10 +51,14 @@ type RefundTab = 'overview' | 'ride' | 'dispute' | 'financials' | 'timeline' | '
 export const RefundDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canProcessRefunds =
+    hasPermission(user, 'finance:execute') || hasPermission(user, 'refunds:process_any')
   const [activeTab, setActiveTab] = useState<RefundTab>('overview')
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
   const [isReviewOpen, setIsReviewOpen] = useState(false)
   const [isProcessOpen, setIsProcessOpen] = useState(false)
+  const [actionError, setActionError] = useState('')
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
     null,
   )
@@ -61,20 +67,24 @@ export const RefundDetailsPage: React.FC = () => {
   const { mutate: startReview, isPending: isStartingReview } = useStartRefundReview()
 
   const rideId = request?.rideId || ''
-  const { data: ride } = useQuery({
+  const { data: ride, isError: isRideError } = useQuery({
     queryKey: ['financial', 'refund-ride-details', rideId],
     queryFn: () => OperationsService.getRideById(rideId),
     enabled: !!rideId,
   })
 
   const disputeId = request?.disputeId || ''
-  const { data: dispute } = useQuery({
+  const { data: dispute, isError: isDisputeError } = useQuery({
     queryKey: ['financial', 'refund-dispute-details', disputeId],
     queryFn: () => FinancialService.getDisputeById(disputeId),
     enabled: !!disputeId,
   })
 
-  const { data: auditsRes, refetch: refetchAudits } = useQuery({
+  const {
+    data: auditsRes,
+    isError: isAuditsError,
+    refetch: refetchAudits,
+  } = useQuery({
     queryKey: ['financial', 'refund-audits', id],
     queryFn: () => AuditLogService.getAuditLogs({ search: id }),
     enabled: !!id,
@@ -118,12 +128,24 @@ export const RefundDetailsPage: React.FC = () => {
   }
 
   const handleStartReview = () => {
+    setActionError('')
     startReview(
       { id: request.id },
       {
         onSuccess: () => {
           void refetch()
           setIsReviewOpen(true)
+        },
+        onError: (err) => {
+          const maybe = err as {
+            response?: { data?: { error?: { message?: string }; message?: string } }
+            message?: string
+          }
+          setActionError(
+            maybe?.response?.data?.error?.message ||
+              maybe?.response?.data?.message ||
+              (err instanceof Error ? err.message : 'Failed to start review.'),
+          )
         },
       },
     )
@@ -151,7 +173,7 @@ export const RefundDetailsPage: React.FC = () => {
         isRefreshing={isFetching}
         actions={
           <>
-            {request.status === 'requested' && (
+            {canProcessRefunds && request.status === 'requested' && (
               <button
                 type="button"
                 onClick={handleStartReview}
@@ -163,7 +185,7 @@ export const RefundDetailsPage: React.FC = () => {
               </button>
             )}
 
-            {request.status === 'under_review' && (
+            {canProcessRefunds && request.status === 'under_review' && (
               <button
                 type="button"
                 onClick={() => setIsReviewOpen(true)}
@@ -174,19 +196,30 @@ export const RefundDetailsPage: React.FC = () => {
               </button>
             )}
 
-            {['approved', 'processing'].includes(request.status) && (
+            {canProcessRefunds && ['approved', 'processing', 'failed'].includes(request.status) && (
               <button
                 type="button"
                 onClick={() => setIsProcessOpen(true)}
                 className="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
                 <CreditCard className="w-4 h-4" />
-                <span>Process Settlement Payout</span>
+                <span>
+                  {request.status === 'failed' ? 'Retry Settlement Payout' : 'Process Settlement Payout'}
+                </span>
               </button>
             )}
           </>
         }
       />
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {actionError}
+        </div>
+      )}
 
       <RefundAmountCard
         requestedAmount={request.requestedAmount}
@@ -242,12 +275,12 @@ export const RefundDetailsPage: React.FC = () => {
                   <FinanceSpecRow label="Rider / Passenger" value={request.riderName} />
                   <FinanceSpecRow
                     label="Approval Level"
-                    value={`${request.approvalLevel.toUpperCase()} tier`}
+                    value={request.approvalLevel ? `${request.approvalLevel.toUpperCase()} tier` : '—'}
                     valueClassName="font-mono"
                   />
                   <FinanceSpecRow
                     label="Origin Source"
-                    value={formatStatusLabel(request.refundSource)}
+                    value={request.refundSource ? formatStatusLabel(request.refundSource) : '—'}
                   />
                 </FinanceSpecList>
               </div>
@@ -306,6 +339,10 @@ export const RefundDetailsPage: React.FC = () => {
                     />
                   </FinanceSpecList>
                 </div>
+              ) : isRideError ? (
+                <div className="text-rose-500 text-xs py-6 text-center">
+                  Failed to load linked ride details.
+                </div>
               ) : (
                 <div className="text-slate-400 text-xs py-6 text-center">No ride is linked.</div>
               )}
@@ -357,6 +394,10 @@ export const RefundDetailsPage: React.FC = () => {
                     <FinanceSpecRow label="Reason Summary" value={dispute.reason} />
                   </FinanceSpecList>
                 </div>
+              ) : isDisputeError ? (
+                <div className="text-rose-500 text-xs py-6 text-center">
+                  Failed to load associated payment dispute ticket.
+                </div>
               ) : (
                 <div className="text-slate-400 text-xs py-6 text-center">
                   No associated payment dispute ticket.
@@ -387,7 +428,11 @@ export const RefundDetailsPage: React.FC = () => {
               icon={<History className="w-[18px] h-[18px]" />}
               bodyClassName="p-4 sm:p-5"
             >
-              {linkedAudits.length === 0 ? (
+              {isAuditsError ? (
+                <div className="text-rose-500 text-xs py-6 text-center">
+                  Failed to load audit trail entries.
+                </div>
+              ) : linkedAudits.length === 0 ? (
                 <div className="text-slate-400 text-xs py-6 text-center">
                   No specific audit trail entries for this refund request.
                 </div>

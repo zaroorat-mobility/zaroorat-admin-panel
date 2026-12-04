@@ -1,13 +1,18 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { Button } from '@/shared/components/ui/Button'
 import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
   ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
   SectionCard,
   EXECUTIVE_PAGE_WRAPPER_CLASS,
   formatExecutiveTimestamp,
+  type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -16,10 +21,17 @@ import type { CityListItem } from '../types'
 import { Plus, Edit2 } from 'lucide-react'
 import { CreateCityModal } from '../components/CreateCityModal'
 
+type CityTab = 'all' | 'active' | 'inactive'
+
 export const CitiesListPage: React.FC = () => {
   const user = useAuthStore((s) => s.user)
   const canWrite = hasPermission(user, 'geography:write')
   const { data = [], isLoading, isFetching, refetch } = useCities()
+  const [tab, setTab] = useState<CityTab>('all')
+  const [search, setSearch] = useState('')
+  const [stateFilter, setStateFilter] = useState('all')
+  const [boundaryFilter, setBoundaryFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedCityId, setSelectedCityId] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
@@ -29,6 +41,51 @@ export const CitiesListPage: React.FC = () => {
     await refetch()
     setLastUpdated(formatExecutiveTimestamp())
   }
+
+  const stateOptions = useMemo(() => {
+    const names = Array.from(
+      new Set(data.map((c) => c.state).filter((s): s is string => Boolean(s && s.trim()))),
+    ).sort()
+    return [
+      { value: 'all', label: 'All states / UTs' },
+      ...names.map((name) => ({ value: name, label: name })),
+    ]
+  }, [data])
+
+  const tabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Cities', count: data.length },
+      { id: 'active', label: 'Active', count: data.filter((c) => c.isActive).length },
+      { id: 'inactive', label: 'Inactive', count: data.filter((c) => !c.isActive).length },
+    ],
+    [data],
+  )
+
+  const filteredData = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return data.filter((c) => {
+      if (tab === 'active' && !c.isActive) return false
+      if (tab === 'inactive' && c.isActive) return false
+      if (statusFilter === 'active' && !c.isActive) return false
+      if (statusFilter === 'inactive' && c.isActive) return false
+      if (stateFilter !== 'all' && c.state !== stateFilter) return false
+      if (boundaryFilter === 'configured' && !c.hasBoundary) return false
+      if (boundaryFilter === 'none' && c.hasBoundary) return false
+      if (q) {
+        const hay = `${c.name} ${c.code} ${c.state ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [boundaryFilter, data, search, stateFilter, statusFilter, tab])
+
+  const hasFilters = Boolean(
+    search.trim() ||
+      stateFilter !== 'all' ||
+      boundaryFilter !== 'all' ||
+      statusFilter !== 'all' ||
+      tab !== 'all',
+  )
 
   const columns: DataTableColumn<CityListItem>[] = [
     {
@@ -127,15 +184,67 @@ export const CitiesListPage: React.FC = () => {
         }
       />
 
+      <PillTabs tabs={tabs} activeTab={tab} onChange={(id) => setTab(id as CityTab)} />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setTab('all')
+          setSearch('')
+          setStateFilter('all')
+          setBoundaryFilter('all')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by city name, code, or state..."
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="State / UT"
+          value={stateFilter}
+          onChange={setStateFilter}
+          options={stateOptions}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="Boundary"
+          value={boundaryFilter}
+          onChange={setBoundaryFilter}
+          options={[
+            { value: 'all', label: 'All boundaries' },
+            { value: 'configured', label: 'Configured' },
+            { value: 'none', label: 'No boundary' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-2"
+        />
+      </ExecutiveFilterBar>
+
       <SectionCard
         title="Operational Cities"
         description="Configured service cities, boundary polygons, and active zone counts"
-        count={data.length}
+        count={filteredData.length}
       >
         <DataTable
           columns={columns}
-          data={data}
+          data={filteredData}
           isLoading={isLoading}
+          hideToolbar
+          emptyMessage="No cities match the selected filters."
           onRowClick={(row) => setSelectedCityId(row.id)}
         />
       </SectionCard>

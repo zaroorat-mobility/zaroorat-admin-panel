@@ -15,6 +15,7 @@ const STATUS_TONE: Record<RefundStatus, FinancePillTone> = {
   under_review: 'amber',
   approved: 'purple',
   processing: 'indigo',
+  failed: 'rose',
   completed: 'emerald',
   rejected: 'rose',
 }

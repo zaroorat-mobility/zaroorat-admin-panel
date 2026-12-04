@@ -43,15 +43,13 @@ interface MapCapabilityRow {
   tone: 'blue' | 'emerald' | 'slate'
 }
 
-const GOOGLE_CAPABILITIES = [
-  'Places Autocomplete',
-  'Place Details Lookup',
-  'Forward Geocoding',
-  'Reverse Geocoding',
-  'Directions & Route Polyline',
-  'Distance Matrix',
-  'Snap to Road',
-]
+function formatMapCapabilityLabel(cap: string): string {
+  return cap
+    .toLowerCase()
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
 
 export const MapSettingsPage: React.FC = () => {
   const { user } = useAuthStore()
@@ -138,6 +136,7 @@ export const MapSettingsPage: React.FC = () => {
   const credentialRows: MapCredentialRow[] = useMemo(() => {
     if (!currentDraft || !data) return []
     const configured = Boolean(data.providers.google?.configured)
+    const clientSdkConfigured = Boolean(data.providers.google?.clientSdkConfigured)
     return [
       {
         id: 'apiKey',
@@ -150,7 +149,7 @@ export const MapSettingsPage: React.FC = () => {
         id: 'clientSdkKey',
         label: 'Client SDK Key (Browser)',
         description: 'HTTP-referrer-restricted publishable key for web map tiles',
-        value: configured ? 'Write-only (stored)' : 'Not configured',
+        value: clientSdkConfigured ? 'Write-only (stored)' : 'Not configured',
       },
       {
         id: 'baseUrl',
@@ -161,46 +160,52 @@ export const MapSettingsPage: React.FC = () => {
     ]
   }, [currentDraft, data])
 
-  const capabilityRows: MapCapabilityRow[] = useMemo(
-    () => [
+  const apiCapabilities = useMemo(
+    () => data?.providers.google?.capabilities ?? [],
+    [data?.providers.google?.capabilities],
+  )
+
+  const capabilityRows: MapCapabilityRow[] = useMemo(() => {
+    if (!data) return []
+    const googleEnabled = Boolean(data.providers.google?.enabled)
+    return [
       {
         id: 'policy-engine',
-        label: 'Active Provider Policy',
+        label: 'Primary Provider',
         category: 'Policy',
-        status: 'Google Maps Exclusive',
+        status: data.primaryProvider.toUpperCase(),
         tone: 'blue',
       },
       {
-        id: 'policy-attribution',
-        label: 'Attribution',
+        id: 'policy-state',
+        label: 'Provider Status',
         category: 'Policy',
-        status: '© Google',
-        tone: 'slate',
+        status: googleEnabled ? 'Enabled' : 'Disabled',
+        tone: googleEnabled ? 'emerald' : 'slate',
       },
       {
-        id: 'policy-fallback',
-        label: 'Fallback Policy',
+        id: 'policy-version',
+        label: 'Settings Version',
         category: 'Policy',
-        status: 'Single Engine',
+        status: `v${data.version}`,
         tone: 'slate',
       },
-      ...GOOGLE_CAPABILITIES.map((cap, idx) => ({
-        id: `cap-${idx}`,
-        label: cap,
+      ...apiCapabilities.map((cap) => ({
+        id: `cap-${cap}`,
+        label: formatMapCapabilityLabel(cap),
         category: 'GIS API',
         status: 'Supported',
         tone: 'emerald' as const,
       })),
-    ],
-    [],
-  )
+    ]
+  }, [apiCapabilities, data])
 
   if (isLoading) return <SettingsLoading />
   if (isError || !data || !currentDraft) return <SettingsError />
 
   const leftNavItems: SettingsSectionRailItem<MapSection>[] = [
     { id: 'credentials', label: 'Google Maps Keys', icon: KeyRound, count: credentialRows.length },
-    { id: 'capabilities', label: 'Capabilities & Policy', icon: ShieldCheck, count: GOOGLE_CAPABILITIES.length },
+    { id: 'capabilities', label: 'Capabilities & Policy', icon: ShieldCheck, count: capabilityRows.length },
     { id: 'diagnostics', label: 'Probe & Geocode Test', icon: Activity },
   ]
 

@@ -1,4 +1,21 @@
-import type { BaseEntity } from '@/shared/types'
+import type { BaseEntity, PaginatedResponse } from '@/shared/types'
+
+export interface OverviewDateFilterParams {
+  startDate?: string
+  endDate?: string
+}
+
+export interface DriverListCounts {
+  all: number
+  active: number
+  offline: number
+  suspended: number
+  blocked: number
+}
+
+export interface DriverListResponse extends PaginatedResponse<DriverEntity> {
+  counts?: DriverListCounts
+}
 
 // ─── Application Domain ────────────────────────────────────────────────────
 
@@ -52,6 +69,7 @@ export type DocType =
   | 'puc'
   | 'pollution'
   | 'fitness'
+  | 'police_verification'
 
 export interface DriverKycDocument {
   id: string
@@ -104,6 +122,8 @@ export interface VehicleInfo {
   manufacturingYear?: number
   rcNumber?: string
   rcUrl?: string
+  rcExpiry?: string
+  vehicleTypeId?: string
   insuranceNo?: string
   insuranceExpiry?: string
   insuranceUrl?: string
@@ -187,6 +207,10 @@ export interface DriverApplicationDetails extends DriverApplicationEntity {
   // Extended personal
   emergencyContactName?: string
   emergencyContactNumber?: string
+  emergencyContactRelationship?: string
+  alternatePhone?: string
+  bloodGroup?: string
+  drivingExperienceYears?: number
   preferredLanguage?: string
   referralCode?: string
 

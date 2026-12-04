@@ -1,4 +1,5 @@
 import React, { type ReactNode } from "react";
+import { ArrowRight } from "lucide-react";
 import { cn } from "@/shared/utils";
 
 export type InfoCardVariant =
@@ -27,6 +28,7 @@ export interface InfoCardProps {
   className?: string;
   loading?: boolean;
   onClick?: () => void;
+  clickHint?: string | boolean;
 }
 
 const BADGE_BG_MAP: Record<string, string> = {
@@ -56,6 +58,7 @@ export function InfoCard({
   className = "",
   loading = false,
   onClick,
+  clickHint,
 }: InfoCardProps) {
   const displayLabel = label ?? title ?? "";
   const normalizedVariant =
@@ -76,12 +79,27 @@ export function InfoCard({
       ? React.createElement(icon as React.ElementType, { className: "w-5 h-5 text-white" })
       : icon;
 
+  const showClickHint = Boolean(onClick && clickHint);
+  const clickHintText = typeof clickHint === "string" ? clickHint : "Click to View";
+
   return (
     <div
       onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       className={cn(
         "bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between text-left select-none transition-all duration-200 hover:shadow-md",
-        onClick && "cursor-pointer hover:border-slate-300 dark:hover:border-slate-700",
+        onClick && "cursor-pointer hover:border-[#1F2B6D]/40 dark:hover:border-blue-500/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F2B6D]",
         className
       )}
     >
@@ -107,21 +125,29 @@ export function InfoCard({
         </div>
       </div>
 
-      {(subtitle || trend) && (
-        <div className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      {(subtitle || trend || showClickHint) && (
+        <div className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
           {loading ? (
             <span className="inline-block h-3 w-24 bg-slate-200 dark:bg-slate-800 rounded animate-pulse" />
           ) : (
             <>
-              <span>{subtitle}</span>
-              {trend && (
-                <span className={cn(
-                  "font-semibold flex items-center gap-0.5",
-                  trendDirection === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
-                )}>
-                  {trendDirection === 'up' ? '↗' : '↘'} {trend}
-                </span>
-              )}
+              <span className="truncate">{subtitle}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {trend && (
+                  <span className={cn(
+                    "font-semibold flex items-center gap-0.5",
+                    trendDirection === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
+                  )}>
+                    {trendDirection === 'up' ? '↗' : '↘'} {trend}
+                  </span>
+                )}
+                {showClickHint && (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#1F2B6D] dark:text-blue-400">
+                    <span>{clickHintText}</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </span>
+                )}
+              </div>
             </>
           )}
         </div>

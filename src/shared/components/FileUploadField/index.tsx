@@ -17,6 +17,7 @@ export interface FileUploadFieldProps {
   variant?: 'avatar' | 'document'
   accept?: string
   onPreview?: (url: string, title: string) => void
+  onFileMetaChange?: (meta: { contentType: string | null; isPdf: boolean }) => void
 }
 
 const DEFAULT_ACCEPT: Record<FilePurpose, string> = {
@@ -38,21 +39,53 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
   variant = 'document',
   accept,
   onPreview,
+  onFileMetaChange,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  const { url: previewUrl, loading: previewLoading, isPdf } = useFileReadUrl(value)
+  const [thumbError, setThumbError] = useState(false)
+  const { url: previewUrl, loading: previewLoading, contentType, isPdf } = useFileReadUrl(value)
+  const metaCallbackRef = useRef(onFileMetaChange)
+  metaCallbackRef.current = onFileMetaChange
+
+  React.useEffect(() => {
+    setThumbError(false)
+  }, [value, previewUrl])
+
+  React.useEffect(() => {
+    if (!value) {
+      metaCallbackRef.current?.({ contentType: null, isPdf: false })
+      return
+    }
+    if (!previewLoading && (contentType !== null || isPdf)) {
+      metaCallbackRef.current?.({ contentType, isPdf })
+    }
+  }, [value, previewLoading, contentType, isPdf])
+
+  const imageOnlyPurpose =
+    purpose === 'PROFILE_IMAGE' || purpose === 'VEHICLE_IMAGE' || purpose === 'PROMO_BANNER'
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
 
+    const fileIsPdf =
+      file.type.toLowerCase() === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+    if (imageOnlyPurpose && fileIsPdf) {
+      setUploadError('Only JPG, PNG, or WEBP images are allowed (PDF is not accepted)')
+      return
+    }
+
     setUploading(true)
     setUploadError(null)
     try {
       const { fileId } = await uploadFile(file, purpose)
+      metaCallbackRef.current?.({
+        contentType: file.type || (fileIsPdf ? 'application/pdf' : null),
+        isPdf: fileIsPdf,
+      })
       onChange(fileId)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed')
@@ -62,6 +95,7 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
   }
 
   const handleClear = () => {
+    metaCallbackRef.current?.({ contentType: null, isPdf: false })
     onChange('')
     setUploadError(null)
   }
@@ -83,8 +117,13 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
           variant === 'avatar' ? 'p-3' : 'p-3.5',
         )}
       >
-        <div className={cn('flex items-center gap-3', variant === 'avatar' ? 'flex-row' : 'justify-between')}>
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div
+          className={cn(
+            'flex items-center gap-3',
+            variant === 'avatar' ? 'flex-row' : 'flex-wrap justify-between',
+          )}
+        >
+          <div className="flex items-center gap-3 min-w-[140px] flex-1">
             <div
               className={cn(
                 'rounded-lg overflow-hidden bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center shrink-0',
@@ -95,8 +134,13 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
                 <Loader2 className="h-4 w-4 animate-spin text-[#1F2B6D] dark:text-blue-400" />
               ) : isPdf ? (
                 <FileText className="h-5 w-5 text-[#1F2B6D] dark:text-blue-400" />
-              ) : previewUrl ? (
-                <img src={previewUrl} alt={label} className="h-full w-full object-cover" />
+              ) : previewUrl && !thumbError ? (
+                <img
+                  src={previewUrl}
+                  alt={label}
+                  className="h-full w-full object-cover"
+                  onError={() => setThumbError(true)}
+                />
               ) : hasValue && !isFileId(value) ? (
                 <FileText className="h-4 w-4 text-[#1F2B6D] dark:text-blue-400" />
               ) : variant === 'avatar' ? (
@@ -106,23 +150,24 @@ export const FileUploadField: React.FC<FileUploadFieldProps> = ({
               )}
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                {hasValue ? 'File uploaded' : 'No file uploaded'}
+                {hasValue ? (isPdf ? 'PDF uploaded' : 'File uploaded') : 'No file uploaded'}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {helperText ?? 'Upload JPG, PNG, WEBP' + (purpose !== 'PROFILE_IMAGE' ? ', or PDF' : '')}
+              <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                {helperText ??
+                  'Upload JPG, PNG, ' + (imageOnlyPurpose ? 'or WEBP' : 'WEBP, or PDF')}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {hasValue && previewUrl && onPreview && (
+            {hasValue && (previewUrl || isFileId(value)) && onPreview && (
               <IconButton
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => onPreview(previewUrl, label)}
+                onClick={() => onPreview(previewUrl || value, label)}
                 aria-label={`Preview ${label}`}
                 title={`Preview ${label}`}
                 icon={<Eye className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />}

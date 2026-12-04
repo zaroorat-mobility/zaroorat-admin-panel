@@ -46,6 +46,47 @@ export interface Transaction extends BaseEntity {
   driverId?: string
   entityType: EntityType
   entityId: string
+  linkedRefundId?: string
+  linkedRefunds?: Array<{
+    id: string
+    refundId: string
+    refundType?: string
+    status: string
+    gatewayStatus: string
+    amount: number
+    createdAt: string
+  }>
+  fareBreakdown?: {
+    baseFare: number
+    distanceFare: number
+    timeFare: number
+    waitingCharge: number
+    surgeAmount: number
+    tollAmount: number
+    discountAmount: number
+    taxAmount: number
+    platformFee: number
+    platformCommission: number
+    driverEarning: number
+    totalFare: number
+  }
+  linkedDisputes?: Array<{
+    id: string
+    disputeCode: string
+    type: string
+    status: string
+    amount: number
+    createdAt: string
+  }>
+  linkedSettlement?: {
+    settlementId: string
+    batchId?: string
+    batchNumber?: string
+    batchStatus?: string
+    settlementStatus: string
+    payoutStatus?: string
+    payoutReference?: string
+  }
   type: TransactionType
   source: TransactionSource
   purpose?: string
@@ -57,6 +98,7 @@ export interface Transaction extends BaseEntity {
   gatewayReference?: string
   gatewayStatus?: string
   gatewayFee?: number
+  gatewayTax?: number
   gatewayErrorCode?: string
   gatewayErrorMessage?: string
   
@@ -87,7 +129,7 @@ export interface Transaction extends BaseEntity {
 export interface FinanceAuditLog extends BaseEntity {
   correlationId: string
   user: string
-  ipAddress: string
+  ipAddress?: string
   action: string
   module:
     | 'transactions'

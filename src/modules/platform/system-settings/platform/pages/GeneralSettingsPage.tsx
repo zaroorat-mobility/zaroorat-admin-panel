@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react'
-import { Car, Eye, Mail, Pencil, Phone, Sparkles, User } from 'lucide-react'
+import { Car, Eye, Globe, Mail, Pencil, Phone, Sparkles, User } from 'lucide-react'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { Button } from '@/shared/components/ui/Button'
@@ -11,6 +11,7 @@ import {
   AppLauncherBadge,
   AppMobilePreview,
   GeneralBrandingModal,
+  GeneralPlatformModal,
   GeneralSupportModal,
   SETTINGS_STUDIO_GRID_CLASS,
   SettingSourceBadge,
@@ -27,6 +28,7 @@ import {
 } from '@/modules/platform/system-settings/hooks'
 import type {
   GeneralBrandingFormValues,
+  GeneralPlatformFormValues,
   GeneralSupportFormValues,
 } from '@/modules/platform/system-settings/schemas'
 import {
@@ -40,8 +42,17 @@ import {
   type SupportChannelTarget,
   type SupportContactRow,
 } from '@/modules/platform/system-settings/services/general-branding.service'
+import type { SettingSource } from '@/modules/platform/system-settings/types'
 
-type GeneralSection = 'brand' | 'support'
+type GeneralSection = 'brand' | 'support' | 'regional'
+
+interface PlatformRegionalRow {
+  id: 'platformName' | 'defaultLanguage' | 'timezone' | 'currency'
+  label: string
+  subtitle: string
+  value: string
+  source: SettingSource
+}
 
 export const GeneralSettingsPage: React.FC = () => {
   const { user } = useAuthStore()
@@ -56,7 +67,59 @@ export const GeneralSettingsPage: React.FC = () => {
   const [brandingFocusApp, setBrandingFocusApp] = useState<BrandingAppTarget | null>(null)
   const [supportModalOpen, setSupportModalOpen] = useState(false)
   const [supportFocusChannel, setSupportFocusChannel] = useState<SupportChannelTarget | null>(null)
+  const [regionalModalOpen, setRegionalModalOpen] = useState(false)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
+
+  const savedRegional = useMemo<GeneralPlatformFormValues>(() => {
+    if (!data) {
+      return {
+        platformName: 'Zaroorat',
+        defaultLanguage: 'en',
+        timezone: 'Asia/Kolkata',
+        currency: 'INR',
+      }
+    }
+    return {
+      platformName: data.platformName.value,
+      defaultLanguage: data.defaultLanguage.value,
+      timezone: data.timezone.value,
+      currency: data.currency.value,
+    }
+  }, [data])
+
+  const regionalRows = useMemo<PlatformRegionalRow[]>(() => {
+    if (!data) return []
+    return [
+      {
+        id: 'platformName',
+        label: 'Platform Name',
+        subtitle: 'Primary brand identifier across admin & transactional messages',
+        value: data.platformName.value,
+        source: data.platformName.source,
+      },
+      {
+        id: 'defaultLanguage',
+        label: 'Default Language',
+        subtitle: 'Fallback ISO locale code when user locale is unset',
+        value: data.defaultLanguage.value,
+        source: data.defaultLanguage.source,
+      },
+      {
+        id: 'timezone',
+        label: 'Platform Timezone',
+        subtitle: 'Canonical IANA timezone for schedules & operational cutoffs',
+        value: data.timezone.value,
+        source: data.timezone.source,
+      },
+      {
+        id: 'currency',
+        label: 'Billing Currency',
+        subtitle: 'ISO-4217 currency code for fares, payouts, and receipts',
+        value: data.currency.value,
+        source: data.currency.source,
+      },
+    ]
+  }, [data])
 
   const savedBranding = useMemo<GeneralBrandingFormValues>(() => {
     if (!data) {
@@ -123,6 +186,21 @@ export const GeneralSettingsPage: React.FC = () => {
       )
     }
 
+    if (activeSection === 'regional') {
+      return (
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          disabled={!canWrite}
+          onClick={() => setRegionalModalOpen(true)}
+          icon={<Pencil className="w-3.5 h-3.5" />}
+        >
+          Edit Platform Defaults
+        </Button>
+      )
+    }
+
     return (
       <Button
         type="button"
@@ -138,6 +216,20 @@ export const GeneralSettingsPage: React.FC = () => {
   }, [activeSection, canWrite, data, isError, isLoading, openBrandingModal, openSupportModal])
 
   usePlatformPageActions(headerActions)
+
+  const handleSaveRegional = async (values: GeneralPlatformFormValues) => {
+    await saveAsync({
+      platformName: values.platformName,
+      defaultLanguage: values.defaultLanguage,
+      timezone: values.timezone,
+      currency: values.currency,
+    })
+    setRegionalModalOpen(false)
+    setSuccessNotice({
+      title: 'Platform Defaults Saved',
+      message: 'Platform name, language, timezone, and currency settings have been updated.',
+    })
+  }
 
   const handleSaveBranding = async (
     values: GeneralBrandingFormValues,
@@ -334,6 +426,61 @@ export const GeneralSettingsPage: React.FC = () => {
     [canWrite, openSupportModal],
   )
 
+  const regionalColumns: DataTableColumn<PlatformRegionalRow>[] = useMemo(
+    () => [
+      {
+        key: 'label',
+        label: 'Setting',
+        align: 'left',
+        render: (_val: string, row) => (
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate">{row.label}</p>
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+              {row.subtitle}
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: 'value',
+        label: 'Active Value',
+        align: 'left',
+        render: (val: string) => (
+          <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">{val}</span>
+        ),
+      },
+      {
+        key: 'source',
+        label: 'Source',
+        align: 'center',
+        render: (val: PlatformRegionalRow['source']) => <SettingSourceBadge source={val} />,
+      },
+      {
+        key: 'id',
+        label: 'Actions',
+        align: 'right',
+        render: () => (
+          <div
+            className="inline-flex items-center justify-end gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canWrite}
+              onClick={() => setRegionalModalOpen(true)}
+              icon={<Pencil className="w-3.5 h-3.5" />}
+            >
+              Edit
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [canWrite],
+  )
+
   if (isLoading) return <SettingsLoading />
   if (isError || !data) return <SettingsError />
 
@@ -349,6 +496,12 @@ export const GeneralSettingsPage: React.FC = () => {
       label: 'Contact & Support',
       icon: Phone,
       count: supportRows.length,
+    },
+    {
+      id: 'regional',
+      label: 'Platform & Regional',
+      icon: Globe,
+      count: regionalRows.length,
     },
   ]
 
@@ -369,6 +522,13 @@ export const GeneralSettingsPage: React.FC = () => {
         'Configure customer and driver helpdesk contact details via popup and verify them in the table.',
       icon: <Phone className="w-4 h-4" />,
       badgeLabel: `${supportRows.length} Channels`,
+    },
+    regional: {
+      title: 'Platform & Regional Defaults',
+      subtitle:
+        'Configure canonical platform name, default locale, timezone, and currency persisted in system_settings.',
+      icon: <Globe className="w-4 h-4" />,
+      badgeLabel: `${regionalRows.length} Keys`,
     },
   }
 
@@ -410,6 +570,18 @@ export const GeneralSettingsPage: React.FC = () => {
                   hidePagination
                   compact
                   onRowClick={(row) => setPreviewTarget(row.id)}
+                  className="border-0 rounded-none shadow-none"
+                />
+              </div>
+            ) : activeSection === 'regional' ? (
+              <div className="pt-2">
+                <DataTable
+                  columns={regionalColumns}
+                  data={regionalRows}
+                  rowIdKey="id"
+                  hideToolbar
+                  hidePagination
+                  compact
                   className="border-0 rounded-none shadow-none"
                 />
               </div>
@@ -489,6 +661,14 @@ export const GeneralSettingsPage: React.FC = () => {
           setSupportFocusChannel(null)
         }}
         onSubmit={handleSaveSupport}
+      />
+
+      <GeneralPlatformModal
+        isOpen={regionalModalOpen}
+        initialValues={savedRegional}
+        isPending={isPending}
+        onClose={() => setRegionalModalOpen(false)}
+        onSubmit={handleSaveRegional}
       />
 
       <SuccessModal

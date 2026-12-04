@@ -18,6 +18,13 @@ export function classifyAuditModule(action: string, notes?: string): string {
   if (combined.includes('COMMISSION_COLLECTION_FAILURE') || combined.includes('SETTLEMENT')) {
     return 'Settlement'
   }
+  if (
+    combined.includes('FISCAL_DOCUMENT') ||
+    combined.includes('DOCUMENT_SERIES') ||
+    combined.includes('COMPLIANCE_TEMPLATE')
+  ) {
+    return 'Fiscal / Invoices'
+  }
   if (combined.includes('GST_RECOVERY')) return 'GST Recovery'
   if (
     combined.includes('LEGAL_ENTITY') ||

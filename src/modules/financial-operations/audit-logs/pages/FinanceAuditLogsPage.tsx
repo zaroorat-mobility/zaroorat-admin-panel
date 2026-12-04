@@ -13,6 +13,7 @@ import {
   FinancePageHeader,
   FinanceSearchInput,
   FinanceSectionCard,
+  FinanceServerPagination,
   FinanceStatusPill,
   FinanceUnderlineTabs,
   formatStatusLabel,
@@ -54,14 +55,19 @@ export const FinanceAuditLogsPage: React.FC = () => {
   const [moduleFilter, setModuleFilter] = useState('all')
   const [severityFilter, setSeverityFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [historyPage, setHistoryPage] = useState(1)
+  const [dlPage, setDlPage] = useState(1)
+  const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
   const { data: res, isLoading, isFetching, isError, refetch } = useFinanceAuditLogs({
+    page: historyPage,
+    limit,
     module: moduleFilter,
     severity: severityFilter,
     search,
   })
-  const deadLettersQuery = useDeadLetters({ page: 1, limit: 50 }, canViewDeadLetters)
+  const deadLettersQuery = useDeadLetters({ page: dlPage, limit }, canViewDeadLetters)
   const requeueMutation = useRequeueDeadLetter()
 
   const logs = res?.data || []
@@ -112,6 +118,7 @@ export const FinanceAuditLogsPage: React.FC = () => {
     setModuleFilter('all')
     setSeverityFilter('all')
     setSearch('')
+    setHistoryPage(1)
   }
 
   const tabs: FinanceTabItem[] = [
@@ -121,7 +128,7 @@ export const FinanceAuditLogsPage: React.FC = () => {
           {
             id: 'dead-letters',
             label: 'Failed Sync Events (Retry)',
-            count: deadLetters.length,
+            count: deadLettersQuery.data?.meta?.totalCount ?? deadLetters.length,
             icon: AlertTriangle,
           },
         ]
@@ -338,7 +345,10 @@ export const FinanceAuditLogsPage: React.FC = () => {
             <FinanceFilterSelect
               label="Finance Module"
               value={moduleFilter}
-              onChange={setModuleFilter}
+              onChange={(val) => {
+                setModuleFilter(val)
+                setHistoryPage(1)
+              }}
               options={[
                 { value: 'all', label: 'All Modules' },
                 { value: 'transactions', label: 'Transactions' },
@@ -355,7 +365,10 @@ export const FinanceAuditLogsPage: React.FC = () => {
             <FinanceFilterSelect
               label="Severity"
               value={severityFilter}
-              onChange={setSeverityFilter}
+              onChange={(val) => {
+                setSeverityFilter(val)
+                setHistoryPage(1)
+              }}
               options={[
                 { value: 'all', label: 'All Severities' },
                 { value: 'info', label: 'Info' },
@@ -367,14 +380,17 @@ export const FinanceAuditLogsPage: React.FC = () => {
             <FinanceSearchInput
               label="Search Logs"
               value={search}
-              onChange={setSearch}
+              onChange={(val) => {
+                setSearch(val)
+                setHistoryPage(1)
+              }}
               placeholder="Search action, operator, correlation ID..."
               className="lg:col-span-6"
             />
           </FinanceFilterBar>
 
           <FinanceSectionCard
-            title={`AUDIT TRAIL EVENTS (${logs.length})`}
+            title={`AUDIT TRAIL EVENTS (${res?.meta?.totalCount ?? logs.length})`}
             subtitle="Every payout, settlement mutation, dispute resolution, and refund decision with administrative attribution."
             icon={<History className="w-[18px] h-[18px]" strokeWidth={2} />}
           >
@@ -387,9 +403,18 @@ export const FinanceAuditLogsPage: React.FC = () => {
               onRetry={() => void refetch()}
               selectable={false}
               hideToolbar={true}
+              hidePagination={true}
               className="border-0 shadow-none rounded-none bg-transparent"
               resultLabel="audit logs"
               pageSizeOptions={[5, 10, 25, 50]}
+            />
+            <FinanceServerPagination
+              currentPage={res?.meta?.currentPage ?? historyPage}
+              pageSize={res?.meta?.pageSize ?? limit}
+              totalCount={res?.meta?.totalCount ?? logs.length}
+              totalPages={res?.meta?.totalPages ?? 1}
+              onPageChange={setHistoryPage}
+              label="audit logs"
             />
           </FinanceSectionCard>
         </>
@@ -398,7 +423,7 @@ export const FinanceAuditLogsPage: React.FC = () => {
       {activeTab === 'dead-letters' &&
         (canViewDeadLetters ? (
           <FinanceSectionCard
-            title={`FAILED SYNC EVENTS (${deadLetters.length})`}
+            title={`FAILED SYNC EVENTS (${deadLettersQuery.data?.meta?.totalCount ?? deadLetters.length})`}
             subtitle="Background events (like subscription activation after payment) that stopped retrying. Click Retry Now to re-process safely."
             icon={<AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />}
           >
@@ -411,12 +436,21 @@ export const FinanceAuditLogsPage: React.FC = () => {
               onRetry={() => void deadLettersQuery.refetch()}
               selectable={false}
               hideToolbar={true}
+              hidePagination={true}
               className="border-0 shadow-none rounded-none bg-transparent"
               resultLabel="failed sync events"
               emptyState={{
                 title: 'All healthy!',
                 description: 'No failed sync events are waiting for retry.',
               }}
+            />
+            <FinanceServerPagination
+              currentPage={deadLettersQuery.data?.meta?.page ?? dlPage}
+              pageSize={deadLettersQuery.data?.meta?.limit ?? limit}
+              totalCount={deadLettersQuery.data?.meta?.totalCount ?? deadLetters.length}
+              totalPages={deadLettersQuery.data?.meta?.totalPages ?? 1}
+              onPageChange={setDlPage}
+              label="failed sync events"
             />
           </FinanceSectionCard>
         ) : (

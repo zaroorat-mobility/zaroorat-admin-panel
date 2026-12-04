@@ -12,6 +12,8 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
@@ -51,6 +53,8 @@ type SafetyTypeTab = 'all' | 'SOS' | 'ACCIDENT' | 'MISCONDUCT' | 'LOST_FOUND'
 
 export const SafetyCenterPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canWriteSafety = hasPermission(user, 'operations:write') || hasPermission(user, 'safety:write')
   const [activeType, setActiveType] = useState<SafetyTypeTab>('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [search, setSearch] = useState('')
@@ -62,6 +66,7 @@ export const SafetyCenterPage: React.FC = () => {
   const [isResolveOpen, setIsResolveOpen] = useState(false)
   const [isEscalateOpen, setIsEscalateOpen] = useState(false)
   const [isNoteOpen, setIsNoteOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{
     title: string
     message: string
@@ -122,8 +127,9 @@ export const SafetyCenterPage: React.FC = () => {
   )
 
   const handleConfirmAcknowledge = () => {
-    if (!ackTargetId) return
+    if (!ackTargetId || !canWriteSafety) return
     const targetId = ackTargetId
+    setActionError(null)
     acknowledgeIncident(
       { id: targetId, notes: 'Acknowledged via Operations Safety Center' },
       {
@@ -135,12 +141,17 @@ export const SafetyCenterPage: React.FC = () => {
             message: 'Emergency alert status moved to Acknowledged and response clock recorded.',
           })
         },
+        onError: (err) => {
+          setAckTargetId(null)
+          setActionError(err instanceof Error ? err.message : 'Failed to acknowledge safety incident.')
+        },
       },
     )
   }
 
   const handleResolveSubmit = (payload: { resolutionType: string; resolutionNotes: string }) => {
-    if (!selectedId) return
+    if (!selectedId || !canWriteSafety) return
+    setActionError(null)
     resolveIncident(
       { id: selectedId, ...payload },
       {
@@ -152,12 +163,16 @@ export const SafetyCenterPage: React.FC = () => {
             message: 'Resolution outcome saved and safety incident closed.',
           })
         },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to resolve safety incident.')
+        },
       },
     )
   }
 
   const handleEscalateSubmit = (payload: { severity: string; notes: string }) => {
-    if (!selectedId) return
+    if (!selectedId || !canWriteSafety) return
+    setActionError(null)
     escalateIncident(
       { id: selectedId, severity: payload.severity, notes: payload.notes },
       {
@@ -169,12 +184,16 @@ export const SafetyCenterPage: React.FC = () => {
             message: `Incident severity updated to ${payload.severity}.`,
           })
         },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to escalate safety incident.')
+        },
       },
     )
   }
 
   const handleNoteSubmit = (notes: string) => {
-    if (!selectedId) return
+    if (!selectedId || !canWriteSafety) return
+    setActionError(null)
     addIncidentNote(
       { id: selectedId, notes },
       {
@@ -185,6 +204,9 @@ export const SafetyCenterPage: React.FC = () => {
             title: 'Investigation Note Added',
             message: 'Telemetry check / call outreach log appended to the incident timeline.',
           })
+        },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to append investigation note.')
         },
       },
     )
@@ -275,7 +297,7 @@ export const SafetyCenterPage: React.FC = () => {
       align: 'right',
       render: (_, row) => (
         <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-          {row.status === 'OPEN' && (
+          {canWriteSafety && row.status === 'OPEN' && (
             <button
               type="button"
               onClick={() => setAckTargetId(row.id)}
@@ -331,6 +353,22 @@ export const SafetyCenterPage: React.FC = () => {
           </select>
         }
       />
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <InfoCardGrid cols={4}>
         <InfoCard
@@ -426,6 +464,7 @@ export const SafetyCenterPage: React.FC = () => {
         incident={incidentDetail}
         incidentId={selectedId}
         isAcknowledging={isAcknowledging}
+        canWrite={canWriteSafety}
         onClose={() => setSelectedId(null)}
         onViewRide={(rideId) => navigate(`/operations/ride-monitor/${rideId}`)}
         onAcknowledge={(id) => setAckTargetId(id)}

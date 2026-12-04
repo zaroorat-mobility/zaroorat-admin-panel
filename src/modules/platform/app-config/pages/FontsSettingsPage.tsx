@@ -8,7 +8,7 @@ import { SectionCard, StatusPill } from '@/shared/components/executive'
 import { hasPermission } from '@/infrastructure/permissions'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
-import { defaultFonts, type AppFontSpec } from '@/design-system/tokens'
+import { type AppFontSpec } from '@/design-system/tokens'
 import {
   SETTINGS_STUDIO_GRID_CLASS,
   SettingsError,
@@ -77,7 +77,7 @@ export const FontsSettingsPage: React.FC = () => {
 
   const mapped = useMemo(() => mapFontRecordsToSpecs(fontRecords), [fontRecords])
   const currentFonts = useMemo<AppFontSpec[]>(
-    () => liveFontsByApp[app] ?? (mapped.length > 0 ? mapped : defaultFonts),
+    () => liveFontsByApp[app] ?? mapped,
     [liveFontsByApp, app, mapped],
   )
 
@@ -97,7 +97,7 @@ export const FontsSettingsPage: React.FC = () => {
   )
 
   const headerActions = useMemo(
-    () => <PublishBar compact app={app} showReset={false} />,
+    () => <PublishBar compact app={app} showReset />,
     [app],
   )
   usePlatformPageActions(headerActions)

@@ -92,3 +92,9 @@ export async function loadGoogleVisualization(
   await loadGoogleMapsSdk(apiKey)
   return importLibrary('visualization')
 }
+
+/** The Routes library (`DirectionsService`), loaded on demand when resolving road geometry. */
+export async function loadGoogleRoutes(apiKey: string): Promise<google.maps.RoutesLibrary> {
+  await loadGoogleMapsSdk(apiKey)
+  return importLibrary('routes')
+}

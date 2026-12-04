@@ -84,7 +84,7 @@ export const FailPayoutModal: React.FC<Props> = ({ payout, onClose }) => {
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="e.g. NEFT returned due to inactive beneficiary account"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
           />
         </div>
       </div>

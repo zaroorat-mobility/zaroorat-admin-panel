@@ -3,8 +3,10 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Edit2,
   Eye,
   Hash,
+  Plus,
   Tag,
   ToggleLeft,
   ToggleRight,
@@ -27,12 +29,14 @@ import {
   PillTabs,
   SectionCard,
   EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
   formatExecutiveTimestamp,
   type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
+import { hasPermission, hasRole } from '@/infrastructure/permissions'
 import {
+  CodeFormModal,
   ReferralActivePill,
   ReferralCodeDetailsModal,
   SegmentTypeBadge,
@@ -51,7 +55,9 @@ type CodeTab = 'all' | 'active' | 'inactive'
 
 export const CodesListPage: React.FC = () => {
   const segment = useReferralSegment()
-  const canWrite = hasPermission(useAuthStore((s) => s.user), 'referrals:write')
+  const user = useAuthStore((s) => s.user)
+  const canWrite = hasPermission(user, 'referrals:write')
+  const isSuperAdmin = hasRole(user, ['system_admin'])
 
   const [activeTab, setActiveTab] = useState<CodeTab>('all')
   const [programId, setProgramId] = useState('')
@@ -60,6 +66,8 @@ export const CodesListPage: React.FC = () => {
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const [detailRow, setDetailRow] = useState<ReferralCodeRow | null>(null)
+  const [formModalOpen, setFormModalOpen] = useState(false)
+  const [editingCode, setEditingCode] = useState<ReferralCodeRow | null>(null)
   const [toggleTarget, setToggleTarget] = useState<ReferralCodeRow | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
     null,
@@ -246,6 +254,16 @@ export const CodesListPage: React.FC = () => {
               onClick: () => handleCopy(row),
             },
           ]
+          if (isSuperAdmin) {
+            dropActions.push({
+              label: 'Edit Code',
+              icon: <Edit2 className="h-3.5 w-3.5" />,
+              onClick: () => {
+                setEditingCode(row)
+                setFormModalOpen(true)
+              },
+            })
+          }
           if (canWrite) {
             dropActions.push({
               label: row.isActive ? 'Deactivate' : 'Activate',
@@ -277,7 +295,7 @@ export const CodesListPage: React.FC = () => {
         },
       },
     ],
-    [canWrite, copiedId, segment.segment],
+    [canWrite, copiedId, isSuperAdmin, segment.segment],
   )
 
   const tabs: ExecutiveTabItem[] = [
@@ -297,6 +315,21 @@ export const CodesListPage: React.FC = () => {
         lastUpdated={lastUpdated}
         onRefresh={() => void handleRefresh()}
         isRefreshing={isFetching}
+        actions={
+          canWrite ? (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCode(null)
+                setFormModalOpen(true)
+              }}
+              className={EXECUTIVE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Manual Code</span>
+            </button>
+          ) : undefined
+        }
       />
 
       <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
@@ -401,8 +434,32 @@ export const CodesListPage: React.FC = () => {
         codeRow={detailRow}
         segment={segment}
         canWrite={canWrite}
+        canEdit={isSuperAdmin}
         onClose={() => setDetailRow(null)}
+        onEdit={(r) => {
+          setEditingCode(r)
+          setFormModalOpen(true)
+        }}
         onToggleActive={(r) => setToggleTarget(r)}
+      />
+
+      <CodeFormModal
+        isOpen={formModalOpen}
+        editingCode={editingCode}
+        segment={segment}
+        programs={programOptions}
+        canWrite={canWrite}
+        isSuperAdmin={isSuperAdmin}
+        onClose={() => {
+          setFormModalOpen(false)
+          setEditingCode(null)
+        }}
+        onSuccess={(notice) => {
+          setFormModalOpen(false)
+          setEditingCode(null)
+          setSuccessNotice(notice)
+          void handleRefresh()
+        }}
       />
 
       <ConfirmationModal

@@ -53,7 +53,7 @@ export const CreateComplaintPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={form.isPending}
+                disabled={form.isPending || (form.shouldLookupRide && form.isLoadingRide)}
                 className={EXECUTIVE_PRIMARY_BTN_CLASS}
               >
                 <Send className="w-3.5 h-3.5" />

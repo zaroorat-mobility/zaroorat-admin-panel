@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import DriverManagementService from '../services'
 import type { QueryParams } from '@/shared/types'
+import type { OverviewDateFilterParams } from '../types'
 
 const QK = {
   applications: (params?: QueryParams) => ['driver-management', 'applications', 'list', params],
@@ -24,10 +25,13 @@ export const useExpiryAlerts = (options?: { enabled?: boolean }) => {
 
 // ─── Applications Hooks ────────────────────────────────────────────────────
 
-export const useApplicationStats = (options?: { enabled?: boolean }) => {
+export const useApplicationStats = (
+  params?: OverviewDateFilterParams,
+  options?: { enabled?: boolean },
+) => {
   return useQuery({
-    queryKey: ['driver-management', 'applications', 'stats'],
-    queryFn: () => DriverManagementService.getApplicationStats(),
+    queryKey: ['driver-management', 'applications', 'stats', params],
+    queryFn: () => DriverManagementService.getApplicationStats(params),
     enabled: options?.enabled ?? true,
   })
 }
@@ -286,27 +290,6 @@ export const useUpdateDriver = () => {
       qc.invalidateQueries({ queryKey: QK.driver(id) })
       qc.invalidateQueries({ queryKey: ['driver-management', 'applications'] })
       qc.invalidateQueries({ queryKey: QK.application(id) })
-    },
-  })
-}
-
-export const useUpdateDriverBillingMode = () => {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({
-      id,
-      billingMode,
-      subscriptionType,
-      notes,
-    }: {
-      id: string
-      billingMode: 'free' | 'commission' | 'subscription'
-      subscriptionType?: 'monthly' | 'weekly' | 'daily'
-      notes?: string
-    }) => DriverManagementService.updateDriverBillingMode(id, billingMode, subscriptionType, notes),
-    onSuccess: (_, { id }) => {
-      qc.invalidateQueries({ queryKey: ['driver-management', 'drivers'] })
-      qc.invalidateQueries({ queryKey: QK.driver(id) })
     },
   })
 }

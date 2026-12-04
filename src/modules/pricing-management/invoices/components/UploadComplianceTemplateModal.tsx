@@ -210,7 +210,7 @@ export const UploadComplianceTemplateModal: React.FC<UploadComplianceTemplateMod
   const [content, setContent] = useState(PRODUCTION_STARTER_TEMPLATES.PASSENGER_TAX_INVOICE)
   const [isCustomContent, setIsCustomContent] = useState(false)
   const [editorTab, setEditorTab] = useState<'markup' | 'preview'>('markup')
-  const [activateImmediately, setActivateImmediately] = useState(true)
+  const [activateImmediately, setActivateImmediately] = useState(false)
 
   useEffect(() => {
     if (!isOpen) return
@@ -477,7 +477,7 @@ export const UploadComplianceTemplateModal: React.FC<UploadComplianceTemplateMod
               )}
             </div>
 
-            {/* Direct Activation Toggle (Zero CA Approval Hoop) */}
+            {/* Preview Approval + Immediate Activation Toggle */}
             <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 cursor-pointer">
               <input
                 type="checkbox"
@@ -487,10 +487,10 @@ export const UploadComplianceTemplateModal: React.FC<UploadComplianceTemplateMod
               />
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block">
-                  Activate immediately for {DOCUMENT_TYPE_LABELS[documentType]}
+                  Approve preview &amp; activate immediately for {DOCUMENT_TYPE_LABELS[documentType]}
                 </span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Sets this template live right after saving (no extra approval step required).
+                  Leave unchecked to save as a draft first so the preview can be reviewed and approved before activation.
                 </span>
               </div>
             </label>

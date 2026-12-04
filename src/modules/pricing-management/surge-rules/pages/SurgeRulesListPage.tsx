@@ -11,6 +11,14 @@ import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import {
+  ExecutiveDateInput,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutiveSearchInput,
+  PillTabs,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -24,7 +32,6 @@ import {
   ArrowLeft,
   RefreshCw,
   Pencil,
-  Search,
   Clock,
   Calendar,
   AlertTriangle,
@@ -39,7 +46,11 @@ export const SurgeRulesListPage: React.FC = () => {
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'pricing:write')
 
+  const [surgeTab, setSurgeTab] = useState<'all' | 'active' | 'inactive' | 'high'>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [cityFilter, setCityFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [effectiveDate, setEffectiveDate] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   // Modal triggers
@@ -58,17 +69,67 @@ export const SurgeRulesListPage: React.FC = () => {
 
   const allRules = data?.data || []
 
+  const cityOptions = useMemo(() => {
+    const codes = Array.from(
+      new Set(allRules.map((r) => r.cityCode).filter((c): c is string => Boolean(c))),
+    ).sort()
+    return [
+      { value: 'all', label: 'All cities' },
+      ...codes.map((c) => ({ value: c, label: c })),
+    ]
+  }, [allRules])
+
+  const surgeTabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Rules', count: allRules.length },
+      { id: 'active', label: 'Active', count: allRules.filter((r) => r.status === 'active').length },
+      {
+        id: 'inactive',
+        label: 'Inactive',
+        count: allRules.filter((r) => r.status !== 'active').length,
+      },
+      {
+        id: 'high',
+        label: 'High Surge (≥1.5x)',
+        count: allRules.filter((r) => (r.multiplier ?? 1) >= 1.5).length,
+      },
+    ],
+    [allRules],
+  )
+
   const filteredRules = useMemo(() => {
-    if (!searchQuery.trim()) return allRules
-    const q = searchQuery.toLowerCase()
+    const q = searchQuery.trim().toLowerCase()
     return allRules.filter((rule) => {
-      return (
-        rule.ruleName.toLowerCase().includes(q) ||
-        (rule.vehicleLabel && rule.vehicleLabel.toLowerCase().includes(q)) ||
-        (rule.zoneName && rule.zoneName.toLowerCase().includes(q))
-      )
+      if (surgeTab === 'active' && rule.status !== 'active') return false
+      if (surgeTab === 'inactive' && rule.status === 'active') return false
+      if (surgeTab === 'high' && (rule.multiplier ?? 1) < 1.5) return false
+      if (statusFilter !== 'all' && rule.status !== statusFilter) return false
+      if (cityFilter !== 'all' && rule.cityCode !== cityFilter) return false
+      if (effectiveDate) {
+        const fromStr = rule.effectiveFrom?.slice(0, 10)
+        const toStr = rule.effectiveTo?.slice(0, 10)
+        if (fromStr && effectiveDate < fromStr) return false
+        if (toStr && effectiveDate > toStr) return false
+      }
+      if (q) {
+        const matches =
+          rule.ruleName.toLowerCase().includes(q) ||
+          (rule.vehicleLabel && rule.vehicleLabel.toLowerCase().includes(q)) ||
+          (rule.zoneName && rule.zoneName.toLowerCase().includes(q)) ||
+          (rule.cityCode && rule.cityCode.toLowerCase().includes(q))
+        if (!matches) return false
+      }
+      return true
     })
-  }, [allRules, searchQuery])
+  }, [allRules, cityFilter, effectiveDate, searchQuery, statusFilter, surgeTab])
+
+  const hasFilters = Boolean(
+    searchQuery.trim() ||
+      cityFilter !== 'all' ||
+      statusFilter !== 'all' ||
+      effectiveDate ||
+      surgeTab !== 'all',
+  )
 
   // Metrics
   const totalRules = allRules.length
@@ -426,10 +487,60 @@ export const SurgeRulesListPage: React.FC = () => {
         </div>
       </div>
 
+      <PillTabs
+        tabs={surgeTabs}
+        activeTab={surgeTab}
+        onChange={(id) => setSurgeTab(id as 'all' | 'active' | 'inactive' | 'high')}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSurgeTab('all')
+          setSearchQuery('')
+          setCityFilter('all')
+          setStatusFilter('all')
+          setEffectiveDate('')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search by rule name, vehicle, city, or zone..."
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="City"
+          value={cityFilter}
+          onChange={setCityFilter}
+          options={cityOptions}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="Status (Effective)"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'Any' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveDateInput
+          label="Validity"
+          placeholder="Any"
+          value={effectiveDate}
+          onChange={setEffectiveDate}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
+
       {/* ─── 3. Custom DataTable Container ─────────────────────────────────── */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
-        {/* Table Header & Search Filter */}
-        <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900">
+        {/* Table Header */}
+        <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-white dark:bg-slate-900">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
               <Zap className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-blue-400" strokeWidth={2} />
@@ -442,17 +553,6 @@ export const SurgeRulesListPage: React.FC = () => {
                 Dynamic pricing multipliers applied when demand exceeds standard vehicle capacity.
               </p>
             </div>
-          </div>
-
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by rule, vehicle or zone..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] shadow-2xs"
-            />
           </div>
         </div>
 

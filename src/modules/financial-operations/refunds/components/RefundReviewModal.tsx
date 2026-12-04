@@ -43,6 +43,18 @@ export const RefundReviewModal: React.FC<RefundReviewModalProps> = ({
   const isSubmitting = isApproving || isRejecting
   const isEscalated = decision === 'approve' && approvedAmount > 500
 
+  const getErr = (err: unknown, fallback: string) => {
+    const maybe = err as {
+      response?: { data?: { error?: { message?: string }; message?: string } }
+      message?: string
+    }
+    return (
+      maybe?.response?.data?.error?.message ||
+      maybe?.response?.data?.message ||
+      (err instanceof Error ? err.message : fallback)
+    )
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -70,7 +82,7 @@ export const RefundReviewModal: React.FC<RefundReviewModalProps> = ({
             onCompleted?.('approved', updated)
           },
           onError: (err) => {
-            setError(err instanceof Error ? err.message : 'Failed to approve refund.')
+            setError(getErr(err, 'Failed to approve refund.'))
           },
         },
       )
@@ -83,7 +95,7 @@ export const RefundReviewModal: React.FC<RefundReviewModalProps> = ({
             onCompleted?.('rejected', updated)
           },
           onError: (err) => {
-            setError(err instanceof Error ? err.message : 'Failed to reject refund.')
+            setError(getErr(err, 'Failed to reject refund.'))
           },
         },
       )

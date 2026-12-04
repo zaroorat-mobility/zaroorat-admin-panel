@@ -70,10 +70,7 @@ export const EmailIntegrationEditModal: React.FC<EmailIntegrationEditModalProps>
     const justOpened = isOpen && !wasOpenRef.current
     wasOpenRef.current = isOpen
     if (!justOpened) return
-    setDraft({
-      ...values,
-      provider: values.provider === 'mock' ? 'smtp' : values.provider,
-    })
+    setDraft(values)
     setSaveError(null)
     setConfirmOpen(false)
   }, [isOpen, values])
@@ -81,10 +78,8 @@ export const EmailIntegrationEditModal: React.FC<EmailIntegrationEditModalProps>
   const isDirty = useMemo(() => {
     if (!section) return false
     if (section === 'relay') {
-      const normalizedProvider = values.provider === 'mock' ? 'smtp' : values.provider
       return (
-        draft.provider !== normalizedProvider ||
-        values.provider === 'mock' ||
+        draft.provider !== values.provider ||
         draft.host !== values.host ||
         draft.port !== values.port ||
         draft.fromAddress !== values.fromAddress
@@ -166,7 +161,8 @@ export const EmailIntegrationEditModal: React.FC<EmailIntegrationEditModalProps>
                   }
                   className={SETTINGS_STUDIO_INPUT_CLASS}
                 >
-                  <option value="smtp">smtp</option>
+                  <option value="smtp">smtp (Live SMTP Relay)</option>
+                  <option value="mock">mock (Testing mode)</option>
                 </select>
               </SettingFieldRow>
 

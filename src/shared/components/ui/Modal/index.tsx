@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { Button } from '../Button'
 
@@ -11,6 +12,7 @@ export interface ModalProps {
   children: React.ReactNode
   footer?: React.ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+  zIndexClass?: string
   className?: string
 }
 
@@ -23,19 +25,29 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footer,
   size = 'md',
+  zIndexClass = 'z-50',
   className = '',
 }) => {
-  // Handle escape key to close
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  // Handle escape key to close only the topmost open modal
   useEffect(() => {
+    if (!isOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      const openDialogs = document.querySelectorAll('[role="dialog"]')
+      const topDialog = openDialogs[openDialogs.length - 1]
+      if (!topDialog || topDialog === dialogRef.current) {
+        onClose()
+      }
     }
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-      window.addEventListener('keydown', handleEscape)
-    }
+
+    window.addEventListener('keydown', handleEscape)
     return () => {
-      document.body.style.overflow = 'unset'
+      document.body.style.overflow = prevOverflow || 'unset'
       window.removeEventListener('keydown', handleEscape)
     }
   }, [isOpen, onClose])
@@ -50,19 +62,20 @@ export const Modal: React.FC<ModalProps> = ({
     '2xl': 'max-w-5xl',
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  const content = (
+    <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 sm:p-6`}>
       {/* Backdrop overlay */}
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
         onClick={onClose}
       />
 
       {/* Modal Content container */}
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        className={`relative w-full rounded-2xl bg-white shadow-2xl dark:bg-dark-900 border border-slate-200 dark:border-dark-800 transition-all transform flex flex-col max-h-[90vh] overflow-hidden ${sizes[size]} ${className}`}
+        className={`relative w-full rounded-2xl bg-white shadow-2xl dark:bg-dark-900 border border-slate-200 dark:border-dark-800 transition-colors flex flex-col max-h-[90vh] overflow-hidden ${sizes[size]} ${className}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-6 py-4 dark:border-dark-800 bg-slate-50/50 dark:bg-dark-950/60">
@@ -114,5 +127,7 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content
 }
 export default Modal

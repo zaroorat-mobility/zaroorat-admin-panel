@@ -39,12 +39,15 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Calendar,
   Clock,
   CreditCard,
   DollarSign,
   Eye,
   FileText,
   Landmark,
+  Percent,
+  Receipt,
   RefreshCw,
   Scale,
   Search,
@@ -54,9 +57,35 @@ import {
 } from 'lucide-react'
 import { PaymentLookupModal } from '../../review-cases'
 
+type DatePreset = 'all' | 'today' | '7d' | '30d' | 'custom'
+
+function toStartIso(dateStr: string): string | undefined {
+  if (!dateStr) return undefined
+  const d = new Date(`${dateStr}T00:00:00.000`)
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
+}
+
+function toEndIso(dateStr: string): string | undefined {
+  if (!dateStr) return undefined
+  const d = new Date(`${dateStr}T23:59:59.999`)
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
+}
+
+function localDateInput(offsetDays = 0): string {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 export const FinancialDashboardPage: React.FC = () => {
   const navigate = useNavigate()
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+  const [datePreset, setDatePreset] = useState<DatePreset>('all')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null)
   const [selectedBatch, setSelectedBatch] = useState<SettlementBatch | null>(null)
   const [isGenerateSettlementOpen, setIsGenerateSettlementOpen] = useState(false)
@@ -65,27 +94,72 @@ export const FinancialDashboardPage: React.FC = () => {
     null,
   )
 
+  const handlePresetChange = (preset: DatePreset) => {
+    setDatePreset(preset)
+    if (preset === 'all') {
+      setFromDate('')
+      setToDate('')
+    } else if (preset === 'today') {
+      const today = localDateInput(0)
+      setFromDate(today)
+      setToDate(today)
+    } else if (preset === '7d') {
+      setFromDate(localDateInput(-6))
+      setToDate(localDateInput(0))
+    } else if (preset === '30d') {
+      setFromDate(localDateInput(-29))
+      setToDate(localDateInput(0))
+    }
+  }
+
+  const dateParams = useMemo(() => {
+    const from = toStartIso(fromDate)
+    const to = toEndIso(toDate)
+    if (!from && !to) return undefined
+    return { ...(from ? { from } : {}), ...(to ? { to } : {}) }
+  }, [fromDate, toDate])
+
+  const dateQueryString = useMemo(() => {
+    const sp = new URLSearchParams()
+    if (fromDate) sp.set('from', fromDate)
+    if (toDate) sp.set('to', toDate)
+    const str = sp.toString()
+    return str ? `?${str}` : ''
+  }, [fromDate, toDate])
+
+  const razorpayFeeLink = useMemo(() => {
+    const sp = new URLSearchParams()
+    sp.set('gateway', 'razorpay')
+    if (fromDate) sp.set('from', fromDate)
+    if (toDate) sp.set('to', toDate)
+    return `/financial-operations/transactions?${sp.toString()}`
+  }, [fromDate, toDate])
+
   const {
     data: stats,
     isLoading: isStatsLoading,
     isFetching: isStatsFetching,
+    isError: isStatsError,
     refetch: refetchStats,
-  } = useDashboardStats()
+  } = useDashboardStats(dateParams)
   const {
     data: auditLogsRes,
     isFetching: isLogsFetching,
+    isError: isLogsError,
     refetch: refetchLogs,
   } = useFinanceAuditLogs({ limit: 6 })
   const {
     data: transactionsRes,
     isLoading: isTxnsLoading,
     isFetching: isTxnsFetching,
+    isError: isTxnsError,
     refetch: refetchTxns,
-  } = useTransactions({ limit: 5, page: 1 })
+  } = useTransactions({ limit: 5, page: 1, ...(dateParams ?? {}) })
   const {
     data: settlementsRes,
     isLoading: isSettlementsLoading,
     isFetching: isSettlementsFetching,
+    isError: isSettlementsError,
     refetch: refetchSettlements,
   } = useSettlements({ limit: 5, page: 1 })
 
@@ -110,8 +184,6 @@ export const FinancialDashboardPage: React.FC = () => {
   const recentBatches = (settlementsRes?.data ?? []).slice(0, 5)
   const recentLogs = (auditLogsRes?.data ?? []).slice(0, 5)
 
-  const totalLiability = (rev?.outstandingRefunds ?? 0) + (rev?.openDisputesValue ?? 0)
-
   const exceptionItems = useMemo(
     () => [
       {
@@ -123,10 +195,42 @@ export const FinancialDashboardPage: React.FC = () => {
         icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
       {
+        key: 'pending-bank-verifications',
+        label: 'Pending Bank Verifications',
+        subtitle: 'Driver bank accounts awaiting KYC verification',
+        count: act?.pendingBankVerifications ?? 0,
+        path: '/driver-management/drivers',
+        icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'pending-fee-recoveries',
+        label: 'Pending Fee Recoveries',
+        subtitle: `₹${(rev?.pendingFeeRecoveriesAmount ?? 0).toLocaleString('en-IN')} uncollected commission & GST dues`,
+        count: act?.pendingFeeRecoveries ?? 0,
+        path: '/financial-operations/monetization?tab=recoveries',
+        icon: <Wallet className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
         key: 'review-cases',
         label: 'Stuck / Mismatched Payments',
         subtitle: `${(rev?.suspenseBalance ?? 0) > 0 ? `₹${(rev?.suspenseBalance ?? 0).toLocaleString('en-IN')} held in suspense · ` : ''}Needs operator review`,
         count: act?.openReviewCases ?? 0,
+        path: '/financial-operations/reconciliation?tab=review-cases',
+        icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'transactions-stuck',
+        label: 'Transactions In-Flight',
+        subtitle: 'Payments awaiting gateway settlement confirmation',
+        count: act?.transactionsStuck ?? 0,
+        path: '/financial-operations/transactions?status=processing',
+        icon: <Clock className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'parked-webhooks',
+        label: 'Parked Payment Webhooks',
+        subtitle: 'Gateway webhooks unmatched or parked for review',
+        count: act?.parkedWebhooks ?? 0,
         path: '/financial-operations/reconciliation?tab=review-cases',
         icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
@@ -169,6 +273,14 @@ export const FinancialDashboardPage: React.FC = () => {
         count: act?.refundsPendingReview ?? 0,
         path: '/financial-operations/refunds',
         icon: <RefreshCw className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'settlement-variances',
+        label: 'Collection Variances',
+        subtitle: 'Non-captured transactions with pending balance',
+        count: act?.settlementVariances ?? 0,
+        path: '/financial-operations/reconciliation?variance=true',
+        icon: <Scale className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
       {
         key: 'unreconciled',
@@ -262,15 +374,102 @@ export const FinancialDashboardPage: React.FC = () => {
         }
       />
 
-      {/* ─── 2. Top 5 Executive KPI Cards ──────────────────────────────────── */}
-      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+      {/* ─── 1b. Date Range Filter Bar ────────────────────────────────────── */}
+      {isStatsError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          <span>Failed to load live dashboard metrics. Please retry or check your connection.</span>
+          <button
+            type="button"
+            onClick={() => void refetchStats()}
+            className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F2B6D] dark:text-white mr-1">
+            <Calendar className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Reporting Window:</span>
+          </span>
+          {(
+            [
+              { id: 'all', label: 'All Time' },
+              { id: 'today', label: 'Today' },
+              { id: '7d', label: 'Last 7 Days' },
+              { id: '30d', label: 'Last 30 Days' },
+            ] as const
+          ).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => handlePresetChange(p.id)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                datePreset === p.id
+                  ? 'bg-[#1F2B6D] text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            From
+          </label>
+          <input
+            type="date"
+            aria-label="Dashboard From Date"
+            value={fromDate}
+            onChange={(e) => {
+              setDatePreset('custom')
+              setFromDate(e.target.value)
+            }}
+            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100"
+          />
+          <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            To
+          </label>
+          <input
+            type="date"
+            aria-label="Dashboard To Date"
+            value={toDate}
+            onChange={(e) => {
+              setDatePreset('custom')
+              setToDate(e.target.value)
+            }}
+            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100"
+          />
+          {(fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => handlePresetChange('all')}
+              className="text-xs font-semibold text-[#1F2B6D] dark:text-blue-400 hover:underline px-1.5 cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ─── 2. Core Executive KPI Cards (Clickable) ──────────────────────── */}
+      <InfoCardGrid cols={6} className="gap-3.5 w-full min-w-0">
         <InfoCard
           label="Gross Transaction Value"
           value={`₹${(rev?.gtv ?? 0).toLocaleString('en-IN')}`}
           icon={DollarSign}
           variant="blue"
           loading={isStatsLoading}
-          subtitle={`Today ₹${(rev?.todayCollection ?? 0).toLocaleString('en-IN')} · 7d ₹${(rev?.weeklyCollection ?? 0).toLocaleString('en-IN')}`}
+          subtitle={`Today ₹${(rev?.todayCollection ?? 0).toLocaleString('en-IN')} · 7d ₹${(rev?.weeklyCollection ?? 0).toLocaleString('en-IN')} · 30d ₹${(rev?.monthlyCollection ?? 0).toLocaleString('en-IN')}`}
+          onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
+          clickHint="Click to View"
         />
         <InfoCard
           label="Net Revenue"
@@ -279,6 +478,8 @@ export const FinancialDashboardPage: React.FC = () => {
           variant="blue"
           loading={isStatsLoading}
           subtitle="GTV minus resolved refunds"
+          onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
+          clickHint="Click to View"
         />
         <InfoCard
           label="Pending Settlements"
@@ -286,17 +487,29 @@ export const FinancialDashboardPage: React.FC = () => {
           icon={Landmark}
           variant="blue"
           loading={isStatsLoading}
-          subtitle="Outstanding driver batch payouts"
+          subtitle={`₹${(rev?.pendingPayoutsAmount ?? 0).toLocaleString('en-IN')} awaiting UTR (${act?.initiatedPayouts ?? 0})`}
           onClick={() => navigate('/financial-operations/settlements')}
+          clickHint="Click to View"
         />
         <InfoCard
-          label="Refund & Dispute Liability"
-          value={`₹${totalLiability.toLocaleString('en-IN')}`}
+          label="Outstanding Refunds"
+          value={`₹${(rev?.outstandingRefunds ?? 0).toLocaleString('en-IN')}`}
+          icon={RefreshCw}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`${act?.refundsPendingReview ?? 0} awaiting approval/payout`}
+          onClick={() => navigate('/financial-operations/refunds')}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Open Disputes"
+          value={`₹${(rev?.openDisputesValue ?? 0).toLocaleString('en-IN')}`}
           icon={ShieldAlert}
           variant="blue"
           loading={isStatsLoading}
-          subtitle={`Refunds ₹${(rev?.outstandingRefunds ?? 0).toLocaleString('en-IN')} · Disputes ₹${(rev?.openDisputesValue ?? 0).toLocaleString('en-IN')}`}
+          subtitle={`${act?.openDisputes ?? 0} active claims`}
           onClick={() => navigate('/financial-operations/disputes')}
+          clickHint="Click to View"
         />
         <InfoCard
           label="PG Success Rate"
@@ -305,6 +518,96 @@ export const FinancialDashboardPage: React.FC = () => {
           variant="blue"
           loading={isStatsLoading}
           subtitle={`Settlement ${hlth?.settlementSuccessRate ?? 0}% · Dispute ${hlth?.disputeRatio ?? 0}%`}
+          onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
+          clickHint="Click to View"
+        />
+      </InfoCardGrid>
+
+      {/* ─── 2b. Ledger Revenue, Tax, Gateway Fees & Driver Wallets ────────── */}
+      <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Total Commission Earned"
+          value={`₹${(rev?.totalCommissionEarned ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={Percent}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle="Authoritative platform commission ledger"
+          onClick={() => navigate(`/financial-operations/commissions${dateQueryString}`)}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Total GST"
+          value={`₹${(rev?.totalGst ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={Receipt}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`Ledger ₹${(rev?.ledgerGst ?? 0).toLocaleString('en-IN')} · Ride Tax ₹${(rev?.unpostedRideGst ?? 0).toLocaleString('en-IN')}`}
+          onClick={() => navigate(`/financial-operations/gst${dateQueryString}`)}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Total Razorpay Platform Fee"
+          value={`₹${(rev?.totalRazorpayFee ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={CreditCard}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`Incl. GST on MDR: ₹${(rev?.totalRazorpayTax ?? 0).toLocaleString('en-IN')} · ${rev?.razorpayFeeTxnCount ?? 0} txns`}
+          onClick={() => navigate(razorpayFeeLink)}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Total Driver Wallet Balance"
+          value={`₹${(rev?.totalDriverWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={Wallet}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`${rev?.driverWalletCount ?? 0} earnings wallets · Hold ₹${(rev?.totalDriverWalletLocked ?? 0).toLocaleString('en-IN')}`}
+          onClick={() => navigate('/financial-operations/driver-wallets')}
+          clickHint="Click to View"
+        />
+      </InfoCardGrid>
+
+      {/* ─── 2c. Driver Monetization, Recoveries & Ledger Suspense ───────── */}
+      <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Prepaid Commission Wallets"
+          value={`₹${(rev?.totalCommissionWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={Wallet}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`${rev?.commissionWalletCount ?? 0} prepaid driver commission accounts`}
+          onClick={() => navigate('/financial-operations/monetization?tab=wallets')}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Pending Fee Recoveries"
+          value={`₹${(rev?.pendingFeeRecoveriesAmount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={AlertTriangle}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`${act?.pendingFeeRecoveries ?? 0} open commission/GST dues`}
+          onClick={() => navigate('/financial-operations/monetization?tab=recoveries')}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Active Driver Subscriptions"
+          value={rev?.activeSubscriptionsCount ?? 0}
+          icon={CreditCard}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle="Live driver subscription passes"
+          onClick={() => navigate('/financial-operations/monetization?tab=subscriptions')}
+          clickHint="Click to View"
+        />
+        <InfoCard
+          label="Suspense & Ledger Health"
+          value={`₹${(rev?.suspenseBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={Scale}
+          variant="blue"
+          loading={isStatsLoading}
+          subtitle={`${act?.openReviewCases ?? 0} open review cases · ${act?.parkedWebhooks ?? 0} parked webhooks`}
+          onClick={() => navigate('/financial-operations/reconciliation?tab=system-health')}
+          clickHint="Click to View"
         />
       </InfoCardGrid>
 
@@ -372,6 +675,17 @@ export const FinancialDashboardPage: React.FC = () => {
           >
             {isTxnsLoading ? (
               <div className="py-10 text-center text-xs text-slate-400">Loading recent transactions…</div>
+            ) : isTxnsError ? (
+              <div className="py-10 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
+                <p>Failed to load recent transactions.</p>
+                <button
+                  type="button"
+                  onClick={() => void refetchTxns()}
+                  className={FINANCE_OUTLINE_BTN_CLASS}
+                >
+                  Retry
+                </button>
+              </div>
             ) : recentTxns.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-400">No transaction records found.</div>
             ) : (
@@ -473,6 +787,17 @@ export const FinancialDashboardPage: React.FC = () => {
           >
             {isSettlementsLoading ? (
               <div className="py-10 text-center text-xs text-slate-400">Loading settlement batches…</div>
+            ) : isSettlementsError ? (
+              <div className="py-10 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
+                <p>Failed to load settlement batches.</p>
+                <button
+                  type="button"
+                  onClick={() => void refetchSettlements()}
+                  className={FINANCE_OUTLINE_BTN_CLASS}
+                >
+                  Retry
+                </button>
+              </div>
             ) : recentBatches.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-400">No settlement batches found.</div>
             ) : (
@@ -745,7 +1070,18 @@ export const FinancialDashboardPage: React.FC = () => {
               </button>
             </div>
 
-            {recentLogs.length === 0 ? (
+            {isLogsError ? (
+              <div className="py-8 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
+                <p>Failed to load financial changes log.</p>
+                <button
+                  type="button"
+                  onClick={() => void refetchLogs()}
+                  className={FINANCE_OUTLINE_BTN_CLASS}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : recentLogs.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400 flex flex-col items-center gap-1.5">
                 <Clock className="w-5 h-5 text-slate-300" />
                 <span>No finance activity recorded yet.</span>

@@ -49,6 +49,11 @@ import {
   CardTd,
   CardTableButton,
 } from '@/shared/components/ui/CardTable'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutiveSearchInput,
+} from '@/shared/components/executive'
 
 export const PricingDashboardPage: React.FC = () => {
   const navigate = useNavigate()
@@ -94,6 +99,65 @@ export const PricingDashboardPage: React.FC = () => {
   const isRefreshing =
     isFareFetching || isSurgeFetching || isCancelFetching || isHistoryFetching || isCitiesFetching || isSummaryFetching
   const [lastUpdated, setLastUpdated] = useState(() => new Date().toLocaleTimeString())
+  const [dashboardSearch, setDashboardSearch] = useState('')
+  const [dashboardCity, setDashboardCity] = useState('all')
+  const [dashboardStatus, setDashboardStatus] = useState<'active' | 'inactive' | 'all'>('active')
+
+  const cityScopeOptions = useMemo(() => {
+    const codes = new Set<string>()
+    for (const c of cities) if (c.code) codes.add(c.code)
+    for (const r of rawFareRules) if (r.cityCode) codes.add(r.cityCode)
+    for (const s of rawSurgeRules) if (s.cityCode) codes.add(s.cityCode)
+    return [
+      { value: 'all', label: 'All cities / scopes' },
+      ...Array.from(codes)
+        .sort()
+        .map((code) => ({ value: code, label: code === 'GLOBAL' ? 'GLOBAL (All Cities)' : code })),
+    ]
+  }, [cities, rawFareRules, rawSurgeRules])
+
+  const filteredPreviewFares = useMemo(() => {
+    const q = dashboardSearch.trim().toLowerCase()
+    return rawFareRules.filter((r) => {
+      if (dashboardStatus !== 'all' && r.status !== dashboardStatus) return false
+      if (dashboardCity !== 'all' && r.cityCode !== dashboardCity) return false
+      if (q) {
+        const hay = `${r.ruleName} ${r.vehicleTypeName ?? r.vehicleType} ${r.cityCode} ${r.serviceZoneName ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [dashboardCity, dashboardSearch, dashboardStatus, rawFareRules])
+
+  const filteredPreviewSurges = useMemo(() => {
+    const q = dashboardSearch.trim().toLowerCase()
+    return rawSurgeRules.filter((s) => {
+      if (dashboardStatus !== 'all' && s.status !== dashboardStatus) return false
+      if (dashboardCity !== 'all' && s.cityCode !== dashboardCity) return false
+      if (q) {
+        const hay = `${s.ruleName} ${s.vehicleLabel ?? ''} ${s.cityCode ?? ''} ${s.zoneName ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [dashboardCity, dashboardSearch, dashboardStatus, rawSurgeRules])
+
+  const filteredPreviewCancellations = useMemo(() => {
+    const q = dashboardSearch.trim().toLowerCase()
+    return rawCancellationRules.filter((c) => {
+      if (dashboardStatus !== 'all' && c.status !== dashboardStatus) return false
+      if (dashboardCity !== 'all' && (c.cityCode ?? 'GLOBAL') !== dashboardCity) return false
+      if (q) {
+        const hay = `${c.ruleName} ${c.actor} ${c.scenario} ${c.cityCode ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [dashboardCity, dashboardSearch, dashboardStatus, rawCancellationRules])
+
+  const hasDashboardFilters = Boolean(
+    dashboardSearch.trim() || dashboardCity !== 'all' || dashboardStatus !== 'active',
+  )
 
   const handleRefresh = async () => {
     await Promise.allSettled([
@@ -192,8 +256,8 @@ export const PricingDashboardPage: React.FC = () => {
 
   // Live display lists from backend records (zero fabricated fallback rows)
   const displayFares = useMemo(() => {
-    if (activeFares.length > 0) {
-      return activeFares.slice(0, 3).map((r) => {
+    if (filteredPreviewFares.length > 0) {
+      return filteredPreviewFares.slice(0, 3).map((r) => {
         const cat = r.vehicleTypeName ?? r.vehicleType
         const code = cat.slice(0, 2).toUpperCase()
         let cz = r.cityCode === 'GLOBAL' ? 'All Cities (Global)' : `${r.cityCode}`
@@ -214,11 +278,11 @@ export const PricingDashboardPage: React.FC = () => {
       })
     }
     return []
-  }, [activeFares])
+  }, [filteredPreviewFares])
 
   const displaySurges = useMemo(() => {
-    if (activeSurges.length > 0) {
-      return activeSurges.slice(0, 3).map((s) => ({
+    if (filteredPreviewSurges.length > 0) {
+      return filteredPreviewSurges.slice(0, 3).map((s) => ({
         id: s.id,
         code: s.ruleName.slice(0, 2).toUpperCase(),
         ruleName: s.ruleName,
@@ -243,11 +307,11 @@ export const PricingDashboardPage: React.FC = () => {
       }))
     }
     return []
-  }, [activeSurges])
+  }, [filteredPreviewSurges])
 
   const displayCancellations = useMemo(() => {
-    if (activeCancellations.length > 0) {
-      return activeCancellations.slice(0, 3).map((c) => {
+    if (filteredPreviewCancellations.length > 0) {
+      return filteredPreviewCancellations.slice(0, 3).map((c) => {
         const formattedFee =
           c.chargeType === 'fixed' ? `₹${c.chargeAmount.toFixed(2)}` : `${c.chargeAmount}%`
         return {
@@ -277,7 +341,7 @@ export const PricingDashboardPage: React.FC = () => {
       })
     }
     return []
-  }, [activeCancellations])
+  }, [filteredPreviewCancellations])
 
   const displayExpiringRules = useMemo(() => {
     const liveExpiring = [
@@ -597,6 +661,42 @@ export const PricingDashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ─── 3b. Unified Executive Filter Bar ──────────────────────────────── */}
+      <ExecutiveFilterBar
+        hasActiveFilters={hasDashboardFilters}
+        onReset={() => {
+          setDashboardSearch('')
+          setDashboardCity('all')
+          setDashboardStatus('active')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search Rules"
+          value={dashboardSearch}
+          onChange={setDashboardSearch}
+          placeholder="Search fare, surge, or cancellation rules..."
+          className="lg:col-span-5"
+        />
+        <ExecutiveFilterSelect
+          label="City / Scope"
+          value={dashboardCity}
+          onChange={setDashboardCity}
+          options={cityScopeOptions}
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={dashboardStatus}
+          onChange={(val) => setDashboardStatus(val as 'active' | 'inactive' | 'all')}
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+            { value: 'all', label: 'All rules' },
+          ]}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
 
       {/* ─── 4. Main Two-Column Content Layout ──────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start w-full min-w-0">

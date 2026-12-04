@@ -229,10 +229,10 @@ export const RideSettingsPage: React.FC = () => {
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   useEffect(() => {
-    if (savedValues && !liveValues) {
+    if (savedValues) {
       setLiveValues(savedValues)
     }
-  }, [savedValues, liveValues])
+  }, [savedValues])
 
   const currencyCode = paymentData?.defaultCurrency || 'INR'
   const allRows = useMemo(() => (data ? buildRideRows(data, currencyCode) : []), [data, currencyCode])

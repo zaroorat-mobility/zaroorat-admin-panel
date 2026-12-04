@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import {
   CheckCircle2,
   Edit2,
@@ -16,6 +17,7 @@ import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Pagination } from '@/shared/components/Pagination'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import {
@@ -32,45 +34,166 @@ import {
   type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
+import { hasPermission, hasRole } from '@/infrastructure/permissions'
 import {
   DiscountTypePill,
   PromoActivePill,
   PromotionDetailsModal,
+  PromotionFormModal,
+  extractPromoApiError,
 } from '../../components'
+import { AlertCircle } from 'lucide-react'
 import {
   useActivatePromotion,
   useCities,
+  useCreatePromotion,
   useDeactivatePromotion,
+  usePromotion,
   usePromotions,
+  useUpdatePromotion,
 } from '../../hooks'
-import type { Promotion } from '../../types'
+import type { Promotion, PromotionInput } from '../../types'
 
-type PromoTab = 'all' | 'active' | 'inactive' | 'first_ride'
+type PromoTab = 'all' | 'active' | 'inactive' | 'ride_limited'
 
-export const PromotionsListPage: React.FC = () => {
-  const navigate = useNavigate()
+function formatRideLimitLabel(maxEligibleRides?: number | null, firstRideOnly?: boolean): string | null {
+  const limit = maxEligibleRides ?? (firstRideOnly ? 1 : null)
+  if (!limit) return null
+  return limit === 1 ? 'First 1 Ride' : `First ${limit} Rides`
+}
+
+export interface PromotionsListPageProps {
+  initialCreate?: boolean
+  initialEditId?: string
+  onFormModalClose?: () => void
+}
+
+export const PromotionsListPage: React.FC<PromotionsListPageProps> = ({
+  initialCreate = false,
+  initialEditId,
+  onFormModalClose,
+}) => {
   const user = useAuthStore((s) => s.user)
   const canWrite = hasPermission(user, 'campaigns:write')
+  const isSuperAdmin = hasRole(user, ['system_admin'])
 
   const [activeTab, setActiveTab] = useState<PromoTab>('all')
   const [discountFilter, setDiscountFilter] = useState<'all' | 'PERCENT' | 'FIXED'>('all')
   const [cityFilter, setCityFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const [detailPromo, setDetailPromo] = useState<Promotion | null>(null)
+  const [formModalOpen, setFormModalOpen] = useState(Boolean(initialCreate || initialEditId))
+  const [editingPromo, setEditingPromo] = useState<Promotion | null>(null)
+  const [pendingEditId, setPendingEditId] = useState(initialEditId ?? '')
   const [toggleTarget, setToggleTarget] = useState<Promotion | null>(null)
-  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
-    null,
-  )
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+    allowCreateAnother?: boolean
+  } | null>(null)
 
-  const { data, isLoading, isFetching, isError, refetch } = usePromotions()
+  useEffect(() => {
+    if (initialCreate) {
+      setEditingPromo(null)
+      setPendingEditId('')
+      setFormModalOpen(true)
+    } else if (initialEditId) {
+      setEditingPromo(null)
+      setPendingEditId(initialEditId)
+      setFormModalOpen(true)
+    }
+  }, [initialCreate, initialEditId])
+
+  const serverStatus = activeTab === 'active' || activeTab === 'inactive' ? activeTab : 'all'
+  const { data, isLoading, isFetching, isError, refetch } = usePromotions({
+    page,
+    limit: 25,
+    status: serverStatus,
+    ...(search.trim() ? { search: search.trim() } : {}),
+  })
   const { data: cities } = useCities()
+  const { data: vehicleTypes } = useQuery({
+    queryKey: ['vehicle-types'],
+    queryFn: async () => {
+      const res = await api.get<{ data: Array<{ id: string; code: string; name: string }> }>(
+        API_ENDPOINTS.vehicleTypes.list,
+      )
+      return res.data.data
+    },
+  })
   const activate = useActivatePromotion()
   const deactivate = useDeactivatePromotion()
+  const createPromo = useCreatePromotion()
+  const updatePromo = useUpdatePromotion()
 
   const rows = data?.data ?? []
+  const meta = data?.meta
+
+  const resolvedEditingPromo = useMemo(() => {
+    if (editingPromo) return editingPromo
+    if (!pendingEditId) return null
+    return rows.find((r) => r.id === pendingEditId) ?? null
+  }, [editingPromo, pendingEditId, rows])
+
+  const {
+    data: fetchedPromo,
+    isLoading: isLoadingFetchedPromo,
+    isError: isFetchedPromoError,
+    refetch: refetchFetchedPromo,
+  } = usePromotion(pendingEditId && !resolvedEditingPromo ? pendingEditId : '')
+
+  const modalEditingPromo = resolvedEditingPromo ?? fetchedPromo ?? null
+
+  const openCreateModal = () => {
+    setEditingPromo(null)
+    setPendingEditId('')
+    setFormModalOpen(true)
+  }
+
+  const openEditModal = (promo: Promotion) => {
+    setDetailPromo(null)
+    setEditingPromo(promo)
+    setPendingEditId(promo.id)
+    setFormModalOpen(true)
+  }
+
+  const openEditById = (id: string) => {
+    setDetailPromo(null)
+    const found = rows.find((r) => r.id === id) ?? null
+    setEditingPromo(found)
+    setPendingEditId(id)
+    setFormModalOpen(true)
+  }
+
+  const closeFormModal = () => {
+    setFormModalOpen(false)
+    setEditingPromo(null)
+    setPendingEditId('')
+    onFormModalClose?.()
+  }
+
+  const handleSavePromotion = async (payload: PromotionInput, editingId: string | null) => {
+    if (editingId) {
+      await updatePromo.mutateAsync({ id: editingId, updates: payload })
+      closeFormModal()
+      setSuccessNotice({
+        title: 'Promotion Updated',
+        message: `Rules for promotion code "${payload.code}" have been saved cleanly.`,
+      })
+    } else {
+      await createPromo.mutateAsync(payload)
+      closeFormModal()
+      setSuccessNotice({
+        title: 'Promotion Created',
+        message: `Promotion code "${payload.code}" is live and ready for eligible bookings.`,
+        allowCreateAnother: true,
+      })
+    }
+  }
 
   const handleRefresh = async () => {
     await refetch()
@@ -79,7 +202,10 @@ export const PromotionsListPage: React.FC = () => {
 
   const activeCount = useMemo(() => rows.filter((r) => r.isActive).length, [rows])
   const inactiveCount = rows.length - activeCount
-  const firstRideCount = useMemo(() => rows.filter((r) => r.firstRideOnly).length, [rows])
+  const rideLimitedCount = useMemo(
+    () => rows.filter((r) => Boolean(r.maxEligibleRides ?? (r.firstRideOnly ? 1 : null))).length,
+    [rows],
+  )
   const totalUsed = useMemo(() => rows.reduce((s, r) => s + r.usedCount, 0), [rows])
 
   const filteredRows = useMemo(() => {
@@ -87,7 +213,12 @@ export const PromotionsListPage: React.FC = () => {
     return rows.filter((r) => {
       if (activeTab === 'active' && !r.isActive) return false
       if (activeTab === 'inactive' && r.isActive) return false
-      if (activeTab === 'first_ride' && !r.firstRideOnly) return false
+      if (
+        activeTab === 'ride_limited' &&
+        !(r.maxEligibleRides ?? (r.firstRideOnly ? 1 : null))
+      ) {
+        return false
+      }
       if (discountFilter !== 'all' && r.discountType !== discountFilter) return false
       if (cityFilter !== 'all' && (r.applicableCity ?? 'ALL') !== cityFilter) return false
       if (q) {
@@ -112,6 +243,10 @@ export const PromotionsListPage: React.FC = () => {
           message: `Promo code ${target.code} is now ${target.isActive ? 'inactive' : 'active'}.`,
         })
         void handleRefresh()
+      },
+      onError: (err: unknown) => {
+        setToggleTarget(null)
+        setErrorNotice(extractPromoApiError(err, 'Could not update promotion status.'))
       },
     }
     if (target.isActive) deactivate.mutate(target.id, callbacks)
@@ -180,14 +315,17 @@ export const PromotionsListPage: React.FC = () => {
       key: 'applicableCity',
       label: 'Eligibility',
       align: 'left',
-      render: (val: string | null, row) => (
-        <div className="space-y-1 text-left text-xs">
-          <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 block">
-            {val || 'All Cities'} · {row.applicableVehicleTypeId ? 'Vehicle Restricted' : 'All Vehicles'}
-          </span>
-          {row.firstRideOnly && <StatusPill label="1st Ride Only" tone="indigo" showDot={false} />}
-        </div>
-      ),
+      render: (val: string | null, row) => {
+        const rideLimitLabel = formatRideLimitLabel(row.maxEligibleRides, row.firstRideOnly)
+        return (
+          <div className="space-y-1 text-left text-xs">
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 block">
+              {val || 'All Cities'} · {row.applicableVehicleTypeId ? 'Vehicle Restricted' : 'All Vehicles'}
+            </span>
+            {rideLimitLabel && <StatusPill label={rideLimitLabel} tone="indigo" showDot={false} />}
+          </div>
+        )
+      },
     },
     {
       key: 'usedCount',
@@ -233,12 +371,14 @@ export const PromotionsListPage: React.FC = () => {
             onClick: () => setDetailPromo(row),
           },
         ]
-        if (canWrite) {
+        if (isSuperAdmin) {
           dropActions.push({
             label: 'Edit Configuration',
             icon: <Edit2 className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/promotions-management/promotions/${row.id}/edit`),
+            onClick: () => openEditModal(row),
           })
+        }
+        if (canWrite) {
           dropActions.push({
             label: row.isActive ? 'Deactivate' : 'Activate',
             icon: row.isActive ? (
@@ -267,16 +407,34 @@ export const PromotionsListPage: React.FC = () => {
   ]
 
   const tabs: ExecutiveTabItem[] = [
-    { id: 'all', label: 'All Promotions', count: rows.length, icon: Tag },
-    { id: 'active', label: 'Active', count: activeCount, icon: CheckCircle2 },
-    { id: 'inactive', label: 'Inactive', count: inactiveCount, icon: ToggleLeft },
-    { id: 'first_ride', label: 'First Ride Only', count: firstRideCount, icon: Sparkles },
+    { id: 'all', label: 'All Promotions', icon: Tag },
+    { id: 'active', label: 'Active', icon: CheckCircle2 },
+    { id: 'inactive', label: 'Inactive', icon: ToggleLeft },
+    { id: 'ride_limited', label: 'Ride-Limited', icon: Sparkles },
   ]
 
   const hasFilters = Boolean(search.trim() || discountFilter !== 'all' || cityFilter !== 'all')
 
   return (
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      {errorNotice && (
+        <div
+          role="alert"
+          className="mb-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setErrorNotice(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <ExecutivePageHeader
         title="Promotions & Promo Codes"
         description="Configure discount rules, fare thresholds, redemption limits, and city/vehicle eligibility."
@@ -287,7 +445,7 @@ export const PromotionsListPage: React.FC = () => {
           canWrite ? (
             <button
               type="button"
-              onClick={() => navigate('/promotions-management/promotions/new')}
+              onClick={openCreateModal}
               className={EXECUTIVE_PRIMARY_BTN_CLASS}
             >
               <Plus className="w-4 h-4" />
@@ -299,12 +457,16 @@ export const PromotionsListPage: React.FC = () => {
 
       <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
         <InfoCard
-          label="Total Promotions"
-          value={rows.length}
+          label="Total Matching"
+          value={meta?.totalCount ?? rows.length}
           icon={Tag}
           variant="blue"
           loading={isLoading}
-          subtitle={`${activeCount} active · ${inactiveCount} inactive`}
+          subtitle={
+            (meta?.totalPages ?? 1) > 1
+              ? `Page ${meta?.currentPage ?? page} of ${meta?.totalPages}`
+              : `${activeCount} active · ${inactiveCount} inactive`
+          }
         />
         <InfoCard
           label="Active Offers"
@@ -312,30 +474,33 @@ export const PromotionsListPage: React.FC = () => {
           icon={Percent}
           variant="blue"
           loading={isLoading}
-          subtitle="Live in rider apps"
+          subtitle="Active on this page"
         />
         <InfoCard
-          label="First-Ride Promos"
-          value={firstRideCount}
+          label="Ride-Limited Promos"
+          value={rideLimitedCount}
           icon={Sparkles}
           variant="blue"
           loading={isLoading}
-          subtitle="New user acquisition offers"
+          subtitle="Capped on this page"
         />
         <InfoCard
-          label="Total Redemptions"
+          label="Page Redemptions"
           value={totalUsed.toLocaleString('en-IN')}
           icon={Users}
           variant="blue"
           loading={isLoading}
-          subtitle="Redeemed across rides"
+          subtitle="Redemptions on page"
         />
       </InfoCardGrid>
 
       <PillTabs
         tabs={tabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as PromoTab)}
+        onChange={(id) => {
+          setActiveTab(id as PromoTab)
+          setPage(1)
+        }}
       />
 
       <ExecutiveFilterBar
@@ -344,12 +509,16 @@ export const PromotionsListPage: React.FC = () => {
           setDiscountFilter('all')
           setCityFilter('all')
           setSearch('')
+          setPage(1)
         }}
       >
         <ExecutiveFilterSelect
           label="Discount Type"
           value={discountFilter}
-          onChange={(v) => setDiscountFilter(v as 'all' | 'PERCENT' | 'FIXED')}
+          onChange={(v) => {
+            setDiscountFilter(v as 'all' | 'PERCENT' | 'FIXED')
+            setPage(1)
+          }}
           options={[
             { value: 'all', label: 'All Types' },
             { value: 'PERCENT', label: 'Percentage (%)' },
@@ -360,7 +529,10 @@ export const PromotionsListPage: React.FC = () => {
         <ExecutiveFilterSelect
           label="City Scope"
           value={cityFilter}
-          onChange={setCityFilter}
+          onChange={(v) => {
+            setCityFilter(v)
+            setPage(1)
+          }}
           options={[
             { value: 'all', label: 'All City Filters' },
             { value: 'ALL', label: 'Global (All Cities)' },
@@ -373,14 +545,17 @@ export const PromotionsListPage: React.FC = () => {
         <ExecutiveSearchInput
           label="Search Promotions"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search promo code, title, or description..."
           className="lg:col-span-6"
         />
       </ExecutiveFilterBar>
 
       <SectionCard
-        title={`PROMOTION CATALOG (${filteredRows.length})`}
+        title={`PROMOTION CATALOG (${meta?.totalCount ?? filteredRows.length})`}
         subtitle="Click any promo code row to inspect eligibility bounds or adjust configuration."
         icon={<Tag className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -396,16 +571,61 @@ export const PromotionsListPage: React.FC = () => {
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailPromo(row)}
           resultLabel="promotions"
-          pageSizeOptions={[5, 10, 25, 50]}
+          pageSizeOptions={[25, 50]}
         />
+        {meta && meta.totalPages > 1 && (
+          <Pagination
+            currentPage={meta.currentPage}
+            totalPages={meta.totalPages}
+            pageSize={meta.pageSize}
+            totalCount={meta.totalCount}
+            onPageChange={setPage}
+          />
+        )}
       </SectionCard>
 
       <PromotionDetailsModal
         promotion={detailPromo}
+        cityLabel={
+          detailPromo?.applicableCity
+            ? (() => {
+                const c = cities?.find((item) => item.code === detailPromo.applicableCity)
+                return c ? `${c.code} — ${c.name}` : detailPromo.applicableCity
+              })()
+            : null
+        }
+        vehicleLabel={
+          detailPromo?.applicableVehicleTypeId
+            ? (() => {
+                const vt = vehicleTypes?.find(
+                  (item) => item.id === detailPromo.applicableVehicleTypeId,
+                )
+                return vt ? `${vt.code} — ${vt.name}` : detailPromo.applicableVehicleTypeId
+              })()
+            : null
+        }
         canWrite={canWrite}
+        canEdit={isSuperAdmin}
         onClose={() => setDetailPromo(null)}
-        onEdit={(id) => navigate(`/promotions-management/promotions/${id}/edit`)}
+        onEdit={(id) => openEditById(id)}
         onToggleActive={(promo) => setToggleTarget(promo)}
+      />
+
+      <PromotionFormModal
+        isOpen={formModalOpen}
+        editingPromotion={modalEditingPromo}
+        isLoadingPromotion={Boolean(pendingEditId && !modalEditingPromo && isLoadingFetchedPromo)}
+        isErrorPromotion={Boolean(pendingEditId && !modalEditingPromo && isFetchedPromoError)}
+        onRetryPromotion={() => {
+          void refetchFetchedPromo()
+        }}
+        cities={cities ?? []}
+        vehicleTypes={vehicleTypes ?? []}
+        canWrite={canWrite}
+        isSuperAdmin={isSuperAdmin}
+        isPending={createPromo.isPending || updatePromo.isPending}
+        onClose={closeFormModal}
+        onSave={handleSavePromotion}
       />
 
       <ConfirmationModal
@@ -431,6 +651,15 @@ export const PromotionsListPage: React.FC = () => {
         message={successNotice?.message}
         primaryButtonText="Done"
         onPrimaryAction={() => setSuccessNotice(null)}
+        secondaryButtonText={successNotice?.allowCreateAnother ? 'Create Another Promotion' : undefined}
+        onSecondaryAction={
+          successNotice?.allowCreateAnother
+            ? () => {
+                setSuccessNotice(null)
+                openCreateModal()
+              }
+            : undefined
+        }
       />
     </PageWrapper>
   )

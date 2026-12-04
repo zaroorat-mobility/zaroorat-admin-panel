@@ -24,7 +24,10 @@ export const MapStudioPreview: React.FC = () => {
   const { data: cities = [] } = useCities(true)
 
   const activeCity = useMemo(
-    () => cities.find((c) => c.code !== 'GLOBAL' && c.isActive) || cities[0],
+    () =>
+      Array.isArray(cities)
+        ? cities.find((c) => c.code !== 'GLOBAL' && c.isActive) || cities[0]
+        : undefined,
     [cities],
   )
   const { data: cityDetail } = useCity(activeCity?.id || '')
@@ -270,21 +273,13 @@ export const MapStudioPreview: React.FC = () => {
                 </span>
               </div>
             </div>
+          ) : routeState === 'loading' ? (
+            <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400">
+              Probing live route API ({straightDistanceKm} km crow-flies)…
+            </div>
           ) : (
-            <div className="space-y-1">
-              <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-[11px]">
-                <span className="text-slate-400 block text-[9px] uppercase font-bold">
-                  Straight-line (fallback)
-                </span>
-                <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">
-                  {straightDistanceKm} km
-                </span>
-              </div>
-              {routeState === 'unavailable' && routeMessage && (
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
-                  {routeMessage}
-                </p>
-              )}
+            <div className="p-2 rounded-lg bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-[10.5px] text-rose-700 dark:text-rose-300 leading-snug">
+              Live route API unavailable{routeMessage ? `: ${routeMessage}` : ''}
             </div>
           )}
         </div>

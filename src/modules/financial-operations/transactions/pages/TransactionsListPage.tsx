@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTransactions } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
@@ -20,6 +20,7 @@ import {
   FinancePillTabs,
   FinanceSearchInput,
   FinanceSectionCard,
+  FinanceServerPagination,
   FINANCE_OUTLINE_BTN_CLASS,
   FINANCE_PAGE_WRAPPER_CLASS,
   FINANCE_PRIMARY_BTN_CLASS,
@@ -45,10 +46,30 @@ type TabKey = TransactionStatus | 'all' | 'refunded'
 
 export const TransactionsListPage: React.FC = () => {
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState<TabKey>('all')
-  const [search, setSearch] = useState('')
-  const [gatewayFilter, setGatewayFilter] = useState('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [activeTab, setActiveTab] = useState<TabKey>(
+    () => (searchParams.get('status') as TabKey) || 'all',
+  )
+  const [search, setSearch] = useState(() => searchParams.get('search') || '')
+  const [gatewayFilter, setGatewayFilter] = useState(
+    () => searchParams.get('gateway') || 'all',
+  )
+  const [fromDate, setFromDate] = useState(() => searchParams.get('from') || '')
+  const [toDate, setToDate] = useState(() => searchParams.get('to') || '')
+  const [page, setPage] = useState(1)
+  const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+
+  const fromIso = useMemo(() => {
+    if (!fromDate) return undefined
+    const d = new Date(`${fromDate}T00:00:00.000`)
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
+  }, [fromDate])
+  const toIso = useMemo(() => {
+    if (!toDate) return undefined
+    const d = new Date(`${toDate}T23:59:59.999`)
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
+  }, [toDate])
 
   const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null)
   const [refundRideId, setRefundRideId] = useState<string | null>(null)
@@ -61,9 +82,13 @@ export const TransactionsListPage: React.FC = () => {
   } | null>(null)
 
   const { data: res, isLoading, isFetching, isError, refetch } = useTransactions({
+    page,
+    limit,
     search,
     status: activeTab === 'refunded' ? 'all' : activeTab,
     gateway: gatewayFilter,
+    ...(fromIso ? { from: fromIso } : {}),
+    ...(toIso ? { to: toIso } : {}),
   })
   const allTxns = res?.data || []
 
@@ -95,9 +120,9 @@ export const TransactionsListPage: React.FC = () => {
   const failedTotalAmount = allTxns
     .filter((t) => t.status === 'failed')
     .reduce((sum, t) => sum + t.rideFare, 0)
-  const averageValue = gtv / (capturedCount || 1)
+  const averageValue = capturedCount > 0 ? gtv / capturedCount : null
   const successRate =
-    allTxns.length > 0 ? Math.round((capturedCount / allTxns.length) * 100) : 100
+    allTxns.length > 0 ? Math.round((capturedCount / allTxns.length) * 100) : null
 
   const handleExport = (format: 'csv' | 'xlsx') => {
     const reportData = filteredTxns.map((t) => ({
@@ -118,7 +143,7 @@ export const TransactionsListPage: React.FC = () => {
     if (format === 'csv') {
       ExportService.exportToCSV('transactions_ledger_report', reportData)
     } else {
-      ExportService.exportToExcel('transactions_ledger_report', reportData)
+      ExportService.exportToCSV('transactions_ledger_report', reportData)
     }
   }
 
@@ -126,10 +151,15 @@ export const TransactionsListPage: React.FC = () => {
     setSelectedTxn(txn)
   }
 
-  const hasFilters = Boolean(search.trim() || gatewayFilter !== 'all')
+  const hasFilters = Boolean(search.trim() || gatewayFilter !== 'all' || fromDate || toDate)
   const handleResetFilters = () => {
     setSearch('')
     setGatewayFilter('all')
+    setFromDate('')
+    setToDate('')
+    setActiveTab('all')
+    setPage(1)
+    setSearchParams({})
   }
 
   const columns: DataTableColumn<Transaction>[] = [
@@ -215,6 +245,24 @@ export const TransactionsListPage: React.FC = () => {
       ),
     },
     {
+      key: 'gatewayFee',
+      label: 'PG Fee',
+      sortable: true,
+      align: 'right',
+      render: (val: number | undefined, row) => (
+        <div className="text-right whitespace-nowrap">
+          <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
+            ₹{(val ?? 0).toFixed(2)}
+          </span>
+          {(row.gatewayTax ?? 0) > 0 && (
+            <div className="text-[10px] font-mono text-slate-400">
+              Tax ₹{(row.gatewayTax ?? 0).toFixed(2)}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
       key: 'status',
       label: 'Status',
       align: 'center',
@@ -276,11 +324,17 @@ export const TransactionsListPage: React.FC = () => {
           })
         }
 
-        if (row.entityType === 'refund' && row.entityId) {
+        if (row.linkedRefundId || row.entityType === 'refund') {
+          const targetRefundId = row.linkedRefundId
           dropActions.push({
-            label: 'View Linked Refund',
+            label: targetRefundId ? 'View Linked Refund' : 'View Refunds Queue',
             icon: <Landmark className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/refunds/${row.entityId}`),
+            onClick: () =>
+              navigate(
+                targetRefundId
+                  ? `/financial-operations/refunds/${targetRefundId}`
+                  : `/financial-operations/refunds?search=${encodeURIComponent(row.transactionId)}`,
+              ),
           })
         } else if (row.status === 'captured') {
           dropActions.push({
@@ -352,14 +406,6 @@ export const TransactionsListPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => handleExport('xlsx')}
-              className={FINANCE_OUTLINE_BTN_CLASS}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-              <span>Export Excel</span>
-            </button>
-            <button
-              type="button"
               onClick={() => navigate('/financial-operations/reconciliation')}
               className={FINANCE_PRIMARY_BTN_CLASS}
             >
@@ -406,7 +452,11 @@ export const TransactionsListPage: React.FC = () => {
         />
         <InfoCard
           label="Avg Ticket Value"
-          value={`₹${averageValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+          value={
+            averageValue !== null
+              ? `₹${averageValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+              : '—'
+          }
           icon={CreditCard}
           variant="blue"
           loading={isLoading}
@@ -414,7 +464,7 @@ export const TransactionsListPage: React.FC = () => {
         />
         <InfoCard
           label="PG Success Rate"
-          value={`${successRate}%`}
+          value={successRate !== null ? `${successRate}%` : '—'}
           icon={Activity}
           variant="blue"
           loading={isLoading}
@@ -426,7 +476,10 @@ export const TransactionsListPage: React.FC = () => {
       <FinancePillTabs
         tabs={tabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as TabKey)}
+        onChange={(id) => {
+          setActiveTab(id as TabKey)
+          setPage(1)
+        }}
       />
 
       {/* Filter Bar */}
@@ -434,26 +487,60 @@ export const TransactionsListPage: React.FC = () => {
         <FinanceFilterSelect
           label="Payment Gateway"
           value={gatewayFilter}
-          onChange={setGatewayFilter}
+          onChange={(val) => {
+            setGatewayFilter(val)
+            setPage(1)
+          }}
           options={[
             { value: 'all', label: 'All Gateways' },
             { value: 'razorpay', label: 'Razorpay' },
             { value: 'stripe', label: 'Stripe' },
           ]}
-          className="lg:col-span-4"
+          className="lg:col-span-3"
         />
+        <div className="lg:col-span-2 flex flex-col gap-1">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            From Date
+          </label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => {
+              setFromDate(e.target.value)
+              setPage(1)
+            }}
+            className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-100"
+          />
+        </div>
+        <div className="lg:col-span-2 flex flex-col gap-1">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            To Date
+          </label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value)
+              setPage(1)
+            }}
+            className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-100"
+          />
+        </div>
         <FinanceSearchInput
           label="Search Ledger"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search Transaction ID, Gateway Ref, Ride ID..."
-          className="lg:col-span-8"
+          className="lg:col-span-5"
         />
       </FinanceFilterBar>
 
       {/* Card-Wrapped DataTable */}
       <FinanceSectionCard
-        title={`TRANSACTIONS LEDGER (${filteredTxns.length})`}
+        title={`TRANSACTIONS LEDGER (${res?.meta?.totalCount ?? filteredTxns.length})`}
         subtitle="Click any row to open quick details popup or inspect the full ledger."
         icon={<CreditCard className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -466,10 +553,19 @@ export const TransactionsListPage: React.FC = () => {
           onRetry={() => void refetch()}
           selectable={false}
           hideToolbar={true}
+          hidePagination={true}
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={handleOpenDetails}
           resultLabel="transactions"
           pageSizeOptions={[5, 10, 25, 50]}
+        />
+        <FinanceServerPagination
+          currentPage={res?.meta?.currentPage ?? page}
+          pageSize={res?.meta?.pageSize ?? limit}
+          totalCount={res?.meta?.totalCount ?? filteredTxns.length}
+          totalPages={res?.meta?.totalPages ?? 1}
+          onPageChange={setPage}
+          label="transactions"
         />
       </FinanceSectionCard>
 

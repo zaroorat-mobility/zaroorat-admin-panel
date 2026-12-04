@@ -95,11 +95,17 @@ describe('Financial Operations UI Contracts & Wiring', () => {
 
     assert.deepEqual(
       sections[1]?.children?.map((c) => c.label),
-      ['All Transactions', 'Failed Payments'],
+      ['All Transactions', 'Failed Payments', 'Commission Ledger', 'GST & Tax Ledger'],
     )
     assert.deepEqual(
       sections[2]?.children?.map((c) => c.label),
-      ['Settlements', 'Driver Payouts', 'Driver Ledger', 'Driver Wallets & Plans'],
+      [
+        'Settlements',
+        'Driver Payouts',
+        'Driver Ledger',
+        'Driver Earnings Wallets',
+        'Driver Wallets & Plans',
+      ],
     )
     assert.deepEqual(
       sections[3]?.children?.map((c) => c.label),
@@ -139,6 +145,16 @@ describe('Financial Operations UI Contracts & Wiring', () => {
         ancestorIds: ['financial-operations', 'financial-operations-transactions'],
       },
       {
+        pathname: '/financial-operations/commissions',
+        expectedLabel: 'Commission Ledger',
+        ancestorIds: ['financial-operations', 'financial-operations-transactions'],
+      },
+      {
+        pathname: '/financial-operations/gst',
+        expectedLabel: 'GST & Tax Ledger',
+        ancestorIds: ['financial-operations', 'financial-operations-transactions'],
+      },
+      {
         pathname: '/financial-operations/settlements/batch-1',
         expectedLabel: 'Settlements',
         ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
@@ -156,6 +172,11 @@ describe('Financial Operations UI Contracts & Wiring', () => {
       {
         pathname: '/financial-operations/payouts',
         expectedLabel: 'Driver Payouts',
+        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
+      },
+      {
+        pathname: '/financial-operations/driver-wallets',
+        expectedLabel: 'Driver Earnings Wallets',
         ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
       },
       {

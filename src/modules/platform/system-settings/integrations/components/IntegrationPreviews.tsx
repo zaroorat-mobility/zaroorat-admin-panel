@@ -340,7 +340,9 @@ export const SmsIntegrationPreview: React.FC<SmsIntegrationPreviewProps> = ({
             />
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/70 rounded-lg px-2.5 py-2 border border-slate-100 dark:border-slate-700">
-            Your Zaroorat verification code is <span className="font-mono font-bold text-[#1F2B6D] dark:text-white">482916</span>. Valid for 5 minutes. Do not share with anyone.
+            Your Zaroorat verification code is{' '}
+            <span className="font-mono font-bold text-[#1F2B6D] dark:text-white">••••••</span>. Do
+            not share with anyone.
           </p>
         </div>
       </div>
@@ -353,7 +355,7 @@ export const SmsIntegrationPreview: React.FC<SmsIntegrationPreviewProps> = ({
         inputLabel="Test Phone Number (Optional)"
         inputValue={testPhone}
         onInputChange={onTestPhoneChange}
-        inputPlaceholder="+91 9876543210"
+        inputPlaceholder="Enter E.164 recipient number"
       />
 
       <SpecList>
@@ -425,7 +427,8 @@ export const PushIntegrationPreview: React.FC<PushIntegrationPreviewProps> = ({
             <span className="text-[10px] font-mono text-slate-400">now</span>
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-            Captain Rahul is 2 mins away in a White Swift (DL01 AB 4821).
+            Sample dispatch push payload routed via {provider.toUpperCase()} adapter (config v
+            {version}).
           </p>
         </div>
       </div>
@@ -512,10 +515,11 @@ export const EmailIntegrationPreview: React.FC<EmailIntegrationPreviewProps> = (
         </div>
         <div className="space-y-0.5">
           <p className="text-[11px] font-bold text-[#1F2B6D] dark:text-white">
-            Your Zaroorat Trip Invoice #ZRT-8421
+            Zaroorat Trip Receipt (Template Preview)
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-            Thank you for riding with Zaroorat. Total fare INR 214.00 settled via UPI.
+            Outbound transactional email sent via {provider.toUpperCase()} from{' '}
+            {fromAddress || 'unconfigured sender'}.
           </p>
         </div>
       </div>
@@ -530,7 +534,7 @@ export const EmailIntegrationPreview: React.FC<EmailIntegrationPreviewProps> = (
       inputValue={testEmail}
       onInputChange={onTestEmailChange}
       inputType="email"
-      inputPlaceholder="admin@zaroorat.com"
+      inputPlaceholder="Enter test recipient email"
     />
 
     <SpecList>

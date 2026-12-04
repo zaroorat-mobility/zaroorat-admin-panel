@@ -8,25 +8,34 @@ export function mapBackendStatusToUiStatus(backendStatus: string): RideStatus {
     case 'SEARCHING':
       return 'SEARCHING'
     case 'ACCEPTED':
+    case 'DRIVER_ASSIGNED':
       return 'DRIVER_ASSIGNED'
     case 'DRIVER_ARRIVING':
       return 'DRIVER_ARRIVING'
     case 'DRIVER_ARRIVED':
       return 'DRIVER_ARRIVED'
+    case 'OTP_VERIFIED':
+      return 'OTP_VERIFIED'
     case 'IN_PROGRESS':
       return 'IN_PROGRESS'
     case 'DRIVER_AT_DROPOFF':
       return 'DRIVER_AT_DROPOFF'
+    case 'PAYMENT_PENDING':
+      return 'PAYMENT_PENDING'
     case 'COMPLETED':
       return 'COMPLETED'
     case 'CANCELLED_BY_CUSTOMER':
+    case 'CANCELLED_BY_RIDER':
       return 'CANCELLED_BY_RIDER'
     case 'CANCELLED_BY_DRIVER':
       return 'CANCELLED_BY_DRIVER'
     case 'CANCELLED_BY_SYSTEM':
       return 'CANCELLED_BY_DRIVER'
     case 'NO_DRIVERS_FOUND':
+    case 'NO_DRIVER_FOUND':
       return 'NO_DRIVER_FOUND'
+    case 'RIDER_NO_SHOW':
+      return 'RIDER_NO_SHOW'
     default:
       return 'UNKNOWN'
   }
@@ -55,6 +64,7 @@ export function mapBackendRideToUiRide(item: BackendRideListItem | BackendRideDe
         stage: evt.toStatus,
         timestamp: evt.createdAt,
         description: evt.reason || `Ride transitioned to ${evt.toStatus}`,
+        actorType: evt.actorType,
       }))
     : [
         {
@@ -110,6 +120,7 @@ export function mapBackendRideToUiRide(item: BackendRideListItem | BackendRideDe
 
   return {
     id: item.id,
+    rideCode: item.rideCode,
     riderId: item.customer.id,
     riderName: item.customer.name,
     riderMobile: item.customer.phoneNumber,
@@ -130,13 +141,21 @@ export function mapBackendRideToUiRide(item: BackendRideListItem | BackendRideDe
     dropLng: item.dropLng,
     distance: item.distanceKm || 0,
     duration: item.durationMin || 0,
-    baseFare: fareBreakdown?.baseFare || 50,
-    distanceCharge: fareBreakdown?.distanceFare || 0,
-    timeCharge: fareBreakdown?.timeFare || 0,
-    surgeCharge: fareBreakdown?.surgeAmount || 0,
-    discount: fareBreakdown?.discountAmount || 0,
+    baseFare: fareBreakdown?.baseFare ?? 0,
+    distanceCharge: fareBreakdown?.distanceFare ?? 0,
+    timeCharge: fareBreakdown?.timeFare ?? 0,
+    waitingCharge: fareBreakdown?.waitingCharge ?? 0,
+    surgeCharge: fareBreakdown?.surgeAmount ?? 0,
+    taxAmount: fareBreakdown?.taxAmount ?? 0,
+    tollAmount: fareBreakdown?.tollAmount ?? 0,
+    platformFee: fareBreakdown?.platformFee ?? 0,
+    discount: fareBreakdown?.discountAmount ?? 0,
+    quotedFare: item.quotedFare ?? null,
     finalFare: item.finalFare ?? item.quotedFare ?? 0,
-    otp: isDetails && (item as BackendRideDetails).otp?.verified ? 'VERIFIED' : '----',
+    hasFinalFareBreakdown: Boolean(fareBreakdown),
+    driverEarning: fareBreakdown?.driverEarning,
+    platformCommission: fareBreakdown?.platformCommission,
+    otp: isDetails && (item as BackendRideDetails).otp?.verified ? 'VERIFIED' : '',
     sosState: 'none',
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,

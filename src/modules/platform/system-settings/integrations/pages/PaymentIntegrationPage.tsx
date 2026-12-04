@@ -616,8 +616,9 @@ export const PaymentIntegrationPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
+                    disabled={!canWrite}
                     onClick={() => openEdit('driver-checkout')}
-                    className="underline font-bold cursor-pointer"
+                    className="underline font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Set Checkout Email →
                   </button>

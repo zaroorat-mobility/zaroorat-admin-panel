@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useRefund, useMarkRefundProcessing, useMarkRefundCompleted } from '../hooks'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
+import { useRefund, useMarkRefundProcessing, useMarkRefundCompleted, useRetryRefund } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import {
@@ -11,16 +13,21 @@ import {
   FINANCE_PAGE_WRAPPER_CLASS,
   FINANCE_PRIMARY_BTN_CLASS,
 } from '../../components'
-import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, RefreshCw, ShieldAlert } from 'lucide-react'
 
 export const RefundProcessPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canProcessRefunds =
+    hasPermission(user, 'finance:execute') || hasPermission(user, 'refunds:process_any')
   const [showSuccess, setShowSuccess] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   const { data: request, isLoading, isError, refetch } = useRefund(id || '')
   const { mutate: markProcessing, isPending: isMarkingProcessing } = useMarkRefundProcessing()
   const { mutate: markCompleted, isPending: isMarkingCompleted } = useMarkRefundCompleted()
+  const { mutate: retryRefund, isPending: isRetrying } = useRetryRefund()
 
   if (isLoading) {
     return (
@@ -53,12 +60,55 @@ export const RefundProcessPage: React.FC = () => {
     )
   }
 
+  const parseErr = (err: unknown, fallback: string) => {
+    const maybe = err as {
+      response?: { data?: { error?: { message?: string }; message?: string } }
+      message?: string
+    }
+    return (
+      maybe?.response?.data?.error?.message ||
+      maybe?.response?.data?.message ||
+      (err instanceof Error ? err.message : fallback)
+    )
+  }
+
   const handleMarkProcessing = () => {
-    markProcessing({ id: request.id }, { onSuccess: () => void refetch() })
+    setActionError('')
+    markProcessing(
+      { id: request.id },
+      {
+        onSuccess: () => void refetch(),
+        onError: (err) => setActionError(parseErr(err, 'Failed to mark processing.')),
+      },
+    )
   }
 
   const handleMarkCompleted = () => {
-    markCompleted({ id: request.id }, { onSuccess: () => setShowSuccess(true) })
+    setActionError('')
+    markCompleted(
+      { id: request.id },
+      {
+        onSuccess: () => setShowSuccess(true),
+        onError: (err) => setActionError(parseErr(err, 'Failed to mark completed.')),
+      },
+    )
+  }
+
+  const handleRetry = () => {
+    setActionError('')
+    retryRefund(
+      { id: request.id },
+      {
+        onSuccess: (updated) => {
+          if (updated.status === 'completed') {
+            setShowSuccess(true)
+          } else {
+            void refetch()
+          }
+        },
+        onError: (err) => setActionError(parseErr(err, 'Failed to retry refund dispatch.')),
+      },
+    )
   }
 
   return (
@@ -95,12 +145,12 @@ export const RefundProcessPage: React.FC = () => {
             <p>
               <strong className="text-[#1F2B6D] dark:text-white">Approved Amount:</strong>{' '}
               <strong className="text-[#1F2B6D] dark:text-blue-400 font-mono">
-                ₹{(request.approvedAmount || request.requestedAmount).toFixed(2)}
+                ₹{(request.approvedAmount ?? request.requestedAmount).toFixed(2)}
               </strong>
             </p>
             <p>
               <strong className="text-[#1F2B6D] dark:text-white">Approved By:</strong>{' '}
-              {request.reviewedBy || 'Admin Operator'}
+              {request.approvedBy || request.reviewedBy || '—'}
             </p>
             {request.notes && (
               <p>
@@ -137,7 +187,28 @@ export const RefundProcessPage: React.FC = () => {
               Back to Details
             </button>
 
-            {request.status === 'approved' && (
+            {actionError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-300"
+              >
+                {actionError}
+              </div>
+            )}
+
+            {canProcessRefunds && request.status === 'failed' && (
+              <button
+                type="button"
+                onClick={handleRetry}
+                disabled={isRetrying}
+                className={FINANCE_PRIMARY_BTN_CLASS}
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>{isRetrying ? 'Retrying…' : 'Retry Refund Dispatch'}</span>
+              </button>
+            )}
+
+            {canProcessRefunds && request.status === 'approved' && (
               <button
                 type="button"
                 onClick={handleMarkProcessing}
@@ -149,7 +220,7 @@ export const RefundProcessPage: React.FC = () => {
               </button>
             )}
 
-            {['approved', 'processing'].includes(request.status) && (
+            {canProcessRefunds && ['approved', 'processing'].includes(request.status) && (
               <button
                 type="button"
                 onClick={handleMarkCompleted}
@@ -172,7 +243,7 @@ export const RefundProcessPage: React.FC = () => {
         }}
         title="Refund Settlement Completed"
         message={`Refund #${request.refundId} payout of ₹${(
-          request.approvedAmount || request.requestedAmount
+          request.approvedAmount ?? request.requestedAmount
         ).toFixed(2)} has been marked as Completed.`}
         primaryButtonText="Back to Refund Details"
         onPrimaryAction={() => {

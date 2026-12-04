@@ -12,6 +12,13 @@ import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutiveSearchInput,
+  PillTabs,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
 import {
@@ -24,7 +31,6 @@ import {
   ArrowLeft,
   RefreshCw,
   Pencil,
-  Search,
   User,
   Users,
   AlertTriangle,
@@ -39,7 +45,11 @@ export const CancellationRulesListPage: React.FC = () => {
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'pricing:write')
 
+  const [actorTab, setActorTab] = useState<'all' | 'rider' | 'driver'>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [scenarioFilter, setScenarioFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [cityFilter, setCityFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   // Modal triggers
@@ -60,17 +70,51 @@ export const CancellationRulesListPage: React.FC = () => {
 
   const allRules = data?.data || []
 
+  const cityOptions = useMemo(() => {
+    const codes = Array.from(
+      new Set(allRules.map((r) => r.cityCode).filter((c): c is string => Boolean(c))),
+    ).sort()
+    return [
+      { value: 'all', label: 'All cities / scopes' },
+      ...codes.map((code) => ({ value: code, label: code })),
+    ]
+  }, [allRules])
+
+  const actorTabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'all', label: 'All Policies', count: allRules.length },
+      { id: 'rider', label: 'Rider', count: allRules.filter((r) => r.actor === 'rider').length },
+      { id: 'driver', label: 'Driver', count: allRules.filter((r) => r.actor === 'driver').length },
+    ],
+    [allRules],
+  )
+
   const filteredRules = useMemo(() => {
-    if (!searchQuery.trim()) return allRules
-    const q = searchQuery.toLowerCase()
+    const q = searchQuery.trim().toLowerCase()
     return allRules.filter((rule) => {
-      return (
-        rule.ruleName.toLowerCase().includes(q) ||
-        rule.actor.toLowerCase().includes(q) ||
-        rule.scenario.toLowerCase().includes(q)
-      )
+      if (actorTab !== 'all' && rule.actor !== actorTab) return false
+      if (scenarioFilter !== 'all' && rule.scenario !== scenarioFilter) return false
+      if (statusFilter !== 'all' && rule.status !== statusFilter) return false
+      if (cityFilter !== 'all' && (rule.cityCode ?? 'GLOBAL') !== cityFilter) return false
+      if (q) {
+        const matches =
+          rule.ruleName.toLowerCase().includes(q) ||
+          rule.actor.toLowerCase().includes(q) ||
+          rule.scenario.toLowerCase().includes(q) ||
+          (rule.cityCode && rule.cityCode.toLowerCase().includes(q))
+        if (!matches) return false
+      }
+      return true
     })
-  }, [allRules, searchQuery])
+  }, [actorTab, allRules, cityFilter, scenarioFilter, searchQuery, statusFilter])
+
+  const hasFilters = Boolean(
+    searchQuery.trim() ||
+      scenarioFilter !== 'all' ||
+      statusFilter !== 'all' ||
+      cityFilter !== 'all' ||
+      actorTab !== 'all',
+  )
 
   // Metrics
   const totalRules = allRules.length
@@ -454,10 +498,66 @@ export const CancellationRulesListPage: React.FC = () => {
 
       <NotAppliedNotice />
 
+      <PillTabs
+        tabs={actorTabs}
+        activeTab={actorTab}
+        onChange={(id) => setActorTab(id as 'all' | 'rider' | 'driver')}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setActorTab('all')
+          setSearchQuery('')
+          setScenarioFilter('all')
+          setStatusFilter('all')
+          setCityFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search by policy name, actor, scenario, or city..."
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Scenario"
+          value={scenarioFilter}
+          onChange={setScenarioFilter}
+          options={[
+            { value: 'all', label: 'All scenarios' },
+            { value: 'before_assignment', label: 'Before assignment' },
+            { value: 'after_assignment', label: 'After assignment' },
+            { value: 'after_arrival', label: 'After driver arrival' },
+            { value: 'no_show', label: 'Passenger no-show' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="City / Scope"
+          value={cityFilter}
+          onChange={setCityFilter}
+          options={cityOptions}
+          className="lg:col-span-3"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-2"
+        />
+      </ExecutiveFilterBar>
+
       {/* ─── 3. Custom DataTable Container ─────────────────────────────────── */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
-        {/* Table Header & Search Filter */}
-        <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900">
+        {/* Table Header */}
+        <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-white dark:bg-slate-900">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-blue-400" strokeWidth={2} />
@@ -470,17 +570,6 @@ export const CancellationRulesListPage: React.FC = () => {
                 Stipulates financial payouts and penalties when riders or drivers cancel accepted rides.
               </p>
             </div>
-          </div>
-
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by rule, actor or scenario..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] shadow-2xs"
-            />
           </div>
         </div>
 

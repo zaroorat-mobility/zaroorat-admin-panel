@@ -1,9 +1,50 @@
-import React, { memo, useEffect, useRef, useState, useCallback } from 'react'
-import { loadGoogleMapsSdk, loadGoogleVisualization, onGoogleMapsAuthError } from './google-maps-loader'
+import React, { memo, useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import {
+  loadGoogleMapsSdk,
+  loadGoogleRoutes,
+  loadGoogleVisualization,
+  onGoogleMapsAuthError,
+} from './google-maps-loader'
 import { useGoogleMapsKey } from '@/shared/hooks/useGoogleMapsKey'
-import type { LiveMapProps, LiveMapZoneOverlay } from '../LiveMap'
-import { Navigation, AlertTriangle, Layers, LocateFixed } from 'lucide-react'
+import { isStraightLinePath, isValidCoordinate } from '@/shared/utils/polyline'
+import type { LiveMapMarker, LiveMapProps, LiveMapZoneOverlay } from '../LiveMap'
+import { Navigation, AlertTriangle, Layers, LocateFixed, MapPin } from 'lucide-react'
 import { cn } from '@/shared/utils'
+
+function buildInfoContent(title: string, subtitle?: string, lines: string[] = []): HTMLElement {
+  const wrapper = document.createElement('div')
+  wrapper.style.fontFamily = 'system-ui, sans-serif'
+  wrapper.style.padding = '4px 6px'
+
+  const heading = document.createElement('div')
+  heading.style.fontWeight = '700'
+  heading.style.fontSize = '13px'
+  heading.style.color = '#0F172A'
+  heading.textContent = title
+  wrapper.appendChild(heading)
+
+  if (subtitle) {
+    const sub = document.createElement('div')
+    sub.style.fontSize = '11px'
+    sub.style.color = '#64748B'
+    sub.style.marginTop = '2px'
+    sub.style.textTransform = 'uppercase'
+    sub.style.letterSpacing = '0.5px'
+    sub.textContent = subtitle
+    wrapper.appendChild(sub)
+  }
+
+  lines.forEach((line) => {
+    const row = document.createElement('div')
+    row.style.fontSize = '12px'
+    row.style.color = '#475569'
+    row.style.marginTop = '2px'
+    row.textContent = line
+    wrapper.appendChild(row)
+  })
+
+  return wrapper
+}
 
 const MARKER_COLORS: Record<string, string> = {
   driver: '#2563EB',
@@ -58,6 +99,13 @@ const ZONE_COLORS: Record<LiveMapZoneOverlay['kind'], { stroke: string; fill: st
   SURGE: { stroke: '#EA580C', fill: '#F97316' },
 }
 
+function getRouteCoordKey(route: {
+  pickup: { lat: number; lng: number }
+  drop: { lat: number; lng: number }
+}): string {
+  return `${route.pickup.lat.toFixed(5)},${route.pickup.lng.toFixed(5)}->${route.drop.lat.toFixed(5)},${route.drop.lng.toFixed(5)}`
+}
+
 export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
   markers = [],
   routes = [],
@@ -74,19 +122,131 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
   const { apiKey, isResolving } = useGoogleMapsKey()
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<google.maps.Map | null>(null)
+  const hasFittedRef = useRef(false)
   const trafficLayerRef = useRef<google.maps.TrafficLayer | null>(null)
   const heatmapLayerRef = useRef<{
     setMap: (map: google.maps.Map | null) => void
     setData: (data: Array<{ location: google.maps.LatLng; weight: number }>) => void
   } | null>(null)
   const markersRef = useRef<Map<string, google.maps.Marker>>(new Map())
+  const markerMetaRef = useRef<Map<string, LiveMapMarker>>(new Map())
   const polylinesRef = useRef<google.maps.Polyline[]>([])
   const polygonsRef = useRef<google.maps.Polygon[]>([])
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null)
+  const resolvedPathsRef = useRef<Map<string, Array<{ lat: number; lng: number }>>>(new Map())
+  const failedRouteKeysRef = useRef<Set<string>>(new Set())
+  const resolvingRouteKeysRef = useRef<Set<string>>(new Set())
 
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [trafficEnabled, setTrafficEnabled] = useState(false)
+  const [routeResolveTick, setRouteResolveTick] = useState(0)
+
+  // Combine explicit markers with route pickup/drop/driver endpoints so Live Operations Map
+  // and Ride Investigation always show consistent endpoint pins without duplicates.
+  const effectiveMarkers = useMemo(() => {
+    const base = showMarkers
+      ? markers.filter((m) => isValidCoordinate(m.lat, m.lng))
+      : []
+    const existingIds = new Set(base.map((m) => m.id))
+    const combined: LiveMapMarker[] = [...base]
+
+    if (showMarkers) {
+      routes.forEach((r) => {
+        const pickupId = `pickup-${r.id}`
+        if (!existingIds.has(pickupId) && isValidCoordinate(r.pickup.lat, r.pickup.lng)) {
+          existingIds.add(pickupId)
+          combined.push({
+            id: pickupId,
+            lat: r.pickup.lat,
+            lng: r.pickup.lng,
+            kind: 'pickup',
+            label: r.pickup.label || 'Pickup Location',
+            details: ['Pickup Point', ...(r.pickup.label ? [r.pickup.label] : [])],
+          })
+        }
+
+        const dropId = `drop-${r.id}`
+        if (!existingIds.has(dropId) && isValidCoordinate(r.drop.lat, r.drop.lng)) {
+          existingIds.add(dropId)
+          combined.push({
+            id: dropId,
+            lat: r.drop.lat,
+            lng: r.drop.lng,
+            kind: 'drop',
+            label: r.drop.label || 'Drop Destination',
+            details: ['Drop Destination', ...(r.drop.label ? [r.drop.label] : [])],
+          })
+        }
+
+        if (
+          r.driverLocation &&
+          isValidCoordinate(r.driverLocation.lat, r.driverLocation.lng)
+        ) {
+          const alreadyPlotted = combined.some(
+            (m) =>
+              m.kind === 'driver' &&
+              Math.abs(m.lat - r.driverLocation!.lat) < 1e-5 &&
+              Math.abs(m.lng - r.driverLocation!.lng) < 1e-5,
+          )
+          const routeDriverId = `route-driver-${r.id}`
+          if (!alreadyPlotted && !existingIds.has(routeDriverId)) {
+            existingIds.add(routeDriverId)
+            combined.push({
+              id: routeDriverId,
+              lat: r.driverLocation.lat,
+              lng: r.driverLocation.lng,
+              kind: 'driver',
+              label: `Active Ride Driver`,
+              details: ['Live vehicle position'],
+            })
+          }
+        }
+      })
+    }
+
+    return combined
+  }, [markers, routes, showMarkers])
+
+  const allPoints = useMemo(() => {
+    const pts: Array<{ lat: number; lng: number }> = []
+    const add = (lat: number, lng: number) => {
+      if (isValidCoordinate(lat, lng)) pts.push({ lat, lng })
+    }
+    effectiveMarkers.forEach((m) => add(m.lat, m.lng))
+    heatmapPoints.forEach((h) => add(h.lat, h.lng))
+    zones.forEach((z) => z.paths.forEach((ring) => ring.forEach((p) => add(p.lat, p.lng))))
+    routes.forEach((r) => {
+      if (r.path && r.path.length > 0) r.path.forEach((p) => add(p.lat, p.lng))
+      add(r.pickup.lat, r.pickup.lng)
+      add(r.drop.lat, r.drop.lng)
+      if (r.driverLocation) add(r.driverLocation.lat, r.driverLocation.lng)
+    })
+    return pts
+  }, [effectiveMarkers, heatmapPoints, routes, zones])
+
+  const hasFallbackRoutes = useMemo(
+    () =>
+      routes.some((r) => {
+        if (
+          !isValidCoordinate(r.pickup.lat, r.pickup.lng) ||
+          !isValidCoordinate(r.drop.lat, r.drop.lng)
+        ) {
+          return false
+        }
+        const hasBackendRoad =
+          Boolean(r.path && r.path.length >= 2 && !r.isFallback && !isStraightLinePath(r.path))
+        if (hasBackendRoad) return false
+
+        const key = getRouteCoordKey(r)
+        if (resolvedPathsRef.current.has(key)) return false
+        if (r.isResolving || resolvingRouteKeysRef.current.has(key)) return false
+        return true
+      }),
+    [routes, routeResolveTick],
+  )
+
+  const canInitializeMap = Boolean(center || allPoints.length > 0 || mapRef.current)
 
   // Listen for Google Maps auth errors (e.g. invalid key or domain)
   useEffect(() => {
@@ -95,9 +255,9 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
     })
   }, [])
 
-  // Initialize Map
+  // Initialize Map once valid coordinates or an explicit center are available
   useEffect(() => {
-    if (isResolving) return
+    if (isResolving || !canInitializeMap || mapRef.current) return
     let isCancelled = false
 
     const initMap = async () => {
@@ -109,21 +269,9 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
         const google = await loadGoogleMapsSdk(apiKey)
         if (isCancelled || !containerRef.current) return
 
-        const derivedLat =
-          markers?.[0]?.lat ??
-          routes?.[0]?.pickup.lat ??
-          heatmapPoints?.[0]?.lat ??
-          zones?.[0]?.paths?.[0]?.[0]?.lat
-        const derivedLng =
-          markers?.[0]?.lng ??
-          routes?.[0]?.pickup.lng ??
-          heatmapPoints?.[0]?.lng ??
-          zones?.[0]?.paths?.[0]?.[0]?.lng
         const initialCenter = center
           ? { lat: center[0], lng: center[1] }
-          : derivedLat !== undefined && derivedLng !== undefined
-          ? { lat: derivedLat, lng: derivedLng }
-          : { lat: 20.5937, lng: 78.9629 }
+          : allPoints[0] ?? { lat: 20.5937, lng: 78.9629 }
 
         const map = new google.maps.Map(containerRef.current, {
           center: initialCenter,
@@ -148,6 +296,9 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
 
         infoWindowRef.current = new google.maps.InfoWindow()
         mapRef.current = map
+        if (center) {
+          hasFittedRef.current = true
+        }
         setIsLoading(false)
       } catch (err) {
         if (!isCancelled) {
@@ -157,12 +308,12 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
       }
     }
 
-    initMap()
+    void initMap()
 
     return () => {
       isCancelled = true
     }
-  }, [apiKey, isResolving])
+  }, [apiKey, isResolving, canInitializeMap])
 
   // Toggle Live Traffic Layer
   const toggleTraffic = useCallback(() => {
@@ -180,70 +331,65 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
     }
   }, [trafficEnabled])
 
-  // Center / Fit Bounds
+  // Center / Fit Bounds across all active points and route paths
   const handleRecenter = useCallback(() => {
     const map = mapRef.current
     if (!map) return
 
-    const bounds = new google.maps.LatLngBounds()
-    let hasPoints = false
+    if (allPoints.length === 1) {
+      map.setCenter(allPoints[0])
+      map.setZoom(Math.max(map.getZoom() ?? zoom, 14))
+      return
+    }
 
-    markers.forEach((m) => {
-      if (!showMarkers) return
-      bounds.extend({ lat: m.lat, lng: m.lng })
-      hasPoints = true
-    })
-
-    heatmapPoints.forEach((p) => {
-      bounds.extend({ lat: p.lat, lng: p.lng })
-      hasPoints = true
-    })
-
-    zones.forEach((z) => {
-      z.paths.forEach((ring) => {
-        ring.forEach((pt) => {
-          bounds.extend(pt)
-          hasPoints = true
-        })
-      })
-    })
-
-    routes.forEach((r) => {
-      if (r.pickup) {
-        bounds.extend({ lat: r.pickup.lat, lng: r.pickup.lng })
-        hasPoints = true
-      }
-      if (r.drop) {
-        bounds.extend({ lat: r.drop.lat, lng: r.drop.lng })
-        hasPoints = true
-      }
-      if (r.driverLocation) {
-        bounds.extend({ lat: r.driverLocation.lat, lng: r.driverLocation.lng })
-        hasPoints = true
-      }
-    })
-
-    if (hasPoints) {
+    if (allPoints.length > 1) {
+      const bounds = new google.maps.LatLngBounds()
+      allPoints.forEach((pt) => bounds.extend(pt))
       map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 })
-    } else if (center) {
+      return
+    }
+
+    if (center) {
       map.setCenter({ lat: center[0], lng: center[1] })
       map.setZoom(zoom)
     }
-  }, [markers, showMarkers, heatmapPoints, zones, routes, center, zoom])
+  }, [allPoints, center, zoom])
 
-  // Update Markers
+  // Initial fit when real points arrive asynchronously; never hijacks user pan/zoom afterward
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || isLoading || hasFittedRef.current || allPoints.length === 0) return
+
+    hasFittedRef.current = true
+    if (allPoints.length === 1) {
+      map.setCenter(allPoints[0])
+      map.setZoom(Math.max(zoom, 14))
+    } else {
+      const bounds = new google.maps.LatLngBounds()
+      allPoints.forEach((pt) => bounds.extend(pt))
+      map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 })
+    }
+  }, [allPoints, isLoading, zoom])
+
+  // Update Markers (reads latest metadata dynamically so popups never go stale across polls)
   useEffect(() => {
     const map = mapRef.current
     if (!map || isLoading) return
 
     const currentMarkers = markersRef.current
     const activeMarkerIds = new Set<string>()
-    const visibleMarkers = showMarkers ? markers : []
+    const nextMeta = new Map<string, LiveMapMarker>()
 
-    visibleMarkers.forEach((m) => {
+    effectiveMarkers.forEach((m) => {
       activeMarkerIds.add(m.id)
+      nextMeta.set(m.id, m)
       const color = m.color || MARKER_COLORS[m.kind || 'default'] || MARKER_COLORS.default
       const iconUrl = createMarkerIconSvg(color, m.kind, m.stale)
+      const iconOpts = {
+        url: iconUrl,
+        scaledSize: m.kind === 'drop' ? new google.maps.Size(32, 38) : new google.maps.Size(32, 32),
+        anchor: m.kind === 'drop' ? new google.maps.Point(16, 38) : new google.maps.Point(16, 16),
+      }
 
       let marker = currentMarkers.get(m.id)
       if (!marker) {
@@ -251,26 +397,19 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
           position: { lat: m.lat, lng: m.lng },
           map,
           title: m.label || `Marker ${m.id}`,
-          icon: {
-            url: iconUrl,
-            scaledSize: m.kind === 'drop' ? new google.maps.Size(32, 38) : new google.maps.Size(32, 32),
-            anchor: m.kind === 'drop' ? new google.maps.Point(16, 38) : new google.maps.Point(16, 16),
-          },
+          icon: iconOpts,
           optimized: true,
         })
 
+        const markerId = m.id
         marker.addListener('click', () => {
-          if (!infoWindowRef.current) return
-          const detailsHtml = m.details && m.details.length > 0
-            ? m.details.map((d) => `<div style="font-size:12px;color:#475569;margin-top:2px;">${d}</div>`).join('')
-            : ''
-          const content = `
-            <div style="font-family:system-ui,sans-serif;padding:4px 6px;">
-              <div style="font-weight:700;font-size:13px;color:#0F172A;">${m.label || m.id}</div>
-              <div style="font-size:11px;color:#64748B;margin-top:2px;text-transform:uppercase;letter-spacing:0.5px;">Type: ${m.kind || 'Point'}</div>
-              ${detailsHtml}
-            </div>
-          `
+          const latest = markerMetaRef.current.get(markerId)
+          if (!infoWindowRef.current || !latest) return
+          const content = buildInfoContent(
+            latest.label || latest.id,
+            `Type: ${latest.kind || 'Point'}`,
+            latest.details ?? [],
+          )
           infoWindowRef.current.setContent(content)
           infoWindowRef.current.open(map, marker)
         })
@@ -278,13 +417,12 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
         currentMarkers.set(m.id, marker)
       } else {
         marker.setPosition({ lat: m.lat, lng: m.lng })
-        marker.setIcon({
-          url: iconUrl,
-          scaledSize: m.kind === 'drop' ? new google.maps.Size(32, 38) : new google.maps.Size(32, 32),
-          anchor: m.kind === 'drop' ? new google.maps.Point(16, 38) : new google.maps.Point(16, 16),
-        })
+        marker.setTitle(m.label || `Marker ${m.id}`)
+        marker.setIcon(iconOpts)
       }
     })
+
+    markerMetaRef.current = nextMeta
 
     // Clean up removed/hidden markers
     currentMarkers.forEach((marker, id) => {
@@ -293,7 +431,7 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
         currentMarkers.delete(id)
       }
     })
-  }, [markers, showMarkers, isLoading])
+  }, [effectiveMarkers, isLoading])
 
   // Update Zones Polygon Overlay
   useEffect(() => {
@@ -327,18 +465,15 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
         })
         polygon.addListener('click', (e: google.maps.MapMouseEvent) => {
           if (!infoWindowRef.current || !e.latLng) return
-          const surgeText =
-            zone.surgeMultiplier && zone.surgeMultiplier > 1
-              ? `<div style="font-size:12px;color:#EA580C;font-weight:700;margin-top:2px;">Surge: ${zone.surgeMultiplier.toFixed(2)}x</div>`
-              : ''
-          infoWindowRef.current.setContent(`
-            <div style="font-family:system-ui,sans-serif;padding:4px 6px;">
-              <div style="font-weight:700;font-size:13px;color:#0F172A;">${zone.name} (${zone.code})</div>
-              <div style="font-size:11px;color:#475569;margin-top:2px;">${zone.kind} · ${zone.cityName}</div>
-              <div style="font-size:11px;color:#64748B;margin-top:2px;">Pickup: ${zone.allowsPickup ? 'Allowed' : 'Blocked'} · Drop-off: ${zone.allowsDropoff ? 'Allowed' : 'Blocked'}</div>
-              ${surgeText}
-            </div>
-          `)
+          const details = [
+            `Pickup: ${zone.allowsPickup ? 'Allowed' : 'Blocked'} · Drop-off: ${zone.allowsDropoff ? 'Allowed' : 'Blocked'}`,
+            ...(zone.surgeMultiplier && zone.surgeMultiplier > 1
+              ? [`Surge: ${zone.surgeMultiplier.toFixed(2)}x`]
+              : []),
+          ]
+          infoWindowRef.current.setContent(
+            buildInfoContent(`${zone.name} (${zone.code})`, `${zone.kind} · ${zone.cityName}`, details),
+          )
           infoWindowRef.current.setPosition(e.latLng)
           infoWindowRef.current.open(map)
         })
@@ -411,39 +546,181 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
     }
   }, [heatmapPoints, apiKey, showMarkers, markers.length, isLoading])
 
-  // Update Routes / Polylines
+  // Update Routes / Polylines (with client-side DirectionsService road fallback when backend returns no turns)
   useEffect(() => {
     const map = mapRef.current
     if (!map || isLoading) return
+
+    let cancelled = false
+
+    // Resolve road geometry via Google Maps JS DirectionsService whenever a route lacks real turns
+    const routesToResolve = routes.filter((route) => {
+      if (
+        route.isResolving ||
+        !isValidCoordinate(route.pickup.lat, route.pickup.lng) ||
+        !isValidCoordinate(route.drop.lat, route.drop.lng)
+      ) {
+        return false
+      }
+      const hasBackendRoad = Boolean(
+        route.path &&
+          route.path.length >= 2 &&
+          !route.isFallback &&
+          !isStraightLinePath(route.path),
+      )
+      if (hasBackendRoad) return false
+      const key = getRouteCoordKey(route)
+      return (
+        !resolvedPathsRef.current.has(key) &&
+        !failedRouteKeysRef.current.has(key) &&
+        !resolvingRouteKeysRef.current.has(key)
+      )
+    })
+
+    if (routesToResolve.length > 0 && apiKey.trim()) {
+      routesToResolve.forEach((r) => resolvingRouteKeysRef.current.add(getRouteCoordKey(r)))
+      void (async () => {
+        try {
+          const routesLib = await loadGoogleRoutes(apiKey)
+          const service = new routesLib.DirectionsService()
+          await Promise.all(
+            routesToResolve.map(async (r) => {
+              const key = getRouteCoordKey(r)
+              try {
+                const result = await service.route({
+                  origin: { lat: r.pickup.lat, lng: r.pickup.lng },
+                  destination: { lat: r.drop.lat, lng: r.drop.lng },
+                  travelMode: google.maps.TravelMode.DRIVING,
+                })
+                const overview = result?.routes?.[0]?.overview_path
+                const pts = (overview ?? []).map((pt) => ({ lat: pt.lat(), lng: pt.lng() }))
+                if (pts.length >= 2 && !isStraightLinePath(pts)) {
+                  resolvedPathsRef.current.set(key, pts)
+                } else {
+                  failedRouteKeysRef.current.add(key)
+                }
+              } catch {
+                failedRouteKeysRef.current.add(key)
+              } finally {
+                resolvingRouteKeysRef.current.delete(key)
+              }
+            }),
+          )
+        } catch {
+          routesToResolve.forEach((r) => {
+            const key = getRouteCoordKey(r)
+            resolvingRouteKeysRef.current.delete(key)
+            failedRouteKeysRef.current.add(key)
+          })
+        }
+        if (!cancelled) {
+          setRouteResolveTick((prev) => prev + 1)
+        }
+      })()
+    }
 
     // Clear old polylines
     polylinesRef.current.forEach((p) => p.setMap(null))
     polylinesRef.current = []
 
     routes.forEach((route) => {
+      const key =
+        isValidCoordinate(route.pickup.lat, route.pickup.lng) &&
+        isValidCoordinate(route.drop.lat, route.drop.lng)
+          ? getRouteCoordKey(route)
+          : null
+
+      const backendRoadPath =
+        route.path && route.path.length >= 2 && !route.isFallback && !isStraightLinePath(route.path)
+          ? route.path
+          : null
+      const resolvedRoadPath = key ? resolvedPathsRef.current.get(key) ?? null : null
+      const activeRoadPath = backendRoadPath ?? resolvedRoadPath
+      const hasRoadPath = Boolean(activeRoadPath)
+
+      const isAwaitingResolution = Boolean(
+        !hasRoadPath &&
+          (route.isResolving || (key && resolvingRouteKeysRef.current.has(key) && apiKey.trim())),
+      )
+      if (isAwaitingResolution) {
+        return
+      }
+
       let pathCoords: google.maps.LatLngLiteral[] = []
-      if (route.path && route.path.length > 0) {
-        pathCoords = route.path.map((p) => ({ lat: p.lat, lng: p.lng }))
-      } else if (route.pickup && route.drop) {
-        pathCoords = [
-          { lat: route.pickup.lat, lng: route.pickup.lng },
-          { lat: route.drop.lat, lng: route.drop.lng },
-        ]
+      if (activeRoadPath) {
+        pathCoords = activeRoadPath
+          .filter((p) => isValidCoordinate(p.lat, p.lng))
+          .map((p) => ({ lat: p.lat, lng: p.lng }))
+      } else if (route.path && route.path.length >= 2) {
+        pathCoords = route.path
+          .filter((p) => isValidCoordinate(p.lat, p.lng))
+          .map((p) => ({ lat: p.lat, lng: p.lng }))
+      } else if (
+        isValidCoordinate(route.pickup.lat, route.pickup.lng) &&
+        isValidCoordinate(route.drop.lat, route.drop.lng)
+      ) {
+        pathCoords = [{ lat: route.pickup.lat, lng: route.pickup.lng }]
+        if (route.driverLocation && isValidCoordinate(route.driverLocation.lat, route.driverLocation.lng)) {
+          pathCoords.push({ lat: route.driverLocation.lat, lng: route.driverLocation.lng })
+        }
+        pathCoords.push({ lat: route.drop.lat, lng: route.drop.lng })
       }
 
       if (pathCoords.length > 1) {
-        const polyline = new google.maps.Polyline({
-          path: pathCoords,
-          geodesic: true,
-          strokeColor: '#2563EB',
-          strokeOpacity: 0.85,
-          strokeWeight: 4,
-          map,
-        })
+        const polyline = new google.maps.Polyline(
+          hasRoadPath
+            ? {
+                path: pathCoords,
+                geodesic: true,
+                strokeColor: '#2563EB',
+                strokeOpacity: 0.88,
+                strokeWeight: 4,
+                map,
+              }
+            : {
+                path: pathCoords,
+                geodesic: true,
+                strokeOpacity: 0,
+                icons: [
+                  {
+                    icon: {
+                      path: 'M 0,-1 0,1',
+                      strokeOpacity: 0.85,
+                      strokeColor: '#6366F1',
+                      scale: 2.5,
+                    },
+                    offset: '0',
+                    repeat: '12px',
+                  },
+                ],
+                map,
+              },
+        )
         polylinesRef.current.push(polyline)
       }
     })
-  }, [routes, isLoading])
+
+    return () => {
+      cancelled = true
+    }
+  }, [routes, isLoading, apiKey, routeResolveTick])
+
+  if (!canInitializeMap) {
+    return (
+      <div
+        role="region"
+        aria-label={ariaLabel}
+        className={cn(
+          'rounded-xl border border-border bg-slate-50 dark:bg-slate-900 flex flex-col items-center justify-center gap-2 text-center p-6',
+          className,
+        )}
+        style={{ height }}
+      >
+        <MapPin className="h-6 w-6 text-slate-500" aria-hidden="true" />
+        <p className="text-xs text-slate-600 dark:text-slate-300">No locations to display.</p>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -453,6 +730,13 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
       style={{ height }}
     >
       <div ref={containerRef} className="w-full h-full" />
+
+      {hasFallbackRoutes && !isLoading && (
+        <div className="absolute bottom-3 left-3 z-10 rounded-md bg-amber-50/95 dark:bg-amber-950/90 border border-amber-200 dark:border-amber-800 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-200 shadow-sm flex items-center gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span>Dashed line indicates straight-line estimate (road route unavailable)</span>
+        </div>
+      )}
 
       {/* Floating Toolbar */}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-2">

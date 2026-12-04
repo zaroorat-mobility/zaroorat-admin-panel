@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import {
+  AlertCircle,
   CheckCircle2,
   CreditCard,
   Eye,
@@ -13,6 +14,7 @@ import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Pagination } from '@/shared/components/Pagination'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import {
@@ -27,11 +29,12 @@ import {
   type ExecutiveTabItem,
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
+import { hasPermission, hasRole } from '@/infrastructure/permissions'
 import {
   BatchCouponsModal,
   BatchFormModal,
   PromoActivePill,
+  extractPromoApiError,
 } from '../../components'
 import {
   useActivateCouponBatch,
@@ -39,39 +42,71 @@ import {
   useCouponBatches,
   useCoupons,
   useCreateCouponBatch,
+  useCreateManualCoupon,
   useDeactivateCouponBatch,
+  useGenerateCouponBatch,
   usePromotions,
+  useUpdateCoupon,
 } from '../../hooks'
 import type { CouponBatch, CouponBatchInput } from '../../types'
 
 type BatchTab = 'all' | 'active' | 'inactive'
 
 export const BatchesListPage: React.FC = () => {
-  const canWrite = hasPermission(useAuthStore((s) => s.user), 'campaigns:write')
+  const user = useAuthStore((s) => s.user)
+  const canWrite = hasPermission(user, 'campaigns:write')
+  const isSuperAdmin = hasRole(user, ['system_admin'])
 
   const [activeTab, setActiveTab] = useState<BatchTab>('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [couponPage, setCouponPage] = useState(1)
+  const [couponSearch, setCouponSearch] = useState('')
+  const [couponStatus, setCouponStatus] = useState('ALL')
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [selectedBatch, setSelectedBatch] = useState<CouponBatch | null>(null)
   const [toggleTarget, setToggleTarget] = useState<CouponBatch | null>(null)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
     null,
   )
 
-  const { data, isLoading, isFetching, isError, refetch } = useCouponBatches()
+  const { data, isLoading, isFetching, isError, refetch } = useCouponBatches({
+    page,
+    limit: 25,
+    ...(search.trim() ? { search: search.trim() } : {}),
+  })
   const { data: promos } = usePromotions({ limit: 100 })
   const { data: campaigns } = useCampaigns({ limit: 100 })
-  const { data: coupons, isLoading: isLoadingCoupons } = useCoupons(
-    selectedBatch ? { batchId: selectedBatch.id } : undefined,
+  const {
+    data: coupons,
+    isLoading: isLoadingCoupons,
+    isError: isErrorCoupons,
+    refetch: refetchCoupons,
+  } = useCoupons(
+    selectedBatch
+      ? {
+          batchId: selectedBatch.id,
+          page: couponPage,
+          limit: 25,
+          ...(couponSearch.trim() ? { search: couponSearch.trim() } : {}),
+          ...(couponStatus !== 'ALL' ? { status: couponStatus } : {}),
+        }
+      : undefined,
   )
 
   const create = useCreateCouponBatch()
   const activate = useActivateCouponBatch()
   const deactivate = useDeactivateCouponBatch()
+  const generateCoupons = useGenerateCouponBatch()
+  const addManualCoupon = useCreateManualCoupon()
+  const updateCoupon = useUpdateCoupon()
 
   const rows = data?.data ?? []
+  const meta = data?.meta
+  const couponsMeta = coupons?.meta
   const campaignCodeById = useMemo(
     () => new Map((campaigns?.data ?? []).map((c) => [c.id, c.code])),
     [campaigns?.data],
@@ -118,6 +153,7 @@ export const BatchesListPage: React.FC = () => {
   const handleConfirmToggle = () => {
     if (!toggleTarget) return
     const target = toggleTarget
+    setErrorNotice(null)
     const callbacks = {
       onSuccess: () => {
         setToggleTarget(null)
@@ -126,6 +162,10 @@ export const BatchesListPage: React.FC = () => {
           message: `Coupon batch "${target.name || target.prefix || target.id.slice(0, 8)}" is now ${target.isActive ? 'inactive' : 'active'}.`,
         })
         void handleRefresh()
+      },
+      onError: (err: unknown) => {
+        setToggleTarget(null)
+        setErrorNotice(extractPromoApiError(err, 'Could not update coupon batch status.'))
       },
     }
     if (target.isActive) deactivate.mutate(target.id, callbacks)
@@ -310,18 +350,46 @@ export const BatchesListPage: React.FC = () => {
         onChange={(id) => setActiveTab(id as BatchTab)}
       />
 
-      <ExecutiveFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+      <ExecutiveFilterBar
+        hasActiveFilters={Boolean(search.trim())}
+        onReset={() => {
+          setSearch('')
+          setPage(1)
+        }}
+      >
         <ExecutiveSearchInput
           label="Search Batches"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search batch label, prefix, promo code, or campaign..."
           className="lg:col-span-12"
         />
       </ExecutiveFilterBar>
 
+      {errorNotice && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setErrorNotice(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <SectionCard
-        title={`COUPON BATCHES (${filteredRows.length})`}
+        title={`COUPON BATCHES (${meta?.totalCount ?? filteredRows.length})`}
         subtitle="Click any batch row to inspect generated voucher codes and redemption limits."
         icon={<Ticket className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -335,10 +403,24 @@ export const BatchesListPage: React.FC = () => {
           selectable={false}
           hideToolbar={true}
           className="border-0 shadow-none rounded-none bg-transparent"
-          onRowClick={(row) => setSelectedBatch(row)}
+          onRowClick={(row) => {
+            setCouponPage(1)
+            setCouponSearch('')
+            setCouponStatus('ALL')
+            setSelectedBatch(row)
+          }}
           resultLabel="batches"
-          pageSizeOptions={[5, 10, 25, 50]}
+          pageSizeOptions={[25, 50]}
         />
+        {meta && meta.totalPages > 1 && (
+          <Pagination
+            currentPage={meta.currentPage}
+            totalPages={meta.totalPages}
+            pageSize={meta.pageSize}
+            totalCount={meta.totalCount}
+            onPageChange={setPage}
+          />
+        )}
       </SectionCard>
 
       <BatchFormModal
@@ -354,9 +436,49 @@ export const BatchesListPage: React.FC = () => {
         batch={selectedBatch}
         coupons={coupons?.data ?? []}
         isLoadingCoupons={isLoadingCoupons}
+        isErrorCoupons={isErrorCoupons}
+        onRetryCoupons={() => void refetchCoupons()}
         campaignCode={
           selectedBatch?.campaignId ? campaignCodeById.get(selectedBatch.campaignId) : null
         }
+        canAddCoupon={canWrite}
+        canEditCoupon={isSuperAdmin}
+        isMutatingCoupon={addManualCoupon.isPending || updateCoupon.isPending}
+        isGeneratingCoupons={generateCoupons.isPending}
+        searchQuery={couponSearch}
+        onSearchChange={(q) => {
+          setCouponSearch(q)
+          setCouponPage(1)
+        }}
+        statusFilter={couponStatus}
+        onStatusFilterChange={(st) => {
+          setCouponStatus(st)
+          setCouponPage(1)
+        }}
+        page={couponsMeta?.currentPage ?? couponPage}
+        totalPages={couponsMeta?.totalPages ?? 1}
+        totalCount={couponsMeta?.totalCount}
+        pageSize={couponsMeta?.pageSize ?? 25}
+        onPageChange={setCouponPage}
+        onGenerateCoupons={async () => {
+          if (!selectedBatch) return
+          const res = await generateCoupons.mutateAsync({ id: selectedBatch.id })
+          setSelectedBatch((prev) =>
+            prev ? { ...prev, generatedCount: res.totalGenerated } : prev,
+          )
+          void handleRefresh()
+        }}
+        onAddManualCoupon={async (payload) => {
+          await addManualCoupon.mutateAsync(payload)
+          setSelectedBatch((prev) =>
+            prev ? { ...prev, generatedCount: prev.generatedCount + 1 } : prev,
+          )
+          void handleRefresh()
+        }}
+        onUpdateCoupon={async (couponId, updates) => {
+          await updateCoupon.mutateAsync({ id: couponId, updates })
+          void handleRefresh()
+        }}
         onClose={() => setSelectedBatch(null)}
       />
 

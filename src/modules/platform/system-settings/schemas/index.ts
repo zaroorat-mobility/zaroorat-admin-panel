@@ -46,3 +46,28 @@ export const generalSupportSchema = z.object({
 })
 
 export type GeneralSupportFormValues = z.infer<typeof generalSupportSchema>
+
+export const generalPlatformSchema = z.object({
+  platformName: z
+    .string()
+    .trim()
+    .min(1, 'Platform name is required')
+    .max(120, 'Platform name must be 120 characters or fewer'),
+  defaultLanguage: z
+    .string()
+    .trim()
+    .min(2, 'Language code must be at least 2 characters')
+    .max(10, 'Language code must be 10 characters or fewer'),
+  timezone: z
+    .string()
+    .trim()
+    .min(1, 'Timezone is required')
+    .max(64, 'Timezone must be 64 characters or fewer'),
+  currency: z
+    .string()
+    .trim()
+    .length(3, 'Currency must be a 3-letter ISO code (e.g. INR)')
+    .transform((v) => v.toUpperCase()),
+})
+
+export type GeneralPlatformFormValues = z.infer<typeof generalPlatformSchema>

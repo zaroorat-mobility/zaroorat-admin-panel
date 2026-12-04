@@ -16,7 +16,14 @@ export const responseSuccessInterceptor = (response: AxiosResponse): AxiosRespon
 
 function apiErrorMessage(error: AxiosError): string {
   const data = error.response?.data as Record<string, unknown> | undefined
-  const envelope = (data?.error ?? data?.error) as { message?: string } | undefined
+  const envelope = data?.error as
+    | { message?: string; details?: Array<{ path?: Array<string | number>; message?: string }> }
+    | undefined
+  const firstDetail = envelope?.details?.[0]?.message
+  if (firstDetail && envelope?.message === 'Request validation failed') {
+    const path = envelope.details?.[0]?.path?.join('.')
+    return path ? `${path}: ${firstDetail}` : firstDetail
+  }
   return envelope?.message || error.message || 'Request failed'
 }
 

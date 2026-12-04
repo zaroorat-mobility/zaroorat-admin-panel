@@ -3,17 +3,29 @@ import { useNavigate } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
-import { Button } from '@/shared/components/ui/Button'
-import DatePicker from '@/shared/components/ui/DatePicker'
+import { Pagination } from '@/shared/components/Pagination'
+import {
+  ExecutiveDateInput,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
 import {
   AlertTriangle,
-  ArrowLeft,
   Building2,
   Calendar,
+  CheckCircle2,
   Coins,
   Download,
   Eye,
@@ -22,18 +34,23 @@ import {
   Hash,
   MapPin,
   Plus,
-  RefreshCw,
-  Search,
   ShieldCheck,
+  ToggleLeft,
   ToggleRight,
+  Trash2,
   Upload,
   XCircle,
 } from 'lucide-react'
 import {
   useActivateComplianceTemplate,
+  useApproveComplianceTemplatePreview,
   useComplianceTemplates,
   useCreateComplianceTemplate,
   useCreateDocumentSeries,
+  useDeactivateComplianceTemplate,
+  useDeactivateDocumentSeries,
+  useDeleteComplianceTemplate,
+  useDeleteDocumentSeries,
   useDocumentSeries,
   useFiscalDocuments,
   useLegalEntities,
@@ -109,11 +126,13 @@ export const InvoiceGenerationPage: React.FC = () => {
   const { success: showSuccess, error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'pricing:write')
+  const canFinanceExecute = hasPermission(user, 'finance:execute')
 
   // Active tab
   const [activeTab, setActiveTab] = useState<ActiveTab>('documents')
 
-  // Tab 1 filters
+  // Tab 1 filters & pagination
+  const [docPage, setDocPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState('')
   const [recipientFilter, setRecipientFilter] = useState<'all' | 'RIDER' | 'DRIVER'>('all')
   const [docTypeFilter, setDocTypeFilter] = useState<'' | FiscalDocumentType>('')
@@ -121,10 +140,13 @@ export const InvoiceGenerationPage: React.FC = () => {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
-  // Tab 2 & 3 filters
+  // Tab 2 & 3 filters & pagination
   const [seriesSearch, setSeriesSearch] = useState('')
+  const [seriesPage, setSeriesPage] = useState(1)
   const [templateSearch, setTemplateSearch] = useState('')
   const [templateTypeFilter, setTemplateTypeFilter] = useState<'' | FiscalDocumentType>('')
+  const [templatePage, setTemplatePage] = useState(1)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   // Selection sets required by shared DataTable
   const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(new Set())
@@ -143,7 +165,14 @@ export const InvoiceGenerationPage: React.FC = () => {
   const [createSeriesOpen, setCreateSeriesOpen] = useState(false)
   const [uploadTemplateOpen, setUploadTemplateOpen] = useState(false)
   const [defaultPreviewOpen, setDefaultPreviewOpen] = useState(false)
-  const [pendingActivateTpl, setPendingActivateTpl] = useState<ComplianceTemplateDto | null>(null)
+  const [pendingTemplateAction, setPendingTemplateAction] = useState<{
+    type: 'approve_preview' | 'activate' | 'deactivate' | 'delete'
+    template: ComplianceTemplateDto
+  } | null>(null)
+  const [pendingSeriesAction, setPendingSeriesAction] = useState<{
+    type: 'delete' | 'deactivate'
+    series: DocumentSeriesDto
+  } | null>(null)
   const [successModal, setSuccessModal] = useState<{
     title: string
     message: string
@@ -155,8 +184,8 @@ export const InvoiceGenerationPage: React.FC = () => {
 
   // Queries
   const docsQ = useFiscalDocuments({
-    page: 1,
-    limit: 100,
+    page: docPage,
+    limit: 25,
     recipientType: recipientFilter,
     documentType: docTypeFilter || undefined,
     status: statusFilter,
@@ -172,8 +201,13 @@ export const InvoiceGenerationPage: React.FC = () => {
   // Mutations
   const voidMutation = useVoidFiscalDocument()
   const createSeriesMutation = useCreateDocumentSeries()
+  const deactivateSeriesMutation = useDeactivateDocumentSeries()
+  const deleteSeriesMutation = useDeleteDocumentSeries()
   const createTemplateMutation = useCreateComplianceTemplate()
+  const approvePreviewMutation = useApproveComplianceTemplatePreview()
   const activateTemplateMutation = useActivateComplianceTemplate()
+  const deactivateTemplateMutation = useDeactivateComplianceTemplate()
+  const deleteTemplateMutation = useDeleteComplianceTemplate()
 
   const documents = docsQ.data?.data ?? []
   const seriesList = seriesQ.data ?? []
@@ -255,6 +289,22 @@ export const InvoiceGenerationPage: React.FC = () => {
     })
   }, [templateList, templateSearch, templateTypeFilter])
 
+  const PAGE_SIZE = 25
+  const seriesTotalPages = Math.max(1, Math.ceil(filteredSeries.length / PAGE_SIZE))
+  const safeSeriesPage = Math.min(seriesPage, seriesTotalPages)
+  const paginatedSeries = useMemo(
+    () => filteredSeries.slice((safeSeriesPage - 1) * PAGE_SIZE, safeSeriesPage * PAGE_SIZE),
+    [filteredSeries, safeSeriesPage],
+  )
+
+  const templateTotalPages = Math.max(1, Math.ceil(filteredTemplates.length / PAGE_SIZE))
+  const safeTemplatePage = Math.min(templatePage, templateTotalPages)
+  const paginatedTemplates = useMemo(
+    () =>
+      filteredTemplates.slice((safeTemplatePage - 1) * PAGE_SIZE, safeTemplatePage * PAGE_SIZE),
+    [filteredTemplates, safeTemplatePage],
+  )
+
   const hasDocFilters = Boolean(
     searchQuery || recipientFilter !== 'all' || docTypeFilter || statusFilter !== 'all' || dateFrom || dateTo,
   )
@@ -266,6 +316,7 @@ export const InvoiceGenerationPage: React.FC = () => {
     setStatusFilter('all')
     setDateFrom('')
     setDateTo('')
+    setDocPage(1)
   }
 
   const handleRefreshAll = () => {
@@ -273,7 +324,29 @@ export const InvoiceGenerationPage: React.FC = () => {
     void seriesQ.refetch()
     void templatesQ.refetch()
     void summaryQ.refetch()
+    setLastUpdated(formatExecutiveTimestamp())
   }
+
+  const executiveTabs: ExecutiveTabItem[] = [
+    {
+      id: 'documents',
+      label: 'Issued Documents',
+      count: totalDocsCount,
+      icon: FileText,
+    },
+    {
+      id: 'series',
+      label: 'Document Series',
+      count: seriesList.length,
+      icon: Hash,
+    },
+    {
+      id: 'templates',
+      label: 'Compliance Templates',
+      count: templateList.length,
+      icon: ShieldCheck,
+    },
+  ]
 
   const handleDownloadPdf = async (doc: FiscalDocumentDto) => {
     setDownloadingId(doc.id)
@@ -357,15 +430,16 @@ export const InvoiceGenerationPage: React.FC = () => {
       const { activateImmediately, ...createPayload } = payload
       const created = await createTemplateMutation.mutateAsync(createPayload)
       if (activateImmediately && created?.id) {
+        await approvePreviewMutation.mutateAsync(created.id)
         await activateTemplateMutation.mutateAsync(created.id)
       }
       setUploadTemplateOpen(false)
       setActiveTab('templates')
       setSuccessModal({
-        title: activateImmediately ? 'Invoice Template Activated' : 'Invoice Template Saved',
+        title: activateImmediately ? 'Invoice Template Approved & Activated' : 'Invoice Template Saved as Draft',
         message: activateImmediately
-          ? `Template "${payload.name}" has been saved and set active for ${DOCUMENT_TYPE_LABELS[payload.documentType]}.`
-          : `Template "${payload.name}" has been saved to PostgreSQL. You can activate it anytime.`,
+          ? `Template "${payload.name}" passed preview approval and is now live for ${DOCUMENT_TYPE_LABELS[payload.documentType]}.`
+          : `Template "${payload.name}" has been saved as a draft. Approve its preview before activating.`,
         primaryText: 'View Compliance Templates',
       })
     } catch (err) {
@@ -373,25 +447,102 @@ export const InvoiceGenerationPage: React.FC = () => {
     }
   }
 
-  const handleActivateTemplate = (tpl: ComplianceTemplateDto) => {
-    setPendingActivateTpl(tpl)
-  }
-
-  const handleConfirmActivateTemplate = async () => {
-    if (!pendingActivateTpl) return
-    const tpl = pendingActivateTpl
+  const handleConfirmTemplateAction = async () => {
+    if (!pendingTemplateAction) return
+    const { type, template } = pendingTemplateAction
     try {
-      const updated = await activateTemplateMutation.mutateAsync(tpl.id)
-      if (previewTemplate?.id === tpl.id) setPreviewTemplate(updated)
-      setPendingActivateTpl(null)
+      if (type === 'approve_preview') {
+        const updated = await approvePreviewMutation.mutateAsync(template.id)
+        if (previewTemplate?.id === template.id) setPreviewTemplate(updated)
+        setPendingTemplateAction(null)
+        setSuccessModal({
+          title: 'Template Preview Approved',
+          message: `"${template.name}" preview is approved and ready to activate for ${DOCUMENT_TYPE_LABELS[template.documentType]}.`,
+          primaryText: 'View Compliance Templates',
+        })
+        return
+      }
+      if (type === 'activate') {
+        if (!template.previewApproved) {
+          setPendingTemplateAction(null)
+          showError(
+            'Preview Approval Required',
+            'Compliance templates cannot be activated before preview approval.',
+          )
+          return
+        }
+        const updated = await activateTemplateMutation.mutateAsync(template.id)
+        if (previewTemplate?.id === template.id) setPreviewTemplate(updated)
+        setPendingTemplateAction(null)
+        setSuccessModal({
+          title: 'Invoice Template Activated',
+          message: `"${template.name}" is now active for ${DOCUMENT_TYPE_LABELS[template.documentType]}.`,
+          primaryText: 'View Compliance Templates',
+        })
+        return
+      }
+      if (type === 'deactivate') {
+        const updated = await deactivateTemplateMutation.mutateAsync(template.id)
+        if (previewTemplate?.id === template.id) setPreviewTemplate(updated)
+        setPendingTemplateAction(null)
+        setSuccessModal({
+          title: 'Invoice Template Deactivated',
+          message: `"${template.name}" has been deactivated.`,
+          primaryText: 'View Compliance Templates',
+        })
+        return
+      }
+      await deleteTemplateMutation.mutateAsync(template.id)
+      if (previewTemplate?.id === template.id) setPreviewTemplate(null)
+      setPendingTemplateAction(null)
       setSuccessModal({
-        title: 'Invoice Template Activated',
-        message: `"${tpl.name}" is now active for ${DOCUMENT_TYPE_LABELS[tpl.documentType]}.`,
+        title: 'Invoice Template Deleted',
+        message: `Unused template "${template.name}" was permanently deleted.`,
         primaryText: 'View Compliance Templates',
       })
     } catch (err) {
-      setPendingActivateTpl(null)
-      showError('Activation Failed', getApiErrorMessage(err, 'Could not activate template'))
+      setPendingTemplateAction(null)
+      const heading =
+        type === 'approve_preview'
+          ? 'Preview Approval Failed'
+          : type === 'activate'
+            ? 'Activation Failed'
+            : type === 'deactivate'
+              ? 'Deactivation Failed'
+              : 'Delete Failed'
+      showError(heading, getApiErrorMessage(err, `Could not ${type} compliance template`))
+    }
+  }
+
+  const handleConfirmSeriesAction = async () => {
+    if (!pendingSeriesAction) return
+    const { type, series } = pendingSeriesAction
+    try {
+      if (type === 'deactivate' || series.lastSequence > 0) {
+        const updated = await deactivateSeriesMutation.mutateAsync(series.id)
+        if (inspectSeries?.id === series.id) setInspectSeries(updated)
+        setPendingSeriesAction(null)
+        setSuccessModal({
+          title: 'Document Series Retired',
+          message: `Series "${series.prefix}" (FY ${series.financialYear}) has been deactivated while preserving all ${series.lastSequence} issued fiscal document(s).`,
+          primaryText: 'View Document Series',
+        })
+        return
+      }
+      await deleteSeriesMutation.mutateAsync(series.id)
+      if (inspectSeries?.id === series.id) setInspectSeries(null)
+      setPendingSeriesAction(null)
+      setSuccessModal({
+        title: 'Document Series Deleted',
+        message: `Unused series "${series.prefix}" (FY ${series.financialYear}) has been deleted.`,
+        primaryText: 'View Document Series',
+      })
+    } catch (err) {
+      setPendingSeriesAction(null)
+      showError(
+        type === 'deactivate' || series.lastSequence > 0 ? 'Retirement Failed' : 'Delete Failed',
+        getApiErrorMessage(err, 'Could not complete document series action'),
+      )
     }
   }
 
@@ -537,7 +688,7 @@ export const InvoiceGenerationPage: React.FC = () => {
             },
           ]
 
-          if (canWrite && row.status === 'ISSUED') {
+          if (canFinanceExecute && row.status === 'ISSUED') {
             dropActions.push({
               label: 'Void Document',
               icon: <XCircle className="w-4 h-4 text-rose-500" />,
@@ -566,7 +717,7 @@ export const InvoiceGenerationPage: React.FC = () => {
         },
       },
     ],
-    [canWrite, downloadingId],
+    [canFinanceExecute, downloadingId],
   )
 
   const seriesColumns: DataTableColumn<DocumentSeriesDto>[] = useMemo(
@@ -654,24 +805,65 @@ export const InvoiceGenerationPage: React.FC = () => {
       },
       {
         key: 'actions',
-        label: 'Details',
+        label: 'Actions',
         align: 'center',
-        render: (_: unknown, row: DocumentSeriesDto) => (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              setInspectSeries(row)
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-[#1F2B6D] hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>View</span>
-          </button>
-        ),
+        render: (_: unknown, row: DocumentSeriesDto) => {
+          const dropActions: DropdownAction[] = [
+            {
+              label: 'View Details',
+              icon: <Eye className="w-4 h-4" />,
+              onClick: () => setInspectSeries(row),
+            },
+          ]
+
+          if (canWrite) {
+            if (row.isActive && row.lastSequence > 0) {
+              dropActions.push({
+                label: 'Retire / Deactivate',
+                icon: <ToggleLeft className="w-4 h-4 text-amber-600" />,
+                onClick: () => setPendingSeriesAction({ type: 'deactivate', series: row }),
+              })
+            }
+            dropActions.push({
+              label: 'Delete Series',
+              icon: <Trash2 className="w-4 h-4 text-rose-500" />,
+              variant: 'danger',
+              onClick: () => {
+                if (row.lastSequence > 0 && !row.isActive) {
+                  showError(
+                    'Series Cannot Be Deleted',
+                    `Series "${row.prefix}" already issued ${row.lastSequence} fiscal document(s) and is retired for GST audit retention.`,
+                  )
+                  return
+                }
+                setPendingSeriesAction({
+                  type: row.lastSequence > 0 ? 'deactivate' : 'delete',
+                  series: row,
+                })
+              },
+            })
+          }
+
+          return (
+            <div
+              className="flex items-center justify-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setInspectSeries(row)}
+                title="View Series Details"
+                className="p-1.5 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+              <ActionDropdown actions={dropActions} />
+            </div>
+          )
+        },
       },
     ],
-    [],
+    [canWrite],
   )
 
   const templateColumns: DataTableColumn<ComplianceTemplateDto>[] = useMemo(
@@ -736,9 +928,13 @@ export const InvoiceGenerationPage: React.FC = () => {
             <span className="inline-flex items-center px-3 py-0.5 rounded-full text-xs font-bold bg-[#E8FAF0] text-[#10B981] border border-emerald-200/60">
               Active
             </span>
+          ) : row.previewApproved ? (
+            <span className="inline-flex items-center px-3 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-[#1F2B6D] dark:bg-blue-950/30 dark:text-blue-300 border border-blue-200/60">
+              Approved
+            </span>
           ) : (
-            <span className="inline-flex items-center px-3 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/60">
-              Inactive
+            <span className="inline-flex items-center px-3 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300 border border-amber-200/60">
+              Pending Preview
             </span>
           ),
       },
@@ -755,12 +951,35 @@ export const InvoiceGenerationPage: React.FC = () => {
             },
           ]
 
-          if (canWrite && !row.isActive) {
-            dropActions.push({
-              label: 'Activate Now',
-              icon: <ToggleRight className="w-4 h-4 text-emerald-600" />,
-              onClick: () => void handleActivateTemplate(row),
-            })
+          if (canWrite) {
+            if (!row.previewApproved) {
+              dropActions.push({
+                label: 'Approve Preview',
+                icon: <CheckCircle2 className="w-4 h-4 text-[#1F2B6D]" />,
+                onClick: () => setPendingTemplateAction({ type: 'approve_preview', template: row }),
+              })
+            } else if (!row.isActive) {
+              dropActions.push({
+                label: 'Activate Now',
+                icon: <ToggleRight className="w-4 h-4 text-emerald-600" />,
+                onClick: () => setPendingTemplateAction({ type: 'activate', template: row }),
+              })
+            } else {
+              dropActions.push({
+                label: 'Deactivate Template',
+                icon: <ToggleLeft className="w-4 h-4 text-amber-600" />,
+                onClick: () => setPendingTemplateAction({ type: 'deactivate', template: row }),
+              })
+            }
+
+            if (!row.isActive) {
+              dropActions.push({
+                label: 'Delete Template',
+                icon: <Trash2 className="w-4 h-4 text-rose-500" />,
+                variant: 'danger',
+                onClick: () => setPendingTemplateAction({ type: 'delete', template: row }),
+              })
+            }
           }
 
           return (
@@ -786,88 +1005,62 @@ export const InvoiceGenerationPage: React.FC = () => {
   )
 
   return (
-    <PageWrapper className="space-y-4 pt-1 pb-6 px-3 sm:px-5 w-full max-w-full overflow-x-hidden">
-      {/* ─── 1. Executive Header (Matching Fare / Surge / Cancellation / GST) ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/pricing-management')}
-            title="Back to Pricing Control Center"
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition shadow-2xs cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 text-[#1F2B6D] dark:text-white" />
-          </button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2B6D] dark:text-white">
-              Invoices &amp; Fiscal Documents
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Immutable server-issued tax invoices, gapless state GSTIN numbering series, and versioned compliance templates.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleRefreshAll}
-            title="Refresh data"
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition shadow-2xs cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${
-                docsQ.isFetching || seriesQ.isFetching || templatesQ.isFetching
-                  ? 'animate-spin text-[#1F2B6D]'
-                  : ''
-              }`}
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDefaultPreviewOpen(true)}
-            className="px-3.5 py-2 rounded-[10px] border border-[#1F2B6D]/25 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-950/30 shadow-2xs text-xs font-semibold text-[#1F2B6D] dark:text-blue-300 flex items-center gap-1.5 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>Preview Default Invoice</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleExportCsv()}
-            disabled={exportingCsv}
-            className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer disabled:opacity-60"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{exportingCsv ? 'Exporting…' : 'Audited CSV'}</span>
-          </button>
-
-          {canWrite && (
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Invoices & Fiscal Documents"
+        description="Immutable server-issued tax invoices, gapless state GSTIN numbering series, and versioned compliance templates."
+        backTo="/pricing-management"
+        backTitle="Back to Pricing Control Center"
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefreshAll}
+        isRefreshing={docsQ.isFetching || seriesQ.isFetching || templatesQ.isFetching}
+        actions={
+          <>
             <button
               type="button"
-              onClick={() =>
-                activeTab === 'templates'
-                  ? setUploadTemplateOpen(true)
-                  : setCreateSeriesOpen(true)
-              }
-              className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              onClick={() => setDefaultPreviewOpen(true)}
+              className="px-3.5 py-2 rounded-[10px] border border-[#1F2B6D]/25 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-950/30 shadow-2xs text-xs font-semibold text-[#1F2B6D] dark:text-blue-300 flex items-center gap-1.5 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
             >
-              {activeTab === 'templates' ? (
-                <>
-                  <Upload className="w-4 h-4" />
-                  <span>Upload Template</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="w-4 h-4" />
-                  <span>Create Series</span>
-                </>
-              )}
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview Default Invoice</span>
             </button>
-          )}
-        </div>
-      </div>
+
+            <button
+              type="button"
+              onClick={() => void handleExportCsv()}
+              disabled={exportingCsv}
+              className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer disabled:opacity-60"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{exportingCsv ? 'Exporting…' : 'Audited CSV'}</span>
+            </button>
+
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() =>
+                  activeTab === 'templates'
+                    ? setUploadTemplateOpen(true)
+                    : setCreateSeriesOpen(true)
+                }
+                className={EXECUTIVE_PRIMARY_BTN_CLASS}
+              >
+                {activeTab === 'templates' ? (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    <span>Upload Template</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" />
+                    <span>Create Series</span>
+                  </>
+                )}
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* ─── 2. Top 4 Executive KPI Cards (Matching Pricing Control Center) ──── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -981,315 +1174,270 @@ export const InvoiceGenerationPage: React.FC = () => {
         </div>
       )}
 
-      {/* ─── 3. Executive Segmented Tabs ─────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            {
-              id: 'documents',
-              label: `Issued Documents (${totalDocsCount})`,
-              icon: FileText,
-            },
-            {
-              id: 'series',
-              label: `Document Series (${seriesList.length})`,
-              icon: Hash,
-            },
-            {
-              id: 'templates',
-              label: `Compliance Templates (${templateList.length})`,
-              icon: ShieldCheck,
-            },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon
-          const active = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-[13px] font-bold transition cursor-pointer ${
-                active
-                  ? 'bg-[#1F2B6D] text-white shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-            </button>
-          )
-        })}
-      </div>
+      {/* ─── 3. Executive PillTabs ─────────────────────────────────────────────── */}
+      <PillTabs
+        tabs={executiveTabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as ActiveTab)}
+      />
 
       {/* ─── TAB 1: ISSUED FISCAL DOCUMENTS ─────────────────────────────────── */}
       {activeTab === 'documents' && (
         <div className="space-y-4">
-          {/* Filter Card (Matching Fare Rules Filter Bar) */}
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-              <div className="lg:col-span-3 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
-                  Search
-                </label>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Document #, recipient, GSTIN..."
-                    className="w-full h-10 pl-8 pr-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                  />
-                </div>
-              </div>
+          <ExecutiveFilterBar hasActiveFilters={hasDocFilters} onReset={handleResetDocFilters}>
+            <ExecutiveSearchInput
+              label="Search"
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val)
+                setDocPage(1)
+              }}
+              placeholder="Document #, recipient, GSTIN..."
+              className="lg:col-span-3"
+            />
+            <ExecutiveFilterSelect
+              label="Recipient"
+              value={recipientFilter}
+              onChange={(val) => {
+                setRecipientFilter(val as 'all' | 'RIDER' | 'DRIVER')
+                setDocPage(1)
+              }}
+              options={[
+                { value: 'all', label: 'All Recipients' },
+                { value: 'RIDER', label: 'Riders' },
+                { value: 'DRIVER', label: 'Drivers' },
+              ]}
+              className="lg:col-span-2"
+            />
+            <ExecutiveFilterSelect
+              label="Document Type"
+              value={docTypeFilter}
+              onChange={(val) => {
+                setDocTypeFilter(val as '' | FiscalDocumentType)
+                setDocPage(1)
+              }}
+              options={[
+                { value: '', label: 'All Types' },
+                ...(Object.keys(DOCUMENT_TYPE_LABELS) as FiscalDocumentType[]).map((k) => ({
+                  value: k,
+                  label: DOCUMENT_TYPE_LABELS[k],
+                })),
+              ]}
+              className="lg:col-span-2"
+            />
+            <ExecutiveFilterSelect
+              label="Status"
+              value={statusFilter}
+              onChange={(val) => {
+                setStatusFilter(val as 'all' | 'ISSUED' | 'VOIDED')
+                setDocPage(1)
+              }}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'ISSUED', label: 'Issued' },
+                { value: 'VOIDED', label: 'Voided' },
+              ]}
+              className="lg:col-span-1"
+            />
+            <ExecutiveDateInput
+              label="From Date"
+              placeholder="Start date"
+              value={dateFrom}
+              onChange={(val) => {
+                setDateFrom(val)
+                setDocPage(1)
+              }}
+              className="lg:col-span-2"
+            />
+            <ExecutiveDateInput
+              label="To Date"
+              placeholder="End date"
+              value={dateTo}
+              onChange={(val) => {
+                setDateTo(val)
+                setDocPage(1)
+              }}
+              className="lg:col-span-2"
+            />
+          </ExecutiveFilterBar>
 
-              <div className="lg:col-span-2 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
-                  Recipient
-                </label>
-                <select
-                  value={recipientFilter}
-                  onChange={(e) =>
-                    setRecipientFilter(e.target.value as 'all' | 'RIDER' | 'DRIVER')
-                  }
-                  className="w-full h-10 px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                >
-                  <option value="all">All Recipients</option>
-                  <option value="RIDER">Riders</option>
-                  <option value="DRIVER">Drivers</option>
-                </select>
-              </div>
-
-              <div className="lg:col-span-2 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
-                  Document Type
-                </label>
-                <select
-                  value={docTypeFilter}
-                  onChange={(e) => setDocTypeFilter(e.target.value as '' | FiscalDocumentType)}
-                  className="w-full h-10 px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                >
-                  <option value="">All Types</option>
-                  {(Object.keys(DOCUMENT_TYPE_LABELS) as FiscalDocumentType[]).map((k) => (
-                    <option key={k} value={k}>
-                      {DOCUMENT_TYPE_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="lg:col-span-1 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
-                  Status
-                </label>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as 'all' | 'ISSUED' | 'VOIDED')}
-                  className="w-full h-10 px-2.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                >
-                  <option value="all">All</option>
-                  <option value="ISSUED">Issued</option>
-                  <option value="VOIDED">Voided</option>
-                </select>
-              </div>
-
-              <div className="lg:col-span-2 space-y-1">
-                <label className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 block">
-                  From Date
-                </label>
-                <DatePicker
-                  value={dateFrom}
-                  onChange={setDateFrom}
-                  placeholder="Start date"
-                  iconPosition="left"
-                  compact
-                  clearable
-                />
-              </div>
-
-              <div className="lg:col-span-2 flex items-end gap-2">
-                <div className="flex-1 space-y-1">
-                  <label className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 block">
-                    To Date
-                  </label>
-                  <DatePicker
-                    value={dateTo}
-                    onChange={setDateTo}
-                    placeholder="End date"
-                    iconPosition="left"
-                    compact
-                    clearable
-                  />
-                </div>
-                {hasDocFilters && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleResetDocFilters}
-                    className="h-9 shrink-0"
-                  >
-                    Reset
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Full-Width DataTable Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
-            <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                  <FileText className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-blue-400" strokeWidth={2} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
-                    ISSUED FISCAL DOCUMENTS ({documents.length})
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5 truncate">
-                    Click any row to inspect immutable line items, GST breakdown, and SHA-256 audit hash.
-                  </p>
-                </div>
-              </div>
-            </div>
-
+          <SectionCard
+            title={`Issued Fiscal Documents (${totalDocsCount})`}
+            subtitle="Click any row to inspect immutable line items, GST breakdown, and SHA-256 audit hash"
+            icon={<FileText className="w-4 h-4" />}
+          >
             <DataTable
               data={documents}
               columns={documentColumns}
-              compact={true}
+              hideToolbar
+              hidePagination
+              compact
               isLoading={docsQ.isLoading}
+              isError={docsQ.isError}
+              onRetry={() => void docsQ.refetch()}
               selectable={false}
               selectedIds={selectedDocIds}
               onSelectionChange={setSelectedDocIds}
-              hideToolbar={true}
-              className="border-0 shadow-none rounded-none bg-transparent"
               onRowClick={(row) => setInspectDoc(row)}
               resultLabel="fiscal documents"
-              pageSizeOptions={[5, 10, 25, 50]}
+              emptyState={{
+                title: 'No fiscal documents found',
+                description: hasDocFilters
+                  ? 'No issued or voided fiscal documents match the active filter criteria.'
+                  : 'Generated passenger and driver tax invoices will appear here.',
+              }}
             />
-          </div>
+            <Pagination
+              currentPage={docsQ.data?.meta?.currentPage ?? docPage}
+              totalPages={docsQ.data?.meta?.totalPages ?? 1}
+              pageSize={docsQ.data?.meta?.pageSize ?? 25}
+              totalCount={totalDocsCount}
+              onPageChange={setDocPage}
+            />
+          </SectionCard>
         </div>
       )}
 
       {/* ─── TAB 2: GAPLESS DOCUMENT SERIES ─────────────────────────────────── */}
       {activeTab === 'series' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
-          <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                <Hash className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-blue-400" strokeWidth={2} />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
-                  GAPLESS DOCUMENT SERIES ({filteredSeries.length})
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">
-                  Row-locked sequential numbering per State GSTIN, Document Type, and Financial Year.
-                </p>
-              </div>
-            </div>
+        <div className="space-y-4">
+          <ExecutiveFilterBar
+            hasActiveFilters={Boolean(seriesSearch.trim())}
+            onReset={() => {
+              setSeriesSearch('')
+              setSeriesPage(1)
+            }}
+          >
+            <ExecutiveSearchInput
+              label="Search Series"
+              value={seriesSearch}
+              onChange={(val) => {
+                setSeriesSearch(val)
+                setSeriesPage(1)
+              }}
+              placeholder="Search prefix, GSTIN, state, or legal entity..."
+              className="lg:col-span-6"
+            />
+          </ExecutiveFilterBar>
 
-            <div className="flex items-center gap-2.5">
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <input
-                  type="text"
-                  value={seriesSearch}
-                  onChange={(e) => setSeriesSearch(e.target.value)}
-                  placeholder="Search prefix, GSTIN, state..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                />
-              </div>
-            </div>
-          </div>
-
-          <DataTable
-            data={filteredSeries}
-            columns={seriesColumns}
-            compact={true}
-            isLoading={seriesQ.isLoading}
-            selectable={false}
-            selectedIds={selectedSeriesIds}
-            onSelectionChange={setSelectedSeriesIds}
-            hideToolbar={true}
-            className="border-0 shadow-none rounded-none bg-transparent"
-            onRowClick={(row) => setInspectSeries(row)}
-            resultLabel="document series"
-            pageSizeOptions={[5, 10, 25, 50]}
-          />
+          <SectionCard
+            title={`Gapless Document Series (${filteredSeries.length})`}
+            subtitle="Row-locked sequential numbering per State GSTIN, Document Type, and Financial Year"
+            icon={<Hash className="w-4 h-4" />}
+          >
+            <DataTable
+              data={paginatedSeries}
+              columns={seriesColumns}
+              hideToolbar
+              hidePagination
+              compact
+              isLoading={seriesQ.isLoading}
+              isError={seriesQ.isError}
+              onRetry={() => void seriesQ.refetch()}
+              selectable={false}
+              selectedIds={selectedSeriesIds}
+              onSelectionChange={setSelectedSeriesIds}
+              onRowClick={(row) => setInspectSeries(row)}
+              resultLabel="document series"
+              emptyState={{
+                title: 'No document series found',
+                description: seriesSearch.trim()
+                  ? 'No gapless numbering series match your search query.'
+                  : 'Create a State GSTIN document series to start sequential numbering.',
+              }}
+            />
+            <Pagination
+              currentPage={safeSeriesPage}
+              totalPages={seriesTotalPages}
+              pageSize={PAGE_SIZE}
+              totalCount={filteredSeries.length}
+              onPageChange={setSeriesPage}
+            />
+          </SectionCard>
         </div>
       )}
 
       {/* ─── TAB 3: COMPLIANCE TEMPLATES ────────────────────────────────────── */}
       {activeTab === 'templates' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
-          <div className="p-4 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-[18px] h-[18px] text-[#1F2B6D] dark:text-blue-400" strokeWidth={2} />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white leading-tight truncate">
-                  COMPLIANCE TEMPLATES ({filteredTemplates.length})
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">
-                  Versioned HTML invoice layouts validated against supported server placeholders.
-                </p>
-              </div>
-            </div>
+        <div className="space-y-4">
+          <ExecutiveFilterBar
+            hasActiveFilters={Boolean(templateSearch.trim() || templateTypeFilter)}
+            onReset={() => {
+              setTemplateSearch('')
+              setTemplateTypeFilter('')
+              setTemplatePage(1)
+            }}
+          >
+            <ExecutiveSearchInput
+              label="Search Templates"
+              value={templateSearch}
+              onChange={(val) => {
+                setTemplateSearch(val)
+                setTemplatePage(1)
+              }}
+              placeholder="Search template name or HTML filename..."
+              className="lg:col-span-6"
+            />
+            <ExecutiveFilterSelect
+              label="Document Type"
+              value={templateTypeFilter}
+              onChange={(val) => {
+                setTemplateTypeFilter(val as '' | FiscalDocumentType)
+                setTemplatePage(1)
+              }}
+              options={[
+                { value: '', label: 'All Document Types' },
+                ...(Object.keys(DOCUMENT_TYPE_LABELS) as FiscalDocumentType[]).map((k) => ({
+                  value: k,
+                  label: DOCUMENT_TYPE_LABELS[k],
+                })),
+              ]}
+              className="lg:col-span-4"
+            />
+          </ExecutiveFilterBar>
 
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <select
-                value={templateTypeFilter}
-                onChange={(e) =>
-                  setTemplateTypeFilter(e.target.value as '' | FiscalDocumentType)
-                }
-                className="h-9 px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-              >
-                <option value="">All Document Types</option>
-                {(Object.keys(DOCUMENT_TYPE_LABELS) as FiscalDocumentType[]).map((k) => (
-                  <option key={k} value={k}>
-                    {DOCUMENT_TYPE_LABELS[k]}
-                  </option>
-                ))}
-              </select>
-
-              <div className="relative w-full sm:w-60">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <input
-                  type="text"
-                  value={templateSearch}
-                  onChange={(e) => setTemplateSearch(e.target.value)}
-                  placeholder="Search template name..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                />
-              </div>
-            </div>
-          </div>
-
-          <DataTable
-            data={filteredTemplates}
-            columns={templateColumns}
-            compact={true}
-            isLoading={templatesQ.isLoading}
-            selectable={false}
-            selectedIds={selectedTemplateIds}
-            onSelectionChange={setSelectedTemplateIds}
-            hideToolbar={true}
-            className="border-0 shadow-none rounded-none bg-transparent"
-            onRowClick={(row) => setPreviewTemplate(row)}
-            resultLabel="compliance templates"
-            pageSizeOptions={[5, 10, 25, 50]}
-          />
+          <SectionCard
+            title={`Compliance Templates (${filteredTemplates.length})`}
+            subtitle="Versioned HTML invoice layouts validated against supported server placeholders"
+            icon={<ShieldCheck className="w-4 h-4" />}
+          >
+            <DataTable
+              data={paginatedTemplates}
+              columns={templateColumns}
+              hideToolbar
+              hidePagination
+              compact
+              isLoading={templatesQ.isLoading}
+              isError={templatesQ.isError}
+              onRetry={() => void templatesQ.refetch()}
+              selectable={false}
+              selectedIds={selectedTemplateIds}
+              onSelectionChange={setSelectedTemplateIds}
+              onRowClick={(row) => setPreviewTemplate(row)}
+              resultLabel="compliance templates"
+              emptyState={{
+                title: 'No compliance templates found',
+                description:
+                  templateSearch.trim() || templateTypeFilter
+                    ? 'No invoice templates match your active search or document type filter.'
+                    : 'Upload an HTML compliance template or use the built-in default template.',
+              }}
+            />
+            <Pagination
+              currentPage={safeTemplatePage}
+              totalPages={templateTotalPages}
+              pageSize={PAGE_SIZE}
+              totalCount={filteredTemplates.length}
+              onPageChange={setTemplatePage}
+            />
+          </SectionCard>
         </div>
       )}
 
       {/* ─── Executive Modals ────────────────────────────────────────────────── */}
       <FiscalDocumentDetailsModal
         doc={inspectDoc}
-        canWrite={canWrite}
+        canWrite={canFinanceExecute}
         downloading={Boolean(inspectDoc && downloadingId === inspectDoc.id)}
         onClose={() => setInspectDoc(null)}
         onDownloadPdf={(doc) => void handleDownloadPdf(doc)}
@@ -1387,9 +1535,17 @@ export const InvoiceGenerationPage: React.FC = () => {
       <ComplianceTemplateDetailsModal
         template={previewTemplate}
         canWrite={canWrite}
+        approvingPreview={approvePreviewMutation.isPending}
         activating={activateTemplateMutation.isPending}
+        deactivating={deactivateTemplateMutation.isPending}
+        deleting={deleteTemplateMutation.isPending}
         onClose={() => setPreviewTemplate(null)}
-        onActivate={(tpl) => void handleActivateTemplate(tpl)}
+        onApprovePreview={(tpl) =>
+          setPendingTemplateAction({ type: 'approve_preview', template: tpl })
+        }
+        onActivate={(tpl) => setPendingTemplateAction({ type: 'activate', template: tpl })}
+        onDeactivate={(tpl) => setPendingTemplateAction({ type: 'deactivate', template: tpl })}
+        onDelete={(tpl) => setPendingTemplateAction({ type: 'delete', template: tpl })}
       />
 
       <CreateDocumentSeriesModal
@@ -1404,7 +1560,11 @@ export const InvoiceGenerationPage: React.FC = () => {
 
       <UploadComplianceTemplateModal
         isOpen={uploadTemplateOpen}
-        isPending={createTemplateMutation.isPending || activateTemplateMutation.isPending}
+        isPending={
+          createTemplateMutation.isPending ||
+          approvePreviewMutation.isPending ||
+          activateTemplateMutation.isPending
+        }
         onClose={() => setUploadTemplateOpen(false)}
         onSubmit={handleCreateTemplate}
       />
@@ -1423,19 +1583,90 @@ export const InvoiceGenerationPage: React.FC = () => {
       />
 
       <ConfirmationModal
-        isOpen={Boolean(pendingActivateTpl)}
-        title="Activate Invoice Template?"
+        isOpen={Boolean(pendingSeriesAction)}
+        title={
+          pendingSeriesAction?.series.lastSequence
+            ? 'Retire Document Series Instead?'
+            : 'Delete Document Series?'
+        }
         description={
-          pendingActivateTpl
-            ? `Activating "${pendingActivateTpl.name}" sets it as the live layout for newly issued ${DOCUMENT_TYPE_LABELS[pendingActivateTpl.documentType]} documents.`
+          pendingSeriesAction ? (
+            pendingSeriesAction.series.lastSequence > 0 ? (
+              <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300 text-left">
+                <p>
+                  Series <strong className="font-mono">{pendingSeriesAction.series.prefix}</strong> has
+                  already issued <strong>{pendingSeriesAction.series.lastSequence}</strong> fiscal
+                  document(s). Permanent deletion is blocked to preserve historical GST records.
+                </p>
+                <p>
+                  Deactivating / retiring the series will prevent new numbering from this series
+                  while retaining all issued documents.
+                </p>
+              </div>
+            ) : (
+              `Permanently delete unused document series "${pendingSeriesAction.series.prefix}" (FY ${pendingSeriesAction.series.financialYear})?`
+            )
+          ) : (
+            ''
+          )
+        }
+        itemName={pendingSeriesAction?.series.prefix}
+        confirmText={
+          pendingSeriesAction?.series.lastSequence ? 'Retire / Deactivate Series' : 'Delete Series'
+        }
+        variant={pendingSeriesAction?.series.lastSequence ? 'warning' : 'danger'}
+        loading={deleteSeriesMutation.isPending || deactivateSeriesMutation.isPending}
+        onConfirm={() => void handleConfirmSeriesAction()}
+        onCancel={() => setPendingSeriesAction(null)}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(pendingTemplateAction)}
+        title={
+          pendingTemplateAction?.type === 'approve_preview'
+            ? 'Approve Template Preview?'
+            : pendingTemplateAction?.type === 'activate'
+              ? 'Activate Invoice Template?'
+              : pendingTemplateAction?.type === 'deactivate'
+                ? 'Deactivate Invoice Template?'
+                : 'Delete Invoice Template?'
+        }
+        description={
+          pendingTemplateAction
+            ? pendingTemplateAction.type === 'approve_preview'
+              ? `Confirm preview approval for "${pendingTemplateAction.template.name}". Once approved, it can be activated for ${DOCUMENT_TYPE_LABELS[pendingTemplateAction.template.documentType]}.`
+              : pendingTemplateAction.type === 'activate'
+                ? `Activating "${pendingTemplateAction.template.name}" sets it as the live layout for newly issued ${DOCUMENT_TYPE_LABELS[pendingTemplateAction.template.documentType]} documents.`
+                : pendingTemplateAction.type === 'deactivate'
+                  ? `Deactivating "${pendingTemplateAction.template.name}" stops it from being used on new documents while preserving historical audit references.`
+                  : `Permanently delete "${pendingTemplateAction.template.name}" (v${pendingTemplateAction.template.version})? Templates linked to issued fiscal documents cannot be deleted.`
             : ''
         }
-        itemName={pendingActivateTpl?.name}
-        confirmText="Activate Template"
-        variant="info"
-        loading={activateTemplateMutation.isPending}
-        onConfirm={() => void handleConfirmActivateTemplate()}
-        onCancel={() => setPendingActivateTpl(null)}
+        itemName={pendingTemplateAction?.template.name}
+        confirmText={
+          pendingTemplateAction?.type === 'approve_preview'
+            ? 'Approve Preview'
+            : pendingTemplateAction?.type === 'activate'
+              ? 'Activate Template'
+              : pendingTemplateAction?.type === 'deactivate'
+                ? 'Deactivate Template'
+                : 'Delete Template'
+        }
+        variant={
+          pendingTemplateAction?.type === 'delete'
+            ? 'danger'
+            : pendingTemplateAction?.type === 'deactivate'
+              ? 'warning'
+              : 'info'
+        }
+        loading={
+          approvePreviewMutation.isPending ||
+          activateTemplateMutation.isPending ||
+          deactivateTemplateMutation.isPending ||
+          deleteTemplateMutation.isPending
+        }
+        onConfirm={() => void handleConfirmTemplateAction()}
+        onCancel={() => setPendingTemplateAction(null)}
       />
 
       <PricingSuccessModal

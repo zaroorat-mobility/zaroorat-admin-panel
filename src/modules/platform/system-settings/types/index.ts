@@ -15,7 +15,7 @@ export type PaymentGatewayName = 'mock' | 'razorpay' | 'stripe'
 
 export type SmsProviderName = 'mock' | 'airtel'
 
-export type PushProviderName = 'mock'
+export type PushProviderName = 'mock' | 'fcm'
 
 export type EmailProviderName = 'smtp' | 'mock'
 
@@ -103,11 +103,24 @@ export interface UpdateOtpSettingsBody {
   resendIntervalSeconds?: number
 }
 
+export type ApplicationIdFormat = 'TIMESTAMP_RANDOM' | 'DATE_SEQUENCE' | 'PADDED_SEQUENCE'
+export type ApplicationIdSeparator = '_' | '-' | ''
+
 export interface OnboardingSettings {
   driverRequiredDocuments: SettingField<string[]>
   vehicleRequiredDocuments: SettingField<string[]>
   driverDocExpiryWarningDays: SettingField<number>
   requireApprovedDocuments: SettingField<boolean>
+  applicationIdPrefix?: SettingField<string>
+  applicationIdFormat?: SettingField<ApplicationIdFormat>
+  applicationIdSeparator?: SettingField<ApplicationIdSeparator>
+  applicationIdSequenceDigits?: SettingField<number>
+  applicationIdSample?: SettingField<string>
+  customerIdPrefix?: SettingField<string>
+  customerIdFormat?: SettingField<ApplicationIdFormat>
+  customerIdSeparator?: SettingField<ApplicationIdSeparator>
+  customerIdSequenceDigits?: SettingField<number>
+  customerIdSample?: SettingField<string>
 }
 
 export interface UpdateOnboardingSettingsBody {
@@ -115,6 +128,14 @@ export interface UpdateOnboardingSettingsBody {
   vehicleRequiredDocuments?: string[]
   driverDocExpiryWarningDays?: number
   requireApprovedDocuments?: boolean
+  applicationIdPrefix?: string
+  applicationIdFormat?: ApplicationIdFormat
+  applicationIdSeparator?: ApplicationIdSeparator
+  applicationIdSequenceDigits?: number
+  customerIdPrefix?: string
+  customerIdFormat?: ApplicationIdFormat
+  customerIdSeparator?: ApplicationIdSeparator
+  customerIdSequenceDigits?: number
 }
 
 export interface FeatureFlag {
@@ -173,7 +194,9 @@ export interface UpdateMaintenanceSettingsBody {
 export interface MapProviderConfigView {
   enabled: boolean
   configured: boolean
+  clientSdkConfigured?: boolean
   baseUrl?: string
+  capabilities?: string[]
 }
 
 export interface MapSettingsView {

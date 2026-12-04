@@ -8,7 +8,7 @@ import {
   User,
   XCircle,
 } from 'lucide-react'
-import { ExecutiveTimeline, type ExecutiveTimelineItem } from '@/shared/components/executive'
+import { ExecutiveTimeline, formatStatusLabel, type ExecutiveTimelineItem } from '@/shared/components/executive'
 import type { RideTimelineEvent } from '../types'
 
 interface RideTimelineProps {
@@ -68,6 +68,7 @@ export const RideTimeline: React.FC<RideTimelineProps> = ({ timeline }) => {
     return {
       title: event.stage.replace(/_/g, ' '),
       timestamp: new Date(event.timestamp).toLocaleString('en-IN'),
+      actor: event.actorType ? formatStatusLabel(event.actorType) : undefined,
       description: event.description,
       icon,
       nodeBgClass,

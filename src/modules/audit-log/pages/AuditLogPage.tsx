@@ -51,6 +51,7 @@ const CATEGORY_TABS: ExecutiveTabItem[] = [
   { id: 'fare_config', label: 'Fare Config', icon: SlidersHorizontal },
   { id: 'sos', label: 'SOS', icon: AlertTriangle },
   { id: 'payment', label: 'Payments', icon: CreditCard },
+  { id: 'promotion', label: 'Promotions', icon: Layers },
 ]
 
 const CATEGORY_OPTIONS = [
@@ -62,6 +63,15 @@ const CATEGORY_OPTIONS = [
   { value: 'fare_config', label: 'Fare Config' },
   { value: 'sos', label: 'SOS Events' },
   { value: 'payment', label: 'Payments' },
+  { value: 'promotion', label: 'Promotions & Rules' },
+  { value: 'promo_campaign', label: 'Promo Campaigns' },
+  { value: 'audience_segment', label: 'Audience Segments' },
+  { value: 'coupon_batch', label: 'Coupon Batches' },
+  { value: 'coupon', label: 'Coupons' },
+  { value: 'promo_banner', label: 'Promo Banners' },
+  { value: 'referral_program', label: 'Referral Programs' },
+  { value: 'referral_milestone', label: 'Referral Milestones' },
+  { value: 'referral_code', label: 'Referral Codes' },
 ]
 
 const ACTION_OPTIONS = [

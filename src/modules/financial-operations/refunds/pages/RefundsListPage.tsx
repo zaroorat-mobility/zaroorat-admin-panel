@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useRefunds } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
@@ -19,6 +21,7 @@ import {
   FinancePillTabs,
   FinanceSearchInput,
   FinanceSectionCard,
+  FinanceServerPagination,
   FINANCE_PAGE_WRAPPER_CLASS,
   FINANCE_PRIMARY_BTN_CLASS,
   formatFinanceTimestamp,
@@ -45,13 +48,19 @@ type TabKey =
   | 'under_review'
   | 'approved'
   | 'processing'
+  | 'failed'
   | 'completed'
   | 'rejected'
 
 export const RefundsListPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canProcessRefunds =
+    hasPermission(user, 'finance:execute') || hasPermission(user, 'refunds:process_any')
   const [search, setSearch] = useState('')
   const [activeTab, setActiveTab] = useState<TabKey>('all')
+  const [page, setPage] = useState(1)
+  const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -64,7 +73,12 @@ export const RefundsListPage: React.FC = () => {
     targetId?: string
   } | null>(null)
 
-  const { data, isLoading, isFetching, isError, refetch } = useRefunds({ search })
+  const { data, isLoading, isFetching, isError, refetch } = useRefunds({
+    page,
+    limit,
+    search,
+    ...(activeTab !== 'all' ? { status: activeTab } : {}),
+  })
   const allRefunds = data?.data || []
 
   const handleRefresh = async () => {
@@ -81,6 +95,7 @@ export const RefundsListPage: React.FC = () => {
   const underReviewCount = allRefunds.filter((r) => r.status === 'under_review').length
   const approvedCount = allRefunds.filter((r) => r.status === 'approved').length
   const processingCount = allRefunds.filter((r) => r.status === 'processing').length
+  const failedCount = allRefunds.filter((r) => r.status === 'failed').length
   const completedCount = allRefunds.filter((r) => r.status === 'completed').length
   const rejectedCount = allRefunds.filter((r) => r.status === 'rejected').length
 
@@ -235,7 +250,7 @@ export const RefundsListPage: React.FC = () => {
           },
         ]
 
-        if (row.status === 'requested' || row.status === 'under_review') {
+        if (canProcessRefunds && (row.status === 'requested' || row.status === 'under_review')) {
           dropActions.push({
             label: 'Review Request',
             icon: <Tag className="h-3.5 w-3.5" />,
@@ -243,9 +258,9 @@ export const RefundsListPage: React.FC = () => {
           })
         }
 
-        if (row.status === 'approved' || row.status === 'processing') {
+        if (canProcessRefunds && ['approved', 'processing', 'failed'].includes(row.status)) {
           dropActions.push({
-            label: 'Process Payout',
+            label: row.status === 'failed' ? 'Retry Payout' : 'Process Payout',
             icon: <CreditCard className="h-3.5 w-3.5" />,
             onClick: () => setProcessTarget(row),
           })
@@ -276,6 +291,7 @@ export const RefundsListPage: React.FC = () => {
     { id: 'under_review', label: 'Under Review', count: underReviewCount },
     { id: 'approved', label: 'Approved', count: approvedCount },
     { id: 'processing', label: 'Processing', count: processingCount },
+    { id: 'failed', label: 'Failed', count: failedCount },
     { id: 'completed', label: 'Completed', count: completedCount },
     { id: 'rejected', label: 'Rejected', count: rejectedCount },
   ]
@@ -289,14 +305,16 @@ export const RefundsListPage: React.FC = () => {
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
         actions={
-          <button
-            type="button"
-            onClick={() => setIsCreateOpen(true)}
-            className={FINANCE_PRIMARY_BTN_CLASS}
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Refund</span>
-          </button>
+          canProcessRefunds ? (
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              className={FINANCE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Refund</span>
+            </button>
+          ) : undefined
         }
       />
 
@@ -354,21 +372,33 @@ export const RefundsListPage: React.FC = () => {
       <FinancePillTabs
         tabs={tabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as TabKey)}
+        onChange={(id) => {
+          setActiveTab(id as TabKey)
+          setPage(1)
+        }}
       />
 
-      <FinanceFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+      <FinanceFilterBar
+        hasActiveFilters={Boolean(search.trim())}
+        onReset={() => {
+          setSearch('')
+          setPage(1)
+        }}
+      >
         <FinanceSearchInput
           label="Search Refunds"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search Refund Ref, Ride ID, Rider Name or Dispute ID..."
           className="lg:col-span-12"
         />
       </FinanceFilterBar>
 
       <FinanceSectionCard
-        title={`REFUND REQUESTS (${refunds.length})`}
+        title={`REFUND REQUESTS (${data?.meta?.totalCount ?? refunds.length})`}
         subtitle="Click any row to inspect financial breakdown, approval tier, and payout timeline."
         icon={<RefreshCw className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -381,10 +411,19 @@ export const RefundsListPage: React.FC = () => {
           onRetry={() => void refetch()}
           selectable={false}
           hideToolbar={true}
+          hidePagination={true}
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailRefund(row)}
           resultLabel="refund requests"
           pageSizeOptions={[5, 10, 25, 50]}
+        />
+        <FinanceServerPagination
+          currentPage={data?.meta?.currentPage ?? page}
+          pageSize={data?.meta?.pageSize ?? limit}
+          totalCount={data?.meta?.totalCount ?? refunds.length}
+          totalPages={data?.meta?.totalPages ?? 1}
+          onPageChange={setPage}
+          label="refund requests"
         />
       </FinanceSectionCard>
 

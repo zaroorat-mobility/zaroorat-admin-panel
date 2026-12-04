@@ -8,6 +8,8 @@ import {
   History,
   Landmark,
   LayoutDashboard,
+  Percent,
+  Receipt,
   RefreshCw,
   Scale,
   ShieldAlert,
@@ -78,6 +80,22 @@ export const financialOperationsNavGroup: SidebarNavItem = {
             pathname === '/financial-operations/failed-transactions' ||
             pathname.startsWith('/financial-operations/failed-transactions/'),
         },
+        {
+          href: '/financial-operations/commissions',
+          label: 'Commission Ledger',
+          icon: Percent,
+          matchActive: (pathname) =>
+            pathname === '/financial-operations/commissions' ||
+            pathname.startsWith('/financial-operations/commissions/'),
+        },
+        {
+          href: '/financial-operations/gst',
+          label: 'GST & Tax Ledger',
+          icon: Receipt,
+          matchActive: (pathname) =>
+            pathname === '/financial-operations/gst' ||
+            pathname.startsWith('/financial-operations/gst/'),
+        },
       ],
     },
     // 3. Driver Finance
@@ -111,6 +129,14 @@ export const financialOperationsNavGroup: SidebarNavItem = {
           matchActive: (pathname) =>
             pathname === '/financial-operations/settlements/drivers' ||
             pathname.startsWith('/financial-operations/settlements/drivers/'),
+        },
+        {
+          href: '/financial-operations/driver-wallets',
+          label: 'Driver Earnings Wallets',
+          icon: Wallet,
+          matchActive: (pathname) =>
+            pathname === '/financial-operations/driver-wallets' ||
+            pathname.startsWith('/financial-operations/driver-wallets/'),
         },
         {
           href: '/financial-operations/monetization',

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Car, Pencil, ShieldCheck, UserCheck } from 'lucide-react'
+import { Car, Hash, Pencil, ShieldCheck, UserCheck } from 'lucide-react'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { Button } from '@/shared/components/ui/Button'
@@ -16,6 +16,8 @@ import {
   SettingsError,
   SettingsLoading,
   SettingsSectionRail,
+  formatApplicationIdPreview,
+  formatCustomerIdPreview,
   formatDocKeyLabel,
   type OnboardingPreviewDraft,
   type OnboardingPreviewMode,
@@ -27,7 +29,10 @@ import {
   useOnboardingSettings,
   useUpdateOnboardingSettings,
 } from '@/modules/platform/system-settings/hooks'
-import type { OnboardingSettings } from '@/modules/platform/system-settings/types'
+import type {
+  OnboardingSettings,
+  UpdateOnboardingSettingsBody,
+} from '@/modules/platform/system-settings/types'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -50,6 +55,14 @@ function mapOnboardingToForm(data: OnboardingSettings): OnboardingPreviewDraft {
     vehicleRequiredDocuments: data.vehicleRequiredDocuments.value,
     driverDocExpiryWarningDays: data.driverDocExpiryWarningDays.value,
     requireApprovedDocuments: data.requireApprovedDocuments.value,
+    applicationIdPrefix: data.applicationIdPrefix?.value ?? 'DRV',
+    applicationIdFormat: data.applicationIdFormat?.value ?? 'TIMESTAMP_RANDOM',
+    applicationIdSeparator: data.applicationIdSeparator?.value ?? '_',
+    applicationIdSequenceDigits: data.applicationIdSequenceDigits?.value ?? 5,
+    customerIdPrefix: data.customerIdPrefix?.value ?? 'CUST',
+    customerIdFormat: data.customerIdFormat?.value ?? 'TIMESTAMP_RANDOM',
+    customerIdSeparator: data.customerIdSeparator?.value ?? '-',
+    customerIdSequenceDigits: data.customerIdSequenceDigits?.value ?? 5,
   }
 }
 
@@ -102,6 +115,38 @@ function buildOnboardingRows(data: OnboardingSettings): OnboardingSettingRow[] {
       value: `${data.driverDocExpiryWarningDays.value} days`,
       source: src(data.driverDocExpiryWarningDays),
     },
+    // Application ID (SuperAdmin)
+    {
+      id: 'applicationIdFormat',
+      section: 'applicationId',
+      label: 'Application ID Format (SuperAdmin)',
+      description: `Prefix ${data.applicationIdPrefix?.value ?? 'DRV'} · Existing driver IDs remain unchanged`,
+      value:
+        data.applicationIdSample?.value ??
+        formatApplicationIdPreview({
+          applicationIdPrefix: data.applicationIdPrefix?.value ?? 'DRV',
+          applicationIdFormat: data.applicationIdFormat?.value ?? 'TIMESTAMP_RANDOM',
+          applicationIdSeparator: data.applicationIdSeparator?.value ?? '_',
+          applicationIdSequenceDigits: data.applicationIdSequenceDigits?.value ?? 5,
+        }),
+      source: src(data.applicationIdPrefix ?? data.applicationIdFormat),
+    },
+    // Customer ID (SuperAdmin)
+    {
+      id: 'customerIdFormat',
+      section: 'customerId',
+      label: 'Customer ID Format (SuperAdmin)',
+      description: `Prefix ${data.customerIdPrefix?.value ?? 'CUST'} · Existing customer IDs remain unchanged`,
+      value:
+        data.customerIdSample?.value ??
+        formatCustomerIdPreview({
+          customerIdPrefix: data.customerIdPrefix?.value ?? 'CUST',
+          customerIdFormat: data.customerIdFormat?.value ?? 'TIMESTAMP_RANDOM',
+          customerIdSeparator: data.customerIdSeparator?.value ?? '-',
+          customerIdSequenceDigits: data.customerIdSequenceDigits?.value ?? 5,
+        }),
+      source: src(data.customerIdPrefix ?? data.customerIdFormat),
+    },
   ]
 }
 
@@ -111,12 +156,16 @@ const SECTION_ICONS: Record<OnboardingSectionKey, React.ReactNode> = {
   driver: <UserCheck className="w-3.5 h-3.5" />,
   vehicle: <Car className="w-3.5 h-3.5" />,
   compliance: <ShieldCheck className="w-3.5 h-3.5" />,
+  applicationId: <Hash className="w-3.5 h-3.5" />,
+  customerId: <Hash className="w-3.5 h-3.5" />,
 }
 
 const SECTION_LABEL: Record<OnboardingSectionKey, string> = {
   driver: 'Driver KYC',
   vehicle: 'Vehicle Docs',
   compliance: 'Compliance',
+  applicationId: 'Application ID',
+  customerId: 'Customer ID',
 }
 
 const SECTION_TITLE: Record<OnboardingSectionFilter, string> = {
@@ -124,13 +173,19 @@ const SECTION_TITLE: Record<OnboardingSectionFilter, string> = {
   driver: 'Driver KYC Documents',
   vehicle: 'Vehicle Compliance Documents',
   compliance: 'Approval Gate & Expiry Alerts',
+  applicationId: 'Application ID Format (SuperAdmin Only)',
+  customerId: 'Customer ID Format (SuperAdmin Only)',
 }
 
 const SECTION_SUBTITLE: Record<OnboardingSectionFilter, string> = {
-  ALL: 'All onboarding parameters — driver KYC, vehicle documents, approval gate, and expiry alerts.',
+  ALL: 'All onboarding parameters — driver KYC, vehicle documents, approval gate, expiry alerts, Application ID, and Customer ID format.',
   driver: 'Configure mandatory identity, driving licence, and verification document keys for drivers.',
   vehicle: 'Specify registration certificate, insurance, and permit keys required for every vehicle.',
   compliance: 'Enforce strict admin approval before driver activation and configure expiry alert lead times.',
+  applicationId:
+    'SuperAdmin configuration for new driver Application ID prefix and pattern. Existing IDs are never regenerated.',
+  customerId:
+    'SuperAdmin configuration for new customer ID prefix and pattern. Existing Customer IDs are preserved.',
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -142,7 +197,9 @@ export const OnboardingSettingsPage: React.FC = () => {
   const { error } = useToast()
   const { user } = useAuthStore()
 
-  const canWrite = hasPermission(user, 'platform:settings:write')
+  const canWrite = hasPermission(user, 'settings:write')
+  const isSuperAdmin =
+    user?.role === 'system_admin' || (user?.roles?.includes('system_admin') ?? false)
 
   const [activeSection, setActiveSection] = useState<OnboardingSectionFilter>('ALL')
   const [previewMode, setPreviewMode] = useState<OnboardingPreviewMode>('driver')
@@ -151,12 +208,12 @@ export const OnboardingSettingsPage: React.FC = () => {
   const [liveValues, setLiveValues] = useState<OnboardingPreviewDraft | null>(null)
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
-  // Seed live values once data loads
+  // Sync live preview state whenever server data refreshes
   useEffect(() => {
-    if (data && !liveValues) {
+    if (data) {
       setLiveValues(mapOnboardingToForm(data))
     }
-  }, [data, liveValues])
+  }, [data])
 
   const rows = useMemo(() => (data ? buildOnboardingRows(data) : []), [data])
 
@@ -165,28 +222,64 @@ export const OnboardingSettingsPage: React.FC = () => {
     [rows, activeSection],
   )
 
+  const canEditSection = useCallback(
+    (section: OnboardingSectionKey) =>
+      canWrite &&
+      ((section !== 'applicationId' && section !== 'customerId') || isSuperAdmin),
+    [canWrite, isSuperAdmin],
+  )
+
   const openEdit = useCallback(
     (section: OnboardingSectionKey) => {
-      if (!canWrite) return
+      if (!canEditSection(section)) return
       setEditSection(section)
       setEditModalOpen(true)
       setPreviewMode(section === 'vehicle' ? 'vehicle' : 'driver')
     },
-    [canWrite],
+    [canEditSection],
   )
 
   // Wrap mutate in a Promise for modal async onSubmit
   const handleSave = useCallback(
-    (values: OnboardingPreviewDraft): Promise<void> =>
+    (values: OnboardingPreviewDraft, section: OnboardingSectionKey): Promise<void> =>
       new Promise<void>((resolve, reject) => {
-        saveMutate(values, {
+        const payload: UpdateOnboardingSettingsBody =
+          section === 'driver'
+            ? { driverRequiredDocuments: values.driverRequiredDocuments }
+            : section === 'vehicle'
+              ? { vehicleRequiredDocuments: values.vehicleRequiredDocuments }
+              : section === 'compliance'
+                ? {
+                    driverDocExpiryWarningDays: values.driverDocExpiryWarningDays,
+                    requireApprovedDocuments: values.requireApprovedDocuments,
+                  }
+                : section === 'applicationId'
+                  ? {
+                      applicationIdPrefix: values.applicationIdPrefix,
+                      applicationIdFormat: values.applicationIdFormat,
+                      applicationIdSeparator: values.applicationIdSeparator,
+                      applicationIdSequenceDigits: values.applicationIdSequenceDigits,
+                    }
+                  : {
+                      customerIdPrefix: values.customerIdPrefix,
+                      customerIdFormat: values.customerIdFormat,
+                      customerIdSeparator: values.customerIdSeparator,
+                      customerIdSequenceDigits: values.customerIdSequenceDigits,
+                    }
+
+        saveMutate(payload, {
           onSuccess: () => {
             setLiveValues(values)
             setEditModalOpen(false)
             setEditSection(null)
             setSuccessNotice({
               title: 'Onboarding Settings Saved',
-              message: 'Driver KYC, vehicle documentation, and compliance rules were updated.',
+              message:
+                section === 'applicationId'
+                  ? 'New Application ID format saved. Existing driver IDs remain unchanged.'
+                  : section === 'customerId'
+                    ? 'New Customer ID format saved. Existing customer IDs remain unchanged.'
+                    : 'Driver KYC, vehicle documentation, and compliance rules were updated.',
             })
             resolve()
           },
@@ -208,14 +301,14 @@ export const OnboardingSettingsPage: React.FC = () => {
         type="button"
         variant="primary"
         size="sm"
-        disabled={!canWrite}
+        disabled={!canEditSection(targetSection)}
         onClick={() => openEdit(targetSection)}
         icon={<Pencil className="w-3.5 h-3.5" />}
       >
         {activeSection === 'ALL' ? 'Edit Driver KYC' : `Edit ${SECTION_LABEL[activeSection]}`}
       </Button>
     )
-  }, [activeSection, canWrite, data, isError, isLoading, openEdit])
+  }, [activeSection, canEditSection, data, isError, isLoading, openEdit])
   usePlatformPageActions(headerActions)
 
   if (isLoading) return <SettingsLoading />
@@ -226,6 +319,8 @@ export const OnboardingSettingsPage: React.FC = () => {
     { id: 'driver', label: 'Driver KYC', icon: UserCheck },
     { id: 'vehicle', label: 'Vehicle Docs', icon: Car },
     { id: 'compliance', label: 'Approval & Expiry', icon: ShieldCheck },
+    { id: 'applicationId', label: 'Application ID', icon: Hash },
+    { id: 'customerId', label: 'Customer ID', icon: Hash },
   ]
 
   const currentTitle = SECTION_TITLE[activeSection]
@@ -308,11 +403,13 @@ export const OnboardingSettingsPage: React.FC = () => {
             type="button"
             variant="outline"
             size="sm"
-            disabled={!canWrite}
+            disabled={!canEditSection(row.section)}
             onClick={() => openEdit(row.section)}
             icon={<Pencil className="w-3.5 h-3.5" />}
           >
-            Edit
+            {(row.section === 'applicationId' || row.section === 'customerId') && !isSuperAdmin
+              ? 'SuperAdmin Only'
+              : 'Edit'}
           </Button>
         </div>
       ),
@@ -356,6 +453,7 @@ export const OnboardingSettingsPage: React.FC = () => {
                 columns={columns}
                 data={visibleRows}
                 rowIdKey="id"
+                pageSizeOptions={[25, 50]}
                 hideToolbar
                 hidePagination
                 compact
@@ -386,9 +484,9 @@ export const OnboardingSettingsPage: React.FC = () => {
           setEditModalOpen(false)
           setEditSection(null)
         }}
-        onSubmit={async (values) => {
+        onSubmit={async (values, section) => {
           try {
-            await handleSave(values)
+            await handleSave(values, section)
           } catch (err) {
             error(
               'Save failed',

@@ -38,6 +38,8 @@ export function mapBackendCategoryToComplaintCategory(code?: string, name?: stri
   switch (code) {
     case 'DRIVER_COMPLAINT':
       return 'Driver Behaviour'
+    case 'RIDER_BEHAVIOUR':
+      return 'Rider Behaviour'
     case 'RIDE_ISSUE':
       return 'Fare Dispute'
     case 'PAYMENT':
@@ -45,12 +47,21 @@ export function mapBackendCategoryToComplaintCategory(code?: string, name?: stri
       return 'Payment'
     case 'SAFETY':
       return 'Safety'
+    case 'SOS_RELATED':
+      return 'SOS Related'
+    case 'VEHICLE_CONDITION':
+      return 'Vehicle Condition'
     case 'LOST_ITEM':
       return 'Lost Item'
     case 'APP_ISSUE':
       return 'App Issue'
+    case 'OTHER':
+      return 'Other'
     default:
       if (name?.toLowerCase().includes('driver')) return 'Driver Behaviour'
+      if (name?.toLowerCase().includes('rider')) return 'Rider Behaviour'
+      if (name?.toLowerCase().includes('sos')) return 'SOS Related'
+      if (name?.toLowerCase().includes('vehicle')) return 'Vehicle Condition'
       if (name?.toLowerCase().includes('fare') || name?.toLowerCase().includes('ride')) return 'Fare Dispute'
       if (name?.toLowerCase().includes('payment')) return 'Payment'
       if (name?.toLowerCase().includes('safety')) return 'Safety'

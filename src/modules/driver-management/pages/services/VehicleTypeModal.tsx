@@ -20,14 +20,15 @@ import {
   AlertCircle,
   Loader2,
   Trash2,
-  Sparkles,
   Users,
+  Briefcase,
   Navigation,
   Tag,
   Layers,
   Compass,
   ChevronDown,
 } from 'lucide-react'
+import { formatCategoryLabel, normalizeCategoryKey } from './vehicleTypeHelpers'
 
 export interface VehicleTypeFormData {
   id?: string
@@ -55,42 +56,39 @@ interface VehicleTypeModalProps {
   onSuccess: (info?: { isEditing: boolean; name: string }) => void
 }
 
-type RideTypeTab = 'ac' | 'non_ac' | 'other'
-type VehicleModelChoice = 'cab-mini' | 'cab-economy' | 'cab-premium' | 'cab-xl' | 'auto' | 'bike'
 type ImageSourceMode = 'upload' | 'url'
 
-interface VehicleModelConfig {
-  key: VehicleModelChoice
+interface StarterPreset {
+  key: string
   label: string
-  defaultName: string
-  seats: number
+  name: string
   category: string
+  hasAc: boolean
+  badge: string
+  seats: number
+  luggage: number
   icon: string
 }
 
-const AC_MODELS: VehicleModelConfig[] = [
-  { key: 'cab-mini', label: 'Cab Mini', defaultName: 'Cab Mini', seats: 4, category: 'car', icon: 'cab-mini' },
-  { key: 'cab-economy', label: 'Cab Economy', defaultName: 'Cab Economy', seats: 4, category: 'car', icon: 'cab-economy' },
-  { key: 'cab-premium', label: 'Cab Premium', defaultName: 'Cab Premium', seats: 4, category: 'car', icon: 'cab-premium' },
-  { key: 'cab-xl', label: 'Cab XL', defaultName: 'Cab XL', seats: 6, category: 'car', icon: 'cab-xl' },
+const STARTER_PRESETS: StarterPreset[] = [
+  { key: 'cab_mini_ac', label: 'Cab Mini (AC)', name: 'Cab Mini', category: 'car', hasAc: true, badge: 'AC', seats: 4, luggage: 2, icon: 'cab-mini' },
+  { key: 'cab_economy_ac', label: 'Cab Economy (AC)', name: 'Cab Economy', category: 'car', hasAc: true, badge: 'AC', seats: 4, luggage: 2, icon: 'cab-economy' },
+  { key: 'cab_premium_ac', label: 'Cab Premium (AC)', name: 'Cab Premium', category: 'car', hasAc: true, badge: 'AC', seats: 4, luggage: 3, icon: 'cab-premium' },
+  { key: 'cab_xl_ac', label: 'Cab XL (AC)', name: 'Cab XL', category: 'car', hasAc: true, badge: 'AC', seats: 6, luggage: 4, icon: 'cab-xl' },
+  { key: 'cab_mini_non_ac', label: 'Cab Mini (Non-AC)', name: 'Cab Mini', category: 'car', hasAc: false, badge: 'NON AC', seats: 4, luggage: 2, icon: 'cab-mini' },
+  { key: 'cab_economy_non_ac', label: 'Cab Economy (Non-AC)', name: 'Cab Economy', category: 'car', hasAc: false, badge: 'NON AC', seats: 4, luggage: 2, icon: 'cab-economy' },
+  { key: 'auto', label: 'Auto Rickshaw', name: 'Auto', category: 'auto', hasAc: false, badge: '', seats: 3, luggage: 1, icon: 'auto' },
+  { key: 'bike', label: 'Bike / Motorcycle', name: 'Bike', category: 'bike', hasAc: false, badge: '', seats: 1, luggage: 0, icon: 'bike' },
 ]
 
-const NON_AC_MODELS: VehicleModelConfig[] = [
-  { key: 'cab-mini', label: 'Cab Mini', defaultName: 'Cab Mini', seats: 4, category: 'car', icon: 'cab-mini' },
-  { key: 'cab-economy', label: 'Cab Economy', defaultName: 'Cab Economy', seats: 4, category: 'car', icon: 'cab-economy' },
-]
-
-const OTHER_MODELS: VehicleModelConfig[] = [
-  { key: 'auto', label: 'Auto Rickshaw', defaultName: 'Auto', seats: 3, category: 'auto', icon: 'auto' },
-  { key: 'bike', label: 'Motorcycle / Bike', defaultName: 'Bike', seats: 1, category: 'bike', icon: 'bike' },
-]
+const STANDARD_CATEGORIES = ['car', 'auto', 'bike'] as const
 
 const INITIAL_FORM: VehicleTypeFormData = {
   code: '',
-  name: 'Cab Mini',
+  name: '',
   category: 'car',
-  hasAc: true,
-  badge: 'AC',
+  hasAc: false,
+  badge: '',
   description: '',
   imageUrl: '',
   imageFileId: '',
@@ -114,8 +112,8 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
   const [submitting, setSubmitting] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [rideType, setRideType] = useState<RideTypeTab>('ac')
-  const [selectedModel, setSelectedModel] = useState<VehicleModelChoice>('cab-mini')
+  const [selectedPreset, setSelectedPreset] = useState<string>('custom')
+  const [customCategoryMode, setCustomCategoryMode] = useState(false)
   const [imageMode, setImageMode] = useState<ImageSourceMode>('upload')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [mapIconMode, setMapIconMode] = useState<ImageSourceMode>('upload')
@@ -127,43 +125,10 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
 
   useEffect(() => {
     if (vehicleType) {
-      const code = (vehicleType.code || '').toUpperCase()
-      const cat = (vehicleType.category || '').toLowerCase()
-      const icon = (vehicleType.icon || '').toLowerCase()
-      const name = (vehicleType.name || '').toLowerCase()
+      const normalizedCat = normalizeCategoryKey(vehicleType.category)
+      setCustomCategoryMode(!STANDARD_CATEGORIES.includes(normalizedCat as 'car' | 'auto' | 'bike'))
+      setSelectedPreset('custom')
 
-      let resolvedRideType: RideTypeTab = 'ac'
-      let resolvedModel: VehicleModelChoice = 'cab-mini'
-
-      if (code.includes('BIKE') || cat === 'bike' || icon === 'bike' || name.includes('bike')) {
-        resolvedRideType = 'other'
-        resolvedModel = 'bike'
-      } else if (code.includes('AUTO') || cat === 'auto' || icon === 'auto' || name.includes('auto')) {
-        resolvedRideType = 'other'
-        resolvedModel = 'auto'
-      } else if (!vehicleType.hasAc || vehicleType.badge === 'NON AC' || code.includes('NON_AC')) {
-        resolvedRideType = 'non_ac'
-        resolvedModel =
-          code.includes('ECONOMY') || icon.includes('economy') || name.includes('economy')
-            ? 'cab-economy'
-            : 'cab-mini'
-      } else {
-        resolvedRideType = 'ac'
-        if (code.includes('XL') || icon.includes('xl') || name.includes('xl')) {
-          resolvedModel = 'cab-xl'
-        } else if (code.includes('PREMIUM') || icon.includes('premium') || name.includes('premium')) {
-          resolvedModel = 'cab-premium'
-        } else if (code.includes('ECONOMY') || icon.includes('economy') || name.includes('economy')) {
-          resolvedModel = 'cab-economy'
-        } else {
-          resolvedModel = 'cab-mini'
-        }
-      }
-
-      setRideType(resolvedRideType)
-      setSelectedModel(resolvedModel)
-
-      // Set image mode
       if (
         vehicleType.imageUrl &&
         !vehicleType.imageUrl.includes('/files/') &&
@@ -174,49 +139,30 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         setImageMode('upload')
       }
 
-      const isOther = resolvedRideType === 'other'
-      const isBike = resolvedModel === 'bike'
-      const isAuto = resolvedModel === 'auto'
-
-      const existingBadge =
-        vehicleType.badge !== undefined && vehicleType.badge !== null
-          ? vehicleType.badge
-          : resolvedRideType === 'ac'
-          ? 'AC'
-          : resolvedRideType === 'non_ac'
-          ? 'NON AC'
-          : ''
-
       setFormData({
         ...INITIAL_FORM,
         ...vehicleType,
-        name: vehicleType.name || (isBike ? 'Bike' : isAuto ? 'Auto' : 'Cab Mini'),
-        category: isOther ? (isBike ? 'bike' : 'auto') : 'car',
-        hasAc: resolvedRideType === 'ac',
-        badge: existingBadge,
+        code: vehicleType.code || '',
+        name: vehicleType.name || '',
+        category: normalizedCat,
+        hasAc: Boolean(vehicleType.hasAc),
+        badge: vehicleType.badge ?? '',
+        description: vehicleType.description ?? '',
         imageUrl: vehicleType.imageUrl || '',
         imageFileId: vehicleType.imageFileId || '',
-        icon: vehicleType.icon || resolvedModel,
-        passengerCapacity:
-          vehicleType.passengerCapacity ??
-          (isOther ? (isBike ? 1 : 3) : resolvedModel === 'cab-xl' ? 6 : 4),
-        luggageCapacity:
-          vehicleType.luggageCapacity ??
-          (isOther ? (isBike ? 0 : 1) : resolvedModel === 'cab-xl' ? 4 : 2),
+        icon: vehicleType.icon || '',
+        passengerCapacity: vehicleType.passengerCapacity ?? 4,
+        luggageCapacity: vehicleType.luggageCapacity ?? 2,
+        displayOrder: vehicleType.displayOrder ?? servicesCount + 1,
+        isActive: vehicleType.isActive ?? true,
       })
     } else {
-      setRideType('ac')
-      setSelectedModel('cab-mini')
+      setSelectedPreset('custom')
+      setCustomCategoryMode(false)
       setImageMode('upload')
+      setMapIconMode('upload')
       setFormData({
         ...INITIAL_FORM,
-        name: 'Cab Mini',
-        icon: '',
-        badge: 'AC',
-        hasAc: true,
-        category: 'car',
-        passengerCapacity: 4,
-        luggageCapacity: 2,
         displayOrder: servicesCount + 1,
       })
     }
@@ -230,65 +176,24 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
     setFormData((prev) => ({ ...prev, [field]: value }))
   }
 
-  // ───── 1. HANDLE RIDE CATEGORY CHANGE (AC / NON-AC / OTHER) ─────
-  const handleSelectRideType = (type: RideTypeTab) => {
-    setRideType(type)
-    let nextModel: VehicleModelChoice = 'cab-mini'
-    if (type === 'other') {
-      nextModel = 'auto'
-    }
-
-    applyVehicleModel(type, nextModel)
-  }
-
-  // ───── 2. HANDLE VEHICLE MODEL SELECTION ─────
-  const handleSelectVehicleModel = (model: VehicleModelChoice) => {
-    applyVehicleModel(rideType, model)
-  }
-
-  const applyVehicleModel = (categoryTab: RideTypeTab, model: VehicleModelChoice) => {
-    setSelectedModel(model)
-
-    let modelConfig: VehicleModelConfig | undefined
-    if (categoryTab === 'ac') {
-      modelConfig = AC_MODELS.find((m) => m.key === model) || AC_MODELS[0]
-    } else if (categoryTab === 'non_ac') {
-      modelConfig = NON_AC_MODELS.find((m) => m.key === model) || NON_AC_MODELS[0]
-    } else {
-      modelConfig = OTHER_MODELS.find((m) => m.key === model) || OTHER_MODELS[0]
-    }
-
-    const isAc = categoryTab === 'ac'
-    const isNonAc = categoryTab === 'non_ac'
-    const isOther = categoryTab === 'other'
-    const isBike = model === 'bike'
-    const isAuto = model === 'auto'
-
-    const defaultBadgeText = isAc ? 'AC' : isNonAc ? 'NON AC' : ''
-    const defaultName = modelConfig.defaultName
-    const defaultSeats = modelConfig.seats
-    const defaultLuggage = isBike ? 0 : isAuto ? 1 : model === 'cab-xl' ? 4 : 2
-
-    setFormData((prev) => {
-      // If previous badge was one of standard AC/NON AC or empty, auto-update it with category default
-      // Otherwise preserve any custom badge admin typed (e.g. POPULAR, FASTEST, EV)
-      const shouldUpdateBadge =
-        !prev.badge || prev.badge === 'AC' || prev.badge === 'NON AC'
-
-      return {
-        ...prev,
-        name: defaultName,
-        category: isOther ? (isBike ? 'bike' : 'auto') : 'car',
-        hasAc: isAc,
-        badge: shouldUpdateBadge ? defaultBadgeText : prev.badge,
-        icon:
-          prev.icon && (prev.icon.startsWith('/') || prev.icon.startsWith('http'))
-            ? prev.icon
-            : modelConfig.icon,
-        passengerCapacity: defaultSeats,
-        luggageCapacity: defaultLuggage,
-      }
-    })
+  const handleApplyStarterPreset = (presetKey: string) => {
+    setSelectedPreset(presetKey)
+    const preset = STARTER_PRESETS.find((p) => p.key === presetKey)
+    if (!preset) return
+    setCustomCategoryMode(false)
+    setFormData((prev) => ({
+      ...prev,
+      name: preset.name,
+      category: preset.category,
+      hasAc: preset.hasAc,
+      badge: preset.badge,
+      icon:
+        prev.icon && (prev.icon.startsWith('/') || prev.icon.startsWith('http'))
+          ? prev.icon
+          : preset.icon,
+      passengerCapacity: preset.seats,
+      luggageCapacity: preset.luggage,
+    }))
   }
 
   // ───── 3. FILE UPLOAD HANDLER ─────
@@ -352,14 +257,26 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
     if (e) e.preventDefault()
     setError(null)
 
-    if (!formData.name.trim()) {
-      setError('Please provide a service display name (e.g. Cab Mini, Auto, Bike)')
+    if (!formData.name.trim() || formData.name.trim().length < 2) {
+      setError('Please provide a service display name of at least 2 characters.')
       return
     }
 
-    const seats = Number(formData.passengerCapacity) || 1
-    if (seats < 1 || seats > 20) {
-      setError('Seat capacity must be between 1 and 20 passengers.')
+    const normalizedCategory = formData.category.trim().toLowerCase()
+    if (!normalizedCategory) {
+      setError('Please enter or select a valid service category.')
+      return
+    }
+
+    const seats = Number(formData.passengerCapacity)
+    if (Number.isNaN(seats) || seats < 1 || seats > 50) {
+      setError('Seat capacity must be between 1 and 50 passengers.')
+      return
+    }
+
+    const luggage = Number(formData.luggageCapacity ?? 0)
+    if (Number.isNaN(luggage) || luggage < 0 || luggage > 50) {
+      setError('Luggage capacity must be between 0 and 50 bags.')
       return
     }
 
@@ -370,26 +287,26 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
     setConfirmOpen(false)
     setError(null)
     const seats = Number(formData.passengerCapacity) || 1
+    const luggage = Math.max(0, Math.min(50, Number(formData.luggageCapacity ?? 0)))
+    const cleanCategory = normalizeCategoryKey(formData.category)
 
     setSubmitting(true)
     try {
-      // Auto-generate uppercase service code if new
       let resolvedCode = formData.code.trim().toUpperCase()
       if (!resolvedCode) {
         let base = formData.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_')
         if (!base) {
-          base = rideType === 'other' ? selectedModel.toUpperCase() : 'SERVICE'
+          base = cleanCategory.toUpperCase().replace(/[^A-Z0-9]+/g, '_') || 'SERVICE'
         }
 
-        if (rideType === 'ac' && !base.endsWith('_AC')) {
+        if (formData.hasAc && !base.endsWith('_AC')) {
           resolvedCode = `${base}_AC`
-        } else if (rideType === 'non_ac' && !base.endsWith('_NON_AC')) {
+        } else if (!formData.hasAc && cleanCategory === 'car' && !base.endsWith('_NON_AC')) {
           resolvedCode = `${base}_NON_AC`
         } else {
           resolvedCode = base
         }
 
-        // Guarantee uniqueness against existing codes
         if (existingCodes.includes(resolvedCode)) {
           let counter = 2
           while (existingCodes.includes(`${resolvedCode}_${counter}`)) {
@@ -399,23 +316,19 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         }
       }
 
-      // Explicit badge from form input (trimmed, or null if empty)
       const cleanBadge = formData.badge?.trim() ? formData.badge.trim() : null
-
-      const isBike = rideType === 'other' ? selectedModel === 'bike' : formData.category === 'bike'
-      const isAuto = rideType === 'other' ? selectedModel === 'auto' : formData.category === 'auto'
 
       const basePayload = {
         name: formData.name.trim(),
-        category: isBike ? 'bike' : isAuto ? 'auto' : 'car',
-        hasAc: rideType === 'ac',
+        category: cleanCategory,
+        hasAc: Boolean(formData.hasAc),
         badge: cleanBadge,
-        description: formData.description?.trim() || null,
+        description: formData.description?.trim() ? formData.description.trim() : null,
         imageUrl: formData.imageUrl?.trim() || null,
         imageFileId: formData.imageFileId?.trim() || null,
-        icon: formData.icon || selectedModel || (rideType === 'other' ? 'auto' : 'cab-mini'),
+        icon: formData.icon?.trim() || cleanCategory,
         passengerCapacity: seats,
-        luggageCapacity: isBike ? 0 : isAuto ? 1 : seats >= 6 ? 4 : 2,
+        luggageCapacity: luggage,
         displayOrder: Number(formData.displayOrder) || servicesCount + 1,
         isActive: formData.isActive,
       }
@@ -484,12 +397,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
     return `${apiHost}${clean}`
   }, [formData.icon, isCustomMapIcon])
 
-  // Get active vehicle models list based on current ride tab
-  const currentVehicleModels = useMemo(() => {
-    if (rideType === 'ac') return AC_MODELS
-    if (rideType === 'non_ac') return NON_AC_MODELS
-    return OTHER_MODELS
-  }, [rideType])
+  const currentCategoryLabel = formatCategoryLabel(formData.category)
 
   return (
     <>
@@ -499,39 +407,24 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
       title={isEditing ? `Edit Fleet Service: ${formData.name || formData.code}` : 'Add New Fleet Service'}
       size="xl"
       footer={
-        <div className="flex items-center justify-between w-full">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {formData.badge?.trim() ? (
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <Tag className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-                Badge active:{' '}
-                <strong className="text-slate-800 dark:text-slate-200">
-                  {formData.badge.trim()}
-                </strong>
-              </span>
-            ) : (
-              <span>No badge (standard plain card)</span>
-            )}
-          </div>
-          <div className="flex items-center gap-2.5">
-            <Button variant="outline" size="md" onClick={onClose} disabled={submitting}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              onClick={() => validateAndOpenConfirm()}
-              loading={submitting}
-              icon={isEditing ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            >
-              {isEditing ? 'Save Changes' : 'Create Service'}
-            </Button>
-          </div>
+        <div className="flex items-center justify-end w-full gap-2.5">
+          <Button variant="outline" size="md" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            onClick={() => validateAndOpenConfirm()}
+            loading={submitting}
+            icon={isEditing ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          >
+            {isEditing ? 'Save Changes' : 'Create Service'}
+          </Button>
         </div>
       }
     >
-      <form onSubmit={validateAndOpenConfirm} className="space-y-5 py-2">
+      <form onSubmit={validateAndOpenConfirm} className="space-y-4 py-1">
         {error && (
           <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-900">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -539,44 +432,44 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
           </div>
         )}
 
-        {/* ───── EXACT FIGMA 2x4 LIVE PREVIEW CARD (PURE NAVY TEXT AS DESIGNED) ───── */}
-        <div className="flex items-center justify-between p-5 bg-gradient-to-r from-slate-50 via-blue-50/30 to-slate-50 dark:from-slate-900/80 dark:via-blue-950/20 dark:to-slate-900/80 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
-              <Sparkles className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400 shrink-0" />
-              <span>Customer App Card Preview</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100/80 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-semibold">
-                Live 74×61 Figma Replica
+        {/* ───── SERVICE PREVIEW STRIP ───── */}
+        <div className="flex items-center justify-between gap-4 px-4 py-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-[#1F2B6D] dark:text-white truncate">
+                {formData.name || 'New Service Preview'}
               </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {rideType === 'ac'
-                ? 'AC Ride (Air Conditioned)'
-                : rideType === 'non_ac'
-                ? 'Non-AC Ride (Economical)'
-                : `Other: ${selectedModel === 'bike' ? 'Motorcycle / Bike' : 'Auto Rickshaw'}`}
-              {' • '}
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                {formData.passengerCapacity} {formData.passengerCapacity === 1 ? 'seat' : 'seats'}
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full',
+                  formData.isActive
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                )}
+              >
+                {formData.isActive ? 'Active' : 'Inactive'}
               </span>
               {formData.badge?.trim() ? (
-                <>
-                  {' • '}
-                  <span className="font-bold text-[#1F2B6D] dark:text-blue-300">
-                    Badge: {formData.badge.trim()}
-                  </span>
-                </>
+                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#1F2B6D]/10 text-[#1F2B6D] dark:bg-blue-950/60 dark:text-blue-300">
+                  {formData.badge.trim()}
+                </span>
               ) : null}
-            </p>
-            <p className="text-[10.5px] text-slate-400 dark:text-slate-500">
-              Updates in real-time as you edit the service name, badge, and images below.
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {currentCategoryLabel} • {formData.hasAc ? 'AC' : 'Non-AC'} •{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                {formData.passengerCapacity} {formData.passengerCapacity === 1 ? 'seat' : 'seats'}
+              </span>{' '}
+              •{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                {formData.luggageCapacity ?? 0}{' '}
+                {(formData.luggageCapacity ?? 0) === 1 ? 'bag' : 'bags'}
+              </span>
             </p>
           </div>
 
-          {/* Exact Figma Spec Card: 74x61 Mask group, rounded-xl, #F4F6FB bg, #D4DAE9 border */}
           <div className="flex flex-col items-center w-[78px] shrink-0">
-            <div className="relative w-[74px] h-[61px] rounded-xl border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-800 overflow-hidden flex items-center justify-center shadow-xs">
-              {/* Plain Navy Text Badge (#233464, exactly as in Figma design) */}
+            <div className="relative w-[74px] h-[61px] rounded-xl border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-800 overflow-hidden flex items-center justify-center">
               {formData.badge?.trim() ? (
                 <span className="absolute top-1.5 right-2 font-semibold text-[8.5px] text-[#233464] dark:text-[#93C5FD] tracking-tight select-none z-10 leading-none">
                   {formData.badge.trim()}
@@ -600,255 +493,225 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                 </div>
               )}
             </div>
-
-            <span className="mt-1.5 text-[11px] font-medium leading-none tracking-normal text-[#1E2756] dark:text-slate-100 text-center truncate w-full">
-              {formData.name || 'Service Name'}
-            </span>
           </div>
         </div>
 
-        {/* ───── 1. RIDE CATEGORY TABS & VEHICLE MODEL PRESET DROPDOWN ───── */}
-        <div className="p-5 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-              1. Ride Category & Vehicle Type *
-            </label>
-            <span className="text-[10.5px] text-slate-400 font-medium">
-              Select category to prefill recommended specs
+        {/* ───── CLASSIFICATION & CLIMATE ───── */}
+        <div className="p-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3.5">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5" />
+              Classification
             </span>
-          </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            {/* AC Ride */}
-            <button
-              type="button"
-              onClick={() => handleSelectRideType('ac')}
-              className={cn(
-                'p-3.5 rounded-xl border text-center transition flex flex-col items-center justify-center gap-1.5',
-                rideType === 'ac'
-                  ? 'border-[#1F2B6D] bg-[#1F2B6D]/5 text-[#1F2B6D] dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-300 font-bold shadow-xs ring-1 ring-[#1F2B6D]/20'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
-              )}
-            >
-              <div className="flex items-center gap-1.5 text-xs font-bold">
-                <Snowflake className="w-4 h-4 text-blue-500" />
-                <span>AC Ride</span>
+            {!isEditing && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="starter-preset-select"
+                  className="text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+                >
+                  Quick Template
+                </label>
+                <div className="relative">
+                  <select
+                    id="starter-preset-select"
+                    value={selectedPreset}
+                    onChange={(e) => handleApplyStarterPreset(e.target.value)}
+                    className="h-8 pl-2.5 pr-7 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                  >
+                    <option value="custom">Blank / Custom</option>
+                    {STARTER_PRESETS.map((preset) => (
+                      <option key={preset.key} value={preset.key}>
+                        {preset.label} ({preset.seats}s, {preset.luggage}b)
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
-              <span className="text-[10.5px] text-slate-400">Air Conditioned Cab</span>
-            </button>
-
-            {/* Non-AC Ride */}
-            <button
-              type="button"
-              onClick={() => handleSelectRideType('non_ac')}
-              className={cn(
-                'p-3.5 rounded-xl border text-center transition flex flex-col items-center justify-center gap-1.5',
-                rideType === 'non_ac'
-                  ? 'border-[#1F2B6D] bg-[#1F2B6D]/5 text-[#1F2B6D] dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-300 font-bold shadow-xs ring-1 ring-[#1F2B6D]/20'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
-              )}
-            >
-              <div className="flex items-center gap-1.5 text-xs font-bold">
-                <Wind className="w-4 h-4 text-slate-500" />
-                <span>Non-AC Ride</span>
-              </div>
-              <span className="text-[10.5px] text-slate-400">Economical Cab</span>
-            </button>
-
-            {/* Other (Auto / Bike) */}
-            <button
-              type="button"
-              onClick={() => handleSelectRideType('other')}
-              className={cn(
-                'p-3.5 rounded-xl border text-center transition flex flex-col items-center justify-center gap-1.5',
-                rideType === 'other'
-                  ? 'border-[#1F2B6D] bg-[#1F2B6D]/5 text-[#1F2B6D] dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-300 font-bold shadow-xs ring-1 ring-[#1F2B6D]/20'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
-              )}
-            >
-              <div className="flex items-center gap-1.5 text-xs font-bold">
-                <Bike className="w-4 h-4 text-emerald-600" />
-                <span>Other Ride</span>
-              </div>
-              <span className="text-[10.5px] text-slate-400">Auto & Bike</span>
-            </button>
+            )}
           </div>
 
-          {/* ───── MODEL TEMPLATE DROPDOWN (CLEAN 1-ROW REPLACEMENT FOR WRAPPED BUTTONS) ───── */}
-          <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 space-y-2 shadow-2xs">
-            <div className="flex items-center justify-between px-0.5">
-              <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Car className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-                Select Model Preset Template:
-              </label>
-              <span className="text-[10.5px] text-slate-400 font-medium">
-                Auto-configures name, seats, and badge
-              </span>
-            </div>
-
-            <div className="relative">
-              <select
-                value={selectedModel}
-                onChange={(e) => handleSelectVehicleModel(e.target.value as VehicleModelChoice)}
-                className="w-full h-11 pl-3.5 pr-10 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-slate-50/80 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
-              >
-                {currentVehicleModels.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    {item.label} — {item.seats} {item.seats === 1 ? 'seat' : 'seats'} ({rideType === 'ac' ? 'Air Conditioned' : rideType === 'non_ac' ? 'Economical' : item.category === 'bike' ? 'Two-Wheeler' : 'Auto Rickshaw'})
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-            </div>
-          </div>
-        </div>
-
-        {/* ───── 2. SERVICE DETAILS & BADGE CONFIGURATION (SPACIOUS EXECUTIVE 2x2) ───── */}
-        <div className="p-5 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-              2. Service Details & Card Badge *
-            </label>
-            <span className="text-[10.5px] text-slate-400 font-medium">
-              Visible on home screen cards & booking options
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* 1. Display Name */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label
+                htmlFor="service-category-select"
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Service Category *
+              </label>
+              <div className="relative">
+                <select
+                  id="service-category-select"
+                  value={
+                    !customCategoryMode &&
+                    STANDARD_CATEGORIES.includes(
+                      normalizeCategoryKey(formData.category) as 'car' | 'auto' | 'bike',
+                    )
+                      ? normalizeCategoryKey(formData.category)
+                      : '__custom__'
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (val === '__custom__') {
+                      setCustomCategoryMode(true)
+                      if (
+                        STANDARD_CATEGORIES.includes(
+                          normalizeCategoryKey(formData.category) as 'car' | 'auto' | 'bike',
+                        )
+                      ) {
+                        handleChange('category', '')
+                      }
+                    } else {
+                      setCustomCategoryMode(false)
+                      handleChange('category', val)
+                    }
+                  }}
+                  className="w-full h-10 pl-3 pr-9 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
+                >
+                  <option value="car">Cab / Car (car)</option>
+                  <option value="auto">Auto (auto)</option>
+                  <option value="bike">Bike (bike)</option>
+                  <option value="__custom__">Custom Category...</option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {(customCategoryMode ||
+                !STANDARD_CATEGORIES.includes(
+                  normalizeCategoryKey(formData.category) as 'car' | 'auto' | 'bike',
+                )) && (
+                <input
+                  type="text"
+                  aria-label="Custom category key"
+                  value={formData.category}
+                  onChange={(e) =>
+                    handleChange('category', e.target.value.toLowerCase().replace(/\s+/g, '_'))
+                  }
+                  placeholder="e.g. carpool, ev, suv"
+                  className="mt-2 w-full h-9 px-3 text-xs font-mono lowercase bg-white dark:bg-slate-900 border border-[#1F2B6D]/40 dark:border-blue-500 rounded-lg focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                />
+              )}
+            </div>
+
+            <div>
+              <span className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Air Conditioning
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleChange('hasAc', true)}
+                  className={cn(
+                    'h-10 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer',
+                    formData.hasAc
+                      ? 'border-[#1F2B6D] bg-[#1F2B6D]/10 text-[#1F2B6D] dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-300'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400',
+                  )}
+                >
+                  <Snowflake className="w-3.5 h-3.5 text-blue-500" />
+                  AC Ride
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChange('hasAc', false)}
+                  className={cn(
+                    'h-10 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer',
+                    !formData.hasAc
+                      ? 'border-[#1F2B6D] bg-[#1F2B6D]/10 text-[#1F2B6D] dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-300'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400',
+                  )}
+                >
+                  <Wind className="w-3.5 h-3.5 text-slate-500" />
+                  Non-AC
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ───── SERVICE DETAILS & CAPACITIES ───── */}
+        <div className="p-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+          <span className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
+            <Tag className="w-3.5 h-3.5" />
+            Service Details &amp; Capacities
+          </span>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Display Name */}
+            <div>
+              <label
+                htmlFor="service-display-name"
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
                 Display Name *
               </label>
               <input
+                id="service-display-name"
                 type="text"
                 required
                 value={formData.name}
                 onChange={(e) => handleChange('name', e.target.value)}
                 placeholder="e.g. Auto, Cab Mini, Bike"
-                className="w-full h-11 px-3.5 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
+                className="w-full h-10 px-3 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
               />
-              <span className="text-[10.5px] text-slate-400 mt-1 block">
-                Shown to riders under the card and in the booking selector
-              </span>
             </div>
 
-            {/* 2. Service Code */}
+            {/* Service Code */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                <label
+                  htmlFor="service-code-input"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300"
+                >
                   Service Code
                 </label>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">
-                  Auto-generated if blank
+                <span className="text-[10px] text-slate-400 font-medium">
+                  {isEditing ? 'Immutable' : 'Auto-generated if blank'}
                 </span>
               </div>
               <input
+                id="service-code-input"
                 type="text"
                 value={formData.code}
+                disabled={isEditing}
                 onChange={(e) =>
                   handleChange('code', e.target.value.toUpperCase().replace(/\s+/g, '_'))
                 }
                 placeholder="e.g. CAB_MINI_AC"
-                className="w-full h-11 px-3.5 text-xs font-mono uppercase tracking-wider text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
+                className="w-full h-10 px-3 text-xs font-mono uppercase tracking-wider text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition disabled:opacity-60"
               />
-              <span className="text-[10.5px] text-slate-400 mt-1 block">
-                Unique system identifier used for pricing, dispatch & analytics
-              </span>
             </div>
 
-            {/* 3. Card Badge Dropdown (Full Width, zero clipping) */}
-            <div>
+            {/* Service Description */}
+            <div className="md:col-span-2">
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Card Badge (Top-Right)
-                </label>
-                <span className="text-[10px] text-slate-400 font-medium">
-                  {formData.badge?.trim() ? `Active: "${formData.badge.trim()}"` : 'Optional'}
-                </span>
-              </div>
-
-              <div className="relative">
-                <select
-                  value={
-                    ['', 'NON AC', 'AC', 'POPULAR', 'FASTEST', 'EV', 'ECO'].includes(
-                      (formData.badge || '').trim().toUpperCase()
-                    )
-                      ? (formData.badge || '').trim().toUpperCase()
-                      : 'CUSTOM'
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value
-                    if (val === 'CUSTOM') {
-                      if (
-                        !formData.badge ||
-                        ['', 'NON AC', 'AC', 'POPULAR', 'FASTEST', 'EV', 'ECO'].includes(
-                          formData.badge.trim().toUpperCase()
-                        )
-                      ) {
-                        handleChange('badge', 'SPECIAL')
-                      }
-                    } else {
-                      handleChange('badge', val)
-                    }
-                  }}
-                  className="w-full h-11 pl-3.5 pr-10 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
+                <label
+                  htmlFor="service-description-input"
+                  className="block text-xs font-bold text-slate-700 dark:text-slate-300"
                 >
-                  <option value="">None (Plain Card — No Badge)</option>
-                  <option value="NON AC">NON AC (Economical Fare)</option>
-                  <option value="AC">AC (Air Conditioned)</option>
-                  <option value="POPULAR">POPULAR (Trending Choice)</option>
-                  <option value="FASTEST">FASTEST (Quick Dispatch)</option>
-                  <option value="EV">EV (Electric Vehicle)</option>
-                  <option value="ECO">ECO (Budget Friendly)</option>
-                  <option value="CUSTOM">Custom Badge...</option>
-                </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-              </div>
-
-              {/* Dedicated Custom Badge Field (Revealed when Custom selected) */}
-              {(!['', 'NON AC', 'AC', 'POPULAR', 'FASTEST', 'EV', 'ECO'].includes(
-                (formData.badge || '').trim().toUpperCase()
-              ) || formData.badge === 'CUSTOM') && (
-                <div className="relative mt-2">
-                  <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={formData.badge === 'CUSTOM' ? '' : formData.badge}
-                    onChange={(e) => handleChange('badge', e.target.value.toUpperCase())}
-                    placeholder="Type custom badge (e.g. PREMIUM, AIRPORT, VIP)"
-                    maxLength={20}
-                    className="w-full h-10 pl-9 pr-14 text-xs font-bold tracking-wide uppercase bg-white dark:bg-slate-900 border border-blue-400 dark:border-blue-600 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
-                  />
-                  {formData.badge && (
-                    <button
-                      type="button"
-                      onClick={() => handleChange('badge', '')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <span className="text-[10.5px] text-slate-400 mt-1 block">
-                Select preset badge or choose Custom to type your own text
-              </span>
-            </div>
-
-            {/* 4. Seat Capacity Dropdown (Full Width, zero clipping) */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Seat Capacity *
+                  Service Description
                 </label>
                 <span className="text-[10px] text-slate-400 font-medium">
-                  {formData.passengerCapacity} {formData.passengerCapacity === 1 ? 'passenger' : 'passengers'}
+                  {(formData.description || '').length}/500
                 </span>
               </div>
+              <textarea
+                id="service-description-input"
+                rows={2}
+                maxLength={500}
+                value={formData.description || ''}
+                onChange={(e) => handleChange('description', e.target.value)}
+                placeholder="Short description of this fleet tier..."
+                className="w-full px-3 py-2 text-xs text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition resize-none"
+              />
+            </div>
+
+            {/* Seat Capacity */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Seat Capacity *
+              </label>
 
               <div className="relative">
                 <select
@@ -867,21 +730,20 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                       handleChange('passengerCapacity', Number(val))
                     }
                   }}
-                  className="w-full h-11 pl-3.5 pr-10 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
+                  className="w-full h-10 pl-3 pr-9 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
                 >
-                  <option value={1}>1 Passenger Seat (Bike / Two-Wheeler)</option>
-                  <option value={2}>2 Passenger Seats (Mini Coupe)</option>
-                  <option value={3}>3 Passenger Seats (Auto Rickshaw)</option>
-                  <option value={4}>4 Passenger Seats (Standard Cab / Sedan)</option>
-                  <option value={5}>5 Passenger Seats (Compact SUV)</option>
-                  <option value={6}>6 Passenger Seats (Cab XL / 6-Seater SUV)</option>
-                  <option value={7}>7 Passenger Seats (Large MUV / Innova / Ertiga)</option>
-                  <option value="custom">Custom Seat Capacity...</option>
+                  <option value={1}>1 Seat (Bike / Two-Wheeler)</option>
+                  <option value={2}>2 Seats (Mini Coupe)</option>
+                  <option value={3}>3 Seats (Auto Rickshaw)</option>
+                  <option value={4}>4 Seats (Standard Cab)</option>
+                  <option value={5}>5 Seats (Compact SUV)</option>
+                  <option value={6}>6 Seats (Cab XL / SUV)</option>
+                  <option value={7}>7 Seats (Large MUV)</option>
+                  <option value="custom">Custom Count...</option>
                 </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
 
-              {/* Dedicated Custom Stepper (Revealed when Custom / >7 seats) */}
               {(![1, 2, 3, 4, 5, 6, 7].includes(formData.passengerCapacity) ||
                 formData.passengerCapacity > 7) && (
                 <div className="flex items-center gap-2 mt-2">
@@ -890,18 +752,18 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                     onClick={() =>
                       handleChange(
                         'passengerCapacity',
-                        Math.max(1, (formData.passengerCapacity || 1) - 1)
+                        Math.max(1, (formData.passengerCapacity || 1) - 1),
                       )
                     }
                     disabled={formData.passengerCapacity <= 1}
-                    className="w-10 h-10 rounded-xl border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                    className="w-9 h-9 rounded-lg border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none shrink-0"
                     title="Decrease seats"
                   >
-                    <Minus className="w-4 h-4" />
+                    <Minus className="w-3.5 h-3.5" />
                   </button>
 
                   <div className="relative flex-1">
-                    <Users className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Users className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="number"
                       min={1}
@@ -911,10 +773,10 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                       onChange={(e) =>
                         handleChange(
                           'passengerCapacity',
-                          Math.max(1, Math.min(50, parseInt(e.target.value) || 1))
+                          Math.max(1, Math.min(50, parseInt(e.target.value) || 1)),
                         )
                       }
-                      className="w-full h-10 pl-9 pr-3 text-sm font-bold text-center bg-white dark:bg-slate-900 border border-blue-400 dark:border-blue-600 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                      className="w-full h-9 pl-8 pr-2 text-sm font-bold text-center bg-white dark:bg-slate-900 border border-[#1F2B6D]/40 dark:border-blue-500 rounded-lg focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
                     />
                   </div>
 
@@ -923,143 +785,277 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                     onClick={() =>
                       handleChange(
                         'passengerCapacity',
-                        Math.min(50, (formData.passengerCapacity || 1) + 1)
+                        Math.min(50, (formData.passengerCapacity || 1) + 1),
                       )
                     }
                     disabled={formData.passengerCapacity >= 50}
-                    className="w-10 h-10 rounded-xl border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                    className="w-9 h-9 rounded-lg border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none shrink-0"
                     title="Increase seats"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
-
-              <span className="text-[10.5px] text-slate-400 mt-1 block">
-                Select standard vehicle seating or customize passenger count
-              </span>
             </div>
-          </div>
-        </div>
 
-        {/* ───── 3. VEHICLE CARD IMAGE (FIGMA 74x61 CONTAINER) ───── */}
-        <div className="p-5 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3.5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <Car className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-              3. Customer App Card Image
-            </label>
-
-            {/* Mode Switcher Tabs */}
-            <div className="flex bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setImageMode('upload')}
-                className={cn(
-                  'px-3 py-1 rounded-md transition flex items-center gap-1.5',
-                  imageMode === 'upload'
-                    ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                )}
+            {/* Luggage Capacity */}
+            <div>
+              <label
+                htmlFor="luggage-capacity-input"
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
               >
-                <Upload className="w-3.5 h-3.5" />
-                Upload File
-              </button>
-              <button
-                type="button"
-                onClick={() => setImageMode('url')}
-                className={cn(
-                  'px-3 py-1 rounded-md transition flex items-center gap-1.5',
-                  imageMode === 'url'
-                    ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                )}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                Direct URL
-              </button>
-            </div>
-          </div>
+                Luggage Capacity (Bags) *
+              </label>
 
-          {/* TAB 1: UPLOAD FILE */}
-          {imageMode === 'upload' && (
-            <div className="pt-1">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={handleFileChange}
-              />
-
-              {formData.imageFileId || formData.imageUrl ? (
-                <div className="flex items-center justify-between p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-10 rounded-lg border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-800 overflow-hidden flex items-center justify-center">
-                      <img
-                        src={previewIconSrc}
-                        alt="Uploaded preview"
-                        className="w-full h-full object-contain p-0.5"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
-                        Custom Image Attached
-                      </span>
-                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
-                        <Check className="w-3 h-3" /> Ready for customer app display
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={uploading}
-                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
-                    >
-                      {uploading ? 'Uploading...' : 'Replace'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearImage}
-                      className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
-                      title="Remove image"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center p-6 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#1F2B6D] dark:hover:border-blue-400 rounded-xl cursor-pointer transition text-center"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleChange(
+                      'luggageCapacity',
+                      Math.max(0, (formData.luggageCapacity ?? 0) - 1),
+                    )
+                  }
+                  disabled={(formData.luggageCapacity ?? 0) <= 0}
+                  aria-label="Decrease luggage capacity"
+                  className="w-10 h-10 rounded-xl border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none shrink-0"
                 >
-                  {uploading ? (
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#1F2B6D]">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Uploading to secure storage...</span>
-                    </div>
-                  ) : (
-                    <>
-                      <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                        Click to upload vehicle image
-                      </span>
-                      <span className="text-[10px] text-slate-400 mt-1">
-                        PNG, JPG, or WebP (transparent background recommended for clean card integration)
-                      </span>
-                    </>
+                  <Minus className="w-4 h-4" />
+                </button>
+
+                <div className="relative flex-1">
+                  <Briefcase className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="luggage-capacity-input"
+                    type="number"
+                    min={0}
+                    max={50}
+                    required
+                    value={formData.luggageCapacity ?? 0}
+                    onChange={(e) => {
+                      const raw = parseInt(e.target.value, 10)
+                      handleChange(
+                        'luggageCapacity',
+                        Number.isNaN(raw) ? 0 : Math.max(0, Math.min(50, raw)),
+                      )
+                    }}
+                    className="w-full h-10 pl-9 pr-3 text-sm font-bold text-center bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleChange(
+                      'luggageCapacity',
+                      Math.min(50, (formData.luggageCapacity ?? 0) + 1),
+                    )
+                  }
+                  disabled={(formData.luggageCapacity ?? 0) >= 50}
+                  aria-label="Increase luggage capacity"
+                  className="w-10 h-10 rounded-xl border border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Card Badge */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Card Badge (Optional)
+              </label>
+
+              <div className="relative">
+                <select
+                  value={
+                    ['', 'NON AC', 'AC', 'POPULAR', 'FASTEST', 'EV', 'ECO'].includes(
+                      (formData.badge || '').trim().toUpperCase(),
+                    )
+                      ? (formData.badge || '').trim().toUpperCase()
+                      : 'CUSTOM'
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (val === 'CUSTOM') {
+                      if (
+                        !formData.badge ||
+                        ['', 'NON AC', 'AC', 'POPULAR', 'FASTEST', 'EV', 'ECO'].includes(
+                          formData.badge.trim().toUpperCase(),
+                        )
+                      ) {
+                        handleChange('badge', 'SPECIAL')
+                      }
+                    } else {
+                      handleChange('badge', val)
+                    }
+                  }}
+                  className="w-full h-10 pl-3 pr-9 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl appearance-none cursor-pointer focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] transition"
+                >
+                  <option value="">None</option>
+                  <option value="NON AC">NON AC</option>
+                  <option value="AC">AC</option>
+                  <option value="POPULAR">POPULAR</option>
+                  <option value="FASTEST">FASTEST</option>
+                  <option value="EV">EV</option>
+                  <option value="ECO">ECO</option>
+                  <option value="CUSTOM">Custom Badge...</option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {(!['', 'NON AC', 'AC', 'POPULAR', 'FASTEST', 'EV', 'ECO'].includes(
+                (formData.badge || '').trim().toUpperCase(),
+              ) || formData.badge === 'CUSTOM') && (
+                <div className="relative mt-2">
+                  <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={formData.badge === 'CUSTOM' ? '' : formData.badge}
+                    onChange={(e) => handleChange('badge', e.target.value.toUpperCase())}
+                    placeholder="e.g. PREMIUM, VIP"
+                    maxLength={20}
+                    className="w-full h-9 pl-9 pr-14 text-xs font-bold tracking-wide uppercase bg-white dark:bg-slate-900 border border-[#1F2B6D]/40 dark:border-blue-500 rounded-lg focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                  />
+                  {formData.badge && (
+                    <button
+                      type="button"
+                      onClick={() => handleChange('badge', '')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800"
+                    >
+                      Clear
+                    </button>
                   )}
                 </div>
               )}
             </div>
-          )}
 
-          {/* TAB 2: DIRECT IMAGE URL */}
-          {imageMode === 'url' && (
-            <div className="pt-1 space-y-1.5">
+            {/* Active Status */}
+            <div className="flex items-center justify-between px-3.5 py-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 self-end h-10">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                Active Status
+              </span>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.isActive}
+                  onChange={(e) => handleChange('isActive', e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* ───── MEDIA ASSETS (SIDE-BY-SIDE) ───── */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Service Image */}
+          <div className="p-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Car className="w-3.5 h-3.5" />
+                Service Image
+              </span>
+              <div className="flex bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setImageMode('upload')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md transition flex items-center gap-1',
+                    imageMode === 'upload'
+                      ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900',
+                  )}
+                >
+                  <Upload className="w-3 h-3" />
+                  Upload
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImageMode('url')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md transition flex items-center gap-1',
+                    imageMode === 'url'
+                      ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900',
+                  )}
+                >
+                  <Link2 className="w-3 h-3" />
+                  URL
+                </button>
+              </div>
+            </div>
+
+            {imageMode === 'upload' ? (
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={handleFileChange}
+                />
+
+                {formData.imageFileId || formData.imageUrl ? (
+                  <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-11 h-9 rounded-lg border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
+                        <img
+                          src={previewIconSrc || ''}
+                          alt="Uploaded preview"
+                          className="w-full h-full object-contain p-0.5"
+                        />
+                      </div>
+                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                        Image attached
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={uploading}
+                        className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
+                      >
+                        {uploading ? 'Uploading...' : 'Replace'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearImage}
+                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                        title="Remove image"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex flex-col items-center justify-center p-4 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#1F2B6D] dark:hover:border-blue-400 rounded-xl cursor-pointer transition text-center"
+                  >
+                    {uploading ? (
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#1F2B6D]">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Uploading...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 text-slate-400 mb-1" />
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          Upload vehicle image
+                        </span>
+                        <span className="text-[10.5px] text-slate-400 mt-0.5">
+                          PNG, JPG, or WebP
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
               <input
                 type="text"
                 value={formData.imageUrl}
@@ -1071,185 +1067,126 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                   }
                 }}
                 placeholder="https://images.your-cdn.com/vehicles/cab-mini.png"
-                className="w-full px-3.5 py-2.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                className="w-full h-10 px-3 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
               />
-              <span className="text-[10px] text-slate-400 block">
-                Paste any cloud image URL. Card preview updates immediately above.
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* ───── 4. MAP TOP-VIEW MARKER ICON (FOR LIVE TRACKING & NEARBY MAPS) ───── */}
-        <div className="p-5 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3.5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <Compass className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-                  4. Live Map Top-View Marker Icon
-                </label>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 font-semibold">
-                  Optional
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                2D top-down view facing North (0°) with transparent background for live driver map tracking
-              </p>
-            </div>
-
-            {/* Mode Switcher Tabs */}
-            <div className="flex bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setMapIconMode('upload')}
-                className={cn(
-                  'px-3 py-1 rounded-md transition flex items-center gap-1.5',
-                  mapIconMode === 'upload'
-                    ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                )}
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Upload
-              </button>
-              <button
-                type="button"
-                onClick={() => setMapIconMode('url')}
-                className={cn(
-                  'px-3 py-1 rounded-md transition flex items-center gap-1.5',
-                  mapIconMode === 'url'
-                    ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                )}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                URL
-              </button>
-            </div>
+            )}
           </div>
 
-          {mapIconMode === 'upload' ? (
-            <div className="pt-1">
-              <input
-                ref={mapFileInputRef}
-                type="file"
-                accept="image/png,image/webp,image/svg+xml"
-                className="hidden"
-                onChange={handleMapIconFileChange}
-              />
-
-              {isCustomMapIcon ? (
-                <div className="flex items-center justify-between p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs">
-                  <div className="flex items-center gap-3">
-                    <div className="relative w-12 h-12 rounded-full border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/40 flex items-center justify-center p-1.5 shadow-2xs">
-                      <img
-                        src={previewMapIconSrc || ''}
-                        alt="Map icon"
-                        className="w-full h-full object-contain"
-                      />
-                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#1F2B6D] text-white text-[8px] font-bold flex items-center justify-center shadow-xs" title="Facing North (0°)">
-                        ▲
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
-                        Custom Map Marker Active
-                      </span>
-                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
-                        <Check className="w-3 h-3" /> Rotates with live driver heading on Google Maps
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => mapFileInputRef.current?.click()}
-                      disabled={uploadingMapIcon}
-                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
-                    >
-                      {uploadingMapIcon ? 'Uploading...' : 'Replace'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearMapIcon}
-                      className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
-                      title="Clear custom map icon (uses built-in vector fallback)"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  onClick={() => mapFileInputRef.current?.click()}
+          {/* Map Marker Icon */}
+          <div className="p-4 bg-slate-50/70 dark:bg-slate-900/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Compass className="w-3.5 h-3.5" />
+                Map Icon
+              </span>
+              <div className="flex bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setMapIconMode('upload')}
                   className={cn(
-                    'flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl cursor-pointer transition text-center bg-white dark:bg-slate-900',
-                    uploadingMapIcon
-                      ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-950/20'
-                      : 'border-slate-300 dark:border-slate-700 hover:border-[#1F2B6D] dark:hover:border-blue-400'
+                    'px-2.5 py-1 rounded-md transition flex items-center gap-1',
+                    mapIconMode === 'upload'
+                      ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900',
                   )}
                 >
-                  {uploadingMapIcon ? (
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#1F2B6D] dark:text-blue-400">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Uploading Map Icon...
-                    </div>
-                  ) : (
-                    <>
-                      <div className="p-2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 mb-1.5">
-                        <Navigation className="w-4 h-4" />
-                      </div>
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Click to upload 2D Top-Down Map Marker
-                      </span>
-                      <span className="text-[10px] text-slate-400 mt-1">
-                        PNG, WebP or SVG with transparent background (128×128 recommended)
-                      </span>
-                      <span className="text-[9.5px] text-blue-600 dark:text-blue-400 mt-1.5 font-medium">
-                        Leave empty to use built-in native {formData.category === 'bike' ? 'Bike' : formData.category === 'auto' ? 'Auto' : 'Cab'} vector glyph
-                      </span>
-                    </>
+                  <Upload className="w-3 h-3" />
+                  Upload
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapIconMode('url')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md transition flex items-center gap-1',
+                    mapIconMode === 'url'
+                      ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-2xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900',
                   )}
-                </div>
-              )}
+                >
+                  <Link2 className="w-3 h-3" />
+                  URL
+                </button>
+              </div>
             </div>
-          ) : (
-            <div className="pt-1 space-y-1.5">
+
+            {mapIconMode === 'upload' ? (
+              <div>
+                <input
+                  ref={mapFileInputRef}
+                  type="file"
+                  accept="image/png,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={handleMapIconFileChange}
+                />
+
+                {isCustomMapIcon ? (
+                  <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-10 h-9 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/40 flex items-center justify-center p-1 shrink-0">
+                        <img
+                          src={previewMapIconSrc || ''}
+                          alt="Map icon"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                        Custom marker active
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => mapFileInputRef.current?.click()}
+                        disabled={uploadingMapIcon}
+                        className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
+                      >
+                        {uploadingMapIcon ? 'Uploading...' : 'Replace'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearMapIcon}
+                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                        title="Remove custom map icon"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => mapFileInputRef.current?.click()}
+                    className="flex flex-col items-center justify-center p-4 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#1F2B6D] dark:hover:border-blue-400 rounded-xl cursor-pointer transition text-center"
+                  >
+                    {uploadingMapIcon ? (
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#1F2B6D] dark:text-blue-400">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Uploading...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <Navigation className="w-4 h-4 text-slate-400 mb-1" />
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          Upload top-down icon (optional)
+                        </span>
+                        <span className="text-[10.5px] text-slate-400 mt-0.5">
+                          PNG, WebP, or SVG
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
               <input
                 type="url"
                 value={formData.icon || ''}
                 onChange={(e) => handleChange('icon', e.target.value)}
                 placeholder="https://your-domain.com/icons/auto-top-view.png"
-                className="w-full px-3.5 py-2.5 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
+                className="w-full h-10 px-3 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D]"
               />
-              <span className="text-[10px] text-slate-400 block">
-                Direct public URL to a top-down vehicle image with transparent background.
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* ───── 5. ACTIVE IN APPS SWITCH ───── */}
-        <div className="flex items-center justify-between p-5 bg-slate-50/70 dark:bg-slate-900/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-          <div>
-            <h5 className="text-xs font-bold text-slate-800 dark:text-slate-100">
-              Active in Apps
-            </h5>
-            <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
-              When turned on, riders can see this service on the home screen and request bookings.
-            </p>
+            )}
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formData.isActive}
-              onChange={(e) => handleChange('isActive', e.target.checked)}
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600 shadow-2xs"></div>
-          </label>
         </div>
       </form>
     </Modal>

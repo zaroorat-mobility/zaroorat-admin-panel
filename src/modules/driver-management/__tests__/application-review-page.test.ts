@@ -610,6 +610,17 @@ describe('ApplicationReviewPage — both sides of a two-sided card (M4)', () => 
     assert.ok(document.body.textContent?.includes('Complete Digital Document (PDF contains all pages)'))
     assert.ok(document.body.querySelector('iframe'))
   })
+
+  it('renders inline PDF iframe even when a legacy PDF submission also has a backFileId', async () => {
+    await preview({
+      ...doc('d1', 'driving_license', 'pending', 'https://example.invalid/licence.pdf'),
+      isPdf: true,
+      backFileId: backId,
+    } as Doc)
+
+    assert.ok(document.body.querySelector('iframe'), 'Expected PDF iframe even when backFileId exists')
+    assert.ok(!document.body.textContent?.includes('PDF DocumentNo Document Image Available'))
+  })
 })
 
 describe('ApplicationReviewPage — accepting an application', () => {

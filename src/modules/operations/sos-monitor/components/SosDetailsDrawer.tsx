@@ -125,7 +125,7 @@ export const SosDetailsDrawer: React.FC<SosDetailsDrawerProps> = ({ alert, onClo
                 type="button"
                 onClick={() => {
                   onClose()
-                  navigate(`/rider-management/riders/${alert.riderId}`)
+                  navigate(`/riders/${alert.riderId}`)
                 }}
                 className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
               >
@@ -137,23 +137,29 @@ export const SosDetailsDrawer: React.FC<SosDetailsDrawerProps> = ({ alert, onClo
             icon={<Car className="w-4 h-4" />}
             label="Driver Partner"
             value={
-              <button
-                type="button"
-                onClick={() => {
-                  onClose()
-                  navigate(`/driver-management/drivers/${alert.driverId}`)
-                }}
-                className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
-              >
-                {alert.driverName}
-              </button>
+              alert.driverId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/driver-management/drivers/${alert.driverId}`)
+                  }}
+                  className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+                >
+                  {alert.driverName}
+                </button>
+              ) : (
+                <span>{alert.driverName}</span>
+              )
             }
           />
-          <SpecRow
-            label="Vehicle Plate"
-            value={alert.vehiclePlate}
-            valueClassName="font-mono uppercase"
-          />
+          {alert.vehiclePlate && (
+            <SpecRow
+              label="Vehicle Plate"
+              value={alert.vehiclePlate}
+              valueClassName="font-mono uppercase"
+            />
+          )}
         </SpecList>
       </div>
 

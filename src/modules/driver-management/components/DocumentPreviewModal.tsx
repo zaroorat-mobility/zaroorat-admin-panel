@@ -16,7 +16,7 @@ import { Button } from '@/shared/components/ui/Button'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { FileImage } from '@/shared/components/FileImage'
 import { useFileReadUrl } from '@/shared/hooks/useFileReadUrl'
-import { isPdfUrl } from '@/shared/utils/file-ref'
+import { isFileId, isPdfUrl } from '@/shared/utils/file-ref'
 import { useToast } from '@/shared/context/toast'
 import { useVerifyApplicationDocument } from '../hooks'
 import { fmtReviewDateTime, type ReviewDocumentItem } from '../utils/application-review.utils'
@@ -43,6 +43,94 @@ const STATUS_BADGE_CLASSES: Record<string, string> = {
   'Pending Review': 'bg-blue-50 text-[#1F2B6D] dark:bg-blue-950/40 dark:text-blue-300',
 }
 
+interface InlinePdfFrameProps {
+  rawRef: string
+  resolvedUrl: string | null
+  resolving: boolean
+  title: string
+  onOpenDocument: (ref: string, disposition?: 'inline' | 'attachment') => void
+}
+
+const InlinePdfFrame: React.FC<InlinePdfFrameProps> = ({
+  rawRef,
+  resolvedUrl,
+  resolving,
+  title,
+  onOpenDocument,
+}) => {
+  const effectiveUrl = resolvedUrl || (rawRef && !isFileId(rawRef) ? rawRef : null)
+  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    setBlobUrl(null)
+    if (!effectiveUrl || effectiveUrl.startsWith('blob:') || effectiveUrl.startsWith('data:')) {
+      return
+    }
+    if (typeof fetch !== 'function' || typeof URL.createObjectURL !== 'function') return
+
+    let cancelled = false
+    let objectUrl: string | null = null
+    const controller = new AbortController()
+
+    fetch(effectiveUrl, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const blob = await res.blob()
+        if (cancelled) return
+        const pdfBlob =
+          blob.type && blob.type.toLowerCase().includes('pdf')
+            ? blob
+            : new Blob([blob], { type: 'application/pdf' })
+        objectUrl = URL.createObjectURL(pdfBlob)
+        setBlobUrl(objectUrl)
+      })
+      .catch(() => {
+        // Keep the direct effectiveUrl iframe active if cross-origin fetch is unavailable.
+      })
+
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (objectUrl && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
+  }, [effectiveUrl])
+
+  if (resolving && !effectiveUrl) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-white dark:bg-slate-800 p-6">
+        <div className="w-8 h-8 border-3 border-rose-500/30 border-t-rose-600 rounded-full animate-spin" />
+        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+          Loading PDF document...
+        </p>
+      </div>
+    )
+  }
+
+  if (!effectiveUrl) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <FileText className="w-10 h-10 text-rose-500" />
+        <p className="text-xs text-slate-500 dark:text-slate-400">Unable to load PDF preview.</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => onOpenDocument(rawRef, 'inline')}>
+          Open in New Tab
+        </Button>
+      </div>
+    )
+  }
+
+  const iframeSrc = blobUrl || `${effectiveUrl}#toolbar=1`
+  return (
+    <iframe
+      key={blobUrl ? 'blob-pdf' : 'direct-pdf'}
+      src={iframeSrc}
+      className="w-full h-full border-0 bg-white"
+      title={title}
+    />
+  )
+}
+
 export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   doc,
   applicationId,
@@ -55,9 +143,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const { error: showError } = useToast()
   const { mutate: verifyDocument, isPending } = useVerifyApplicationDocument()
 
-  const { url: frontUrl, isPdf: isPdfHook, loading: frontLoading } = useFileReadUrl(doc?.image)
-  const isFrontPdf = Boolean(doc?.isPdf || isPdfHook || isPdfUrl(doc?.image))
-  const isSinglePdf = isFrontPdf && !doc?.backImage
+  const { url: frontUrl, isPdf: isFrontPdfHook, loading: frontLoading } = useFileReadUrl(doc?.image)
+  const { url: backUrl, isPdf: isBackPdfHook, loading: backLoading } = useFileReadUrl(doc?.backImage)
+
+  const hasBack = Boolean(doc?.backImage)
+  const isFrontPdf = Boolean(doc?.isPdf || isFrontPdfHook || isPdfUrl(doc?.image))
+  const isBackPdf = Boolean(isBackPdfHook || isPdfUrl(doc?.backImage))
+  const isSinglePdf = isFrontPdf && !hasBack
+  const showTwoSides = Boolean((doc?.twoSided || hasBack) && !isSinglePdf)
 
   useEffect(() => {
     setAction('none')
@@ -252,9 +345,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             >
               {doc.status}
             </span>
-            {isSinglePdf && (
+            {isFrontPdf && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
-                PDF Document
+                {isSinglePdf ? 'Single PDF (All Pages)' : 'PDF Document'}
+              </span>
+            )}
+            {!isFrontPdf && showTwoSides && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-[#1F2B6D] dark:bg-indigo-950/40 dark:text-indigo-300">
+                Front + Back Sides
               </span>
             )}
             {doc.isExpired && (
@@ -305,20 +403,13 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                   </button>
                 </div>
                 <div className="w-full bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl h-[54vh] min-h-[400px] overflow-hidden shadow-sm flex flex-col">
-                  {frontLoading && !frontUrl && !isPdfUrl(doc.image) ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-white dark:bg-slate-800">
-                      <div className="w-8 h-8 border-3 border-rose-500/30 border-t-rose-600 rounded-full animate-spin" />
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        Loading PDF document...
-                      </p>
-                    </div>
-                  ) : (
-                    <iframe
-                      src={`${frontUrl || doc.image}#toolbar=1`}
-                      className="w-full h-full border-0 bg-white"
-                      title={`${doc.name} PDF Preview`}
-                    />
-                  )}
+                  <InlinePdfFrame
+                    rawRef={doc.image}
+                    resolvedUrl={frontUrl}
+                    resolving={frontLoading}
+                    title={`${doc.name} PDF Preview`}
+                    onOpenDocument={onOpenDocument}
+                  />
                 </div>
               </div>
             ) : frontLoading && !doc.backImage && doc.twoSided ? (
@@ -328,15 +419,27 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                   Loading document preview...
                 </p>
               </div>
-            ) : doc.twoSided ? (
+            ) : showTwoSides ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                 {([
-                  ['Front', doc.image],
-                  ['Back', doc.backImage],
-                ] as const).map(([side, src]) => (
+                  {
+                    side: 'Front',
+                    src: doc.image,
+                    sideIsPdf: isFrontPdf,
+                    resolved: frontUrl,
+                    loading: frontLoading,
+                  },
+                  {
+                    side: 'Back',
+                    src: doc.backImage,
+                    sideIsPdf: isBackPdf,
+                    resolved: backUrl,
+                    loading: backLoading,
+                  },
+                ] as const).map(({ side, src, sideIsPdf, resolved, loading }) => (
                   <div
                     key={side}
-                    className="bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl min-h-[340px] flex flex-col overflow-hidden shadow-sm"
+                    className="bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl min-h-[360px] flex flex-col overflow-hidden shadow-sm"
                   >
                     <div className="px-4 py-3 text-xs font-bold text-slate-600 dark:text-slate-300 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between bg-slate-50/60 dark:bg-slate-800/80">
                       <span>{side} Side</span>
@@ -351,18 +454,30 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                       )}
                     </div>
                     <div className="flex-1 flex items-center justify-center p-4">
-                      <FileImage
-                        src={src}
-                        alt={`${doc.name} (${side.toLowerCase()})`}
-                        className="max-w-full h-auto object-contain max-h-[50vh] rounded-lg"
-                        fallback={
-                          <p className="text-slate-400 dark:text-slate-500 font-medium text-sm text-center px-4">
-                            {side === 'Back' && !src
-                              ? 'Back not provided'
-                              : 'No Document Image Available'}
-                          </p>
-                        }
-                      />
+                      {src && sideIsPdf ? (
+                        <div className="w-full h-[360px] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
+                          <InlinePdfFrame
+                            rawRef={src}
+                            resolvedUrl={resolved}
+                            resolving={loading}
+                            title={`${doc.name} (${side}) PDF Preview`}
+                            onOpenDocument={onOpenDocument}
+                          />
+                        </div>
+                      ) : (
+                        <FileImage
+                          src={src}
+                          alt={`${doc.name} (${side.toLowerCase()})`}
+                          className="max-w-full h-auto object-contain max-h-[50vh] rounded-lg"
+                          fallback={
+                            <p className="text-slate-400 dark:text-slate-500 font-medium text-sm text-center px-4">
+                              {side === 'Back' && !src
+                                ? 'Back not provided'
+                                : 'No Document Image Available'}
+                            </p>
+                          }
+                        />
+                      )}
                     </div>
                   </div>
                 ))}

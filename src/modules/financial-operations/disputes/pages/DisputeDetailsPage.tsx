@@ -1,8 +1,11 @@
 import React, { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import {
   useDispute,
   useAssignDispute,
+  useAssignDisputeDepartment,
   useUpdateDisputeStatus,
   useResolveDispute,
   useCloseDispute,
@@ -50,19 +53,41 @@ import {
   ShieldAlert,
   UserCheck,
 } from 'lucide-react'
-import type { DisputeResolutionType, DisputeStatus } from '../types'
+import {
+  DISPUTE_DEPARTMENTS,
+  type DisputeDepartment,
+  type DisputeResolutionType,
+  type DisputeStatus,
+} from '../types'
 
 type DisputeTab = 'overview' | 'ride' | 'fare' | 'payment' | 'timeline' | 'audit'
 
 export const DisputeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
+  const user = useAuthStore((s) => s.user)
+  const disputesBasePath = location.pathname.startsWith('/operations/disputes')
+    ? '/operations/disputes'
+    : '/financial-operations/disputes'
+
+  const canTriageDisputes =
+    hasPermission(user, 'finance:execute') ||
+    hasPermission(user, 'operations:write') ||
+    hasPermission(user, 'support:write')
+  const canResolveDisputes = hasPermission(user, 'finance:execute')
+  const canReadRefunds = hasPermission(user, 'finance:read')
+  const canCreateRefund =
+    hasPermission(user, 'finance:execute') && hasPermission(user, 'refunds:process_any')
+  const canReadAudit = hasPermission(user, 'audit:read')
+
   const [activeTab, setActiveTab] = useState<DisputeTab>('overview')
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
   const [isResolveModalOpen, setIsResolveModalOpen] = useState(false)
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false)
   const [isCreateRefundOpen, setIsCreateRefundOpen] = useState(false)
+  const [actionError, setActionError] = useState('')
   const [successNotice, setSuccessNotice] = useState<{
     title: string
     message: string
@@ -71,9 +96,11 @@ export const DisputeDetailsPage: React.FC = () => {
   const { data: dispute, isLoading, isFetching, isError, refetch } = useDispute(id || '')
 
   const { mutate: assignDispute, isPending: isAssigning } = useAssignDispute()
+  const { mutate: assignDepartment, isPending: isAssigningDept } = useAssignDisputeDepartment()
   const { mutate: updateStatus, isPending: isUpdatingStatus } = useUpdateDisputeStatus()
   const { mutate: resolveDispute, isPending: isResolving } = useResolveDispute()
   const { mutate: closeDispute, isPending: isClosing } = useCloseDispute()
+  const [selectedDepartment, setSelectedDepartment] = useState<DisputeDepartment | ''>('')
 
   const rideId = dispute?.rideId || ''
   const { data: ride } = useQuery({
@@ -85,19 +112,35 @@ export const DisputeDetailsPage: React.FC = () => {
   const { data: auditsRes, refetch: refetchAudits } = useQuery({
     queryKey: ['financial', 'dispute-audits', id],
     queryFn: () => AuditLogService.getAuditLogs({ search: id }),
-    enabled: !!id,
+    enabled: Boolean(id) && canReadAudit,
   })
   const linkedAudits = auditsRes?.data || []
 
   const { data: refundsRes, refetch: refetchRefunds } = useQuery({
     queryKey: ['financial', 'dispute-refunds', id],
-    queryFn: () => RefundService.getRefunds(),
-    enabled: !!id,
+    queryFn: () => RefundService.getRefunds({ search: id, limit: 50 }),
+    enabled: Boolean(id) && canReadRefunds,
   })
   const linkedRefund = (refundsRes?.data || []).find((r) => r.disputeId === id)
 
+  const { data: ridePaymentsRes } = useQuery({
+    queryKey: ['financial', 'dispute-ride-payments', rideId],
+    queryFn: () => OperationsService.getRidePayments(rideId),
+    enabled: Boolean(rideId),
+  })
+  const latestRidePaymentRef =
+    (ridePaymentsRes as Array<{ paymentId?: string | null; id?: string }> | undefined)?.find(
+      (p) => p.paymentId,
+    )?.paymentId ??
+    (ridePaymentsRes as Array<{ id?: string }> | undefined)?.[0]?.id ??
+    undefined
+
   const handleRefresh = async () => {
-    await Promise.allSettled([refetch(), refetchAudits()])
+    await Promise.allSettled([
+      refetch(),
+      canReadAudit ? refetchAudits() : Promise.resolve(),
+      canReadRefunds ? refetchRefunds() : Promise.resolve(),
+    ])
     setLastUpdated(formatFinanceTimestamp())
   }
 
@@ -121,7 +164,7 @@ export const DisputeDetailsPage: React.FC = () => {
           </h3>
           <button
             type="button"
-            onClick={() => navigate('/financial-operations/disputes')}
+            onClick={() => navigate(disputesBasePath)}
             className={FINANCE_OUTLINE_BTN_CLASS}
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -132,21 +175,70 @@ export const DisputeDetailsPage: React.FC = () => {
     )
   }
 
+  const getMutationErr = (err: unknown, fallback: string) => {
+    const maybe = err as {
+      response?: { data?: { error?: { message?: string }; message?: string } }
+      message?: string
+    }
+    return (
+      maybe?.response?.data?.error?.message ||
+      maybe?.response?.data?.message ||
+      (err instanceof Error ? err.message : fallback)
+    )
+  }
+
   const handleAssign = () => {
+    setActionError('')
+    const assignee = user?.name?.trim() || user?.email || 'Operator'
+    const deptToAssign = (selectedDepartment || dispute.concernedDepartment) as
+      | DisputeDepartment
+      | undefined
     assignDispute(
-      { id: dispute.id, agentName: 'Support Agent A' },
-      { onSuccess: () => void refetch() },
+      { id: dispute.id, agentName: assignee, ...(deptToAssign ? { concernedDepartment: deptToAssign } : {}) },
+      {
+        onSuccess: () => {
+          void handleRefresh()
+        },
+        onError: (err) => setActionError(getMutationErr(err, 'Failed to assign dispute.')),
+      },
+    )
+  }
+
+  const activeDepartmentValue = selectedDepartment || dispute.concernedDepartment || ''
+  const handleSaveDepartment = () => {
+    if (!activeDepartmentValue) return
+    setActionError('')
+    assignDepartment(
+      { id: dispute.id, concernedDepartment: activeDepartmentValue as DisputeDepartment },
+      {
+        onSuccess: (updated) => {
+          setSelectedDepartment(updated.concernedDepartment || '')
+          setSuccessNotice({
+            title: 'Department Assigned',
+            message: `Concerned department set to "${updated.concernedDepartment}".`,
+          })
+          void handleRefresh()
+        },
+        onError: (err) =>
+          setActionError(getMutationErr(err, 'Failed to update concerned department.')),
+      },
     )
   }
 
   const handleUpdateStatus = (newStatus: DisputeStatus) => {
+    setActionError('')
     updateStatus(
       {
         id: dispute.id,
         status: newStatus,
-        notes: 'Investigating fare telemetry and UPI transaction status.',
+        notes: 'Investigating fare telemetry and payment settlement status.',
       },
-      { onSuccess: () => void refetch() },
+      {
+        onSuccess: () => {
+          void handleRefresh()
+        },
+        onError: (err) => setActionError(getMutationErr(err, 'Failed to update dispute status.')),
+      },
     )
   }
 
@@ -155,6 +247,7 @@ export const DisputeDetailsPage: React.FC = () => {
     adjustmentAmount?: number
     notes: string
   }) => {
+    setActionError('')
     resolveDispute(
       {
         id: dispute.id,
@@ -169,13 +262,15 @@ export const DisputeDetailsPage: React.FC = () => {
             title: 'Dispute Resolved',
             message: `Dispute #${dispute.id} has been resolved as "${payload.resolutionType}".`,
           })
-          void refetch()
+          void handleRefresh()
         },
+        onError: (err) => setActionError(getMutationErr(err, 'Failed to resolve dispute.')),
       },
     )
   }
 
   const handleConfirmClose = (notes: string) => {
+    setActionError('')
     closeDispute(
       { id: dispute.id, notes },
       {
@@ -185,8 +280,9 @@ export const DisputeDetailsPage: React.FC = () => {
             title: 'Dispute Ticket Closed',
             message: `Dispute #${dispute.id} has been locked and closed.`,
           })
-          void refetch()
+          void handleRefresh()
         },
+        onError: (err) => setActionError(getMutationErr(err, 'Failed to close dispute.')),
       },
     )
   }
@@ -197,7 +293,9 @@ export const DisputeDetailsPage: React.FC = () => {
     { id: 'fare', label: 'Fare Comparison', icon: Scale },
     { id: 'payment', label: 'Payment Status', icon: CreditCard },
     { id: 'timeline', label: 'Timeline', icon: Clock, count: dispute.timeline.length },
-    { id: 'audit', label: 'Audit Trail', icon: History, count: linkedAudits.length },
+    ...(canReadAudit
+      ? [{ id: 'audit', label: 'Audit Trail', icon: History, count: linkedAudits.length }]
+      : []),
   ]
 
   return (
@@ -205,7 +303,7 @@ export const DisputeDetailsPage: React.FC = () => {
       <FinancePageHeader
         title={`Dispute #${dispute.id}`}
         description="Investigate fare estimates vs. final charges, review uncollected cash claims, and resolve payment adjustments."
-        backTo="/financial-operations/disputes"
+        backTo={disputesBasePath}
         backTitle="Back to Disputes"
         badge={<DisputeStatusBadge status={dispute.status} />}
         lastUpdated={lastUpdated}
@@ -213,7 +311,7 @@ export const DisputeDetailsPage: React.FC = () => {
         isRefreshing={isFetching}
         actions={
           <>
-            {dispute.status === 'open' && (
+            {canTriageDisputes && dispute.status === 'open' && (
               <button
                 type="button"
                 onClick={handleAssign}
@@ -225,7 +323,7 @@ export const DisputeDetailsPage: React.FC = () => {
               </button>
             )}
 
-            {dispute.status === 'assigned' && (
+            {canTriageDisputes && dispute.status === 'assigned' && (
               <button
                 type="button"
                 onClick={() => handleUpdateStatus('investigating')}
@@ -237,7 +335,7 @@ export const DisputeDetailsPage: React.FC = () => {
               </button>
             )}
 
-            {dispute.status === 'investigating' && (
+            {canTriageDisputes && dispute.status === 'investigating' && (
               <button
                 type="button"
                 onClick={() => handleUpdateStatus('pending_approval')}
@@ -249,18 +347,19 @@ export const DisputeDetailsPage: React.FC = () => {
               </button>
             )}
 
-            {['assigned', 'investigating', 'pending_approval'].includes(dispute.status) && (
-              <button
-                type="button"
-                onClick={() => setIsResolveModalOpen(true)}
-                className="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-              >
-                <CheckCircle className="w-4 h-4" />
-                <span>Resolve Dispute</span>
-              </button>
-            )}
+            {canResolveDisputes &&
+              ['assigned', 'investigating', 'pending_approval'].includes(dispute.status) && (
+                <button
+                  type="button"
+                  onClick={() => setIsResolveModalOpen(true)}
+                  className="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                >
+                  <CheckCircle className="w-4 h-4" />
+                  <span>Resolve Dispute</span>
+                </button>
+              )}
 
-            {dispute.status === 'resolved' && (
+            {canResolveDisputes && dispute.status === 'resolved' && (
               <button
                 type="button"
                 onClick={() => setIsCloseModalOpen(true)}
@@ -273,6 +372,19 @@ export const DisputeDetailsPage: React.FC = () => {
           </>
         }
       />
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            className="text-[11px] underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column (8 Cols) */}
@@ -423,7 +535,12 @@ export const DisputeDetailsPage: React.FC = () => {
                   />
                   <FinanceSpecRow
                     label="Transaction Reference"
-                    value={`TXN-${ride.id.toUpperCase()}-890`}
+                    value={
+                      latestRidePaymentRef ??
+                      (ride.paymentMethod === 'cash'
+                        ? 'Cash Collection (No PG Ref)'
+                        : 'Not Recorded')
+                    }
                     valueClassName="font-mono"
                   />
                 </FinanceSpecList>
@@ -511,6 +628,14 @@ export const DisputeDetailsPage: React.FC = () => {
                   </span>
                 }
               />
+              <FinanceSpecRow
+                label="Concerned Department"
+                value={
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 text-[#1F2B6D] dark:text-blue-300 text-[11px] font-semibold">
+                    {dispute.concernedDepartment || 'Unassigned'}
+                  </span>
+                }
+              />
               {dispute.assignedAt && (
                 <FinanceSpecRow
                   label="Assigned At"
@@ -524,6 +649,47 @@ export const DisputeDetailsPage: React.FC = () => {
                 valueClassName="font-mono"
               />
             </FinanceSpecList>
+
+            {canTriageDisputes && !['resolved', 'closed'].includes(dispute.status) && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <label
+                  htmlFor="dispute-department-select"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Concerned Department
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="dispute-department-select"
+                    aria-label="Concerned Department"
+                    value={activeDepartmentValue}
+                    onChange={(e) =>
+                      setSelectedDepartment(e.target.value as DisputeDepartment | '')
+                    }
+                    className="flex-1 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">Select department…</option>
+                    {DISPUTE_DEPARTMENTS.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleSaveDepartment}
+                    disabled={
+                      !activeDepartmentValue ||
+                      isAssigningDept ||
+                      activeDepartmentValue === dispute.concernedDepartment
+                    }
+                    className="px-3 h-9 rounded-lg bg-[#1F2B6D] hover:bg-[#192359] text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    {isAssigningDept ? 'Saving…' : 'Assign'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {dispute.resolutionType && (
               <div className="p-3.5 bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900 rounded-xl space-y-2 text-xs">
@@ -550,7 +716,7 @@ export const DisputeDetailsPage: React.FC = () => {
               </div>
             )}
 
-            {dispute.status === 'resolved' && (
+            {canReadRefunds && dispute.status === 'resolved' && (
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
                 <p className="font-bold text-xs text-[#1F2B6D] dark:text-white">
                   Linked Refund Request
@@ -577,7 +743,7 @@ export const DisputeDetailsPage: React.FC = () => {
                       <span>View</span>
                     </button>
                   </div>
-                ) : (
+                ) : canCreateRefund ? (
                   <div className="space-y-2">
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                       Create a refund request if a wallet credit or gateway reversal is required.
@@ -591,6 +757,10 @@ export const DisputeDetailsPage: React.FC = () => {
                       <span>Create Refund Request</span>
                     </button>
                   </div>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    No refund request linked. Finance execution permission is required to initiate refunds.
+                  </p>
                 )}
               </div>
             )}

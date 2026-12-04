@@ -1,7 +1,6 @@
 import React from 'react'
 import { Check, ShieldCheck } from 'lucide-react'
 import { SectionCard } from '@/shared/components/executive'
-import { Button } from '@/shared/components/ui/Button'
 
 interface ProgressSection {
   label: string
@@ -13,21 +12,11 @@ interface ProgressSection {
 interface CompletenessCardProps {
   percentage: number
   sections: ProgressSection[]
-  onSubmit: () => void
-  onSaveDraft: () => void
-  isPending?: boolean
-  submitLabel?: string
-  isValid?: boolean
 }
 
 export const CompletenessCard: React.FC<CompletenessCardProps> = ({
   percentage,
   sections,
-  onSubmit,
-  onSaveDraft,
-  isPending = false,
-  submitLabel = 'Submit For Review',
-  isValid = false,
 }) => {
   return (
     <SectionCard
@@ -95,31 +84,6 @@ export const CompletenessCard: React.FC<CompletenessCardProps> = ({
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Quick Action Buttons */}
-      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onSaveDraft}
-          disabled={isPending}
-          className="w-full"
-        >
-          Save Draft
-        </Button>
-        <Button
-          type="button"
-          variant="primary"
-          size="md"
-          onClick={onSubmit}
-          loading={isPending}
-          disabled={isPending || !isValid}
-          className="w-full"
-        >
-          {submitLabel}
-        </Button>
       </div>
     </SectionCard>
   )

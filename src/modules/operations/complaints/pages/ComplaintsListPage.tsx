@@ -11,6 +11,8 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -42,6 +44,9 @@ type ComplaintTab = 'all' | 'open' | 'in_progress' | 'resolved' | 'sla_breached'
 
 export const ComplaintsListPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canWriteComplaints =
+    hasPermission(user, 'operations:write') || hasPermission(user, 'support:write')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [priorityFilter, setPriorityFilter] = useState('all')
@@ -52,7 +57,10 @@ export const ComplaintsListPage: React.FC = () => {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createdTicketId, setCreatedTicketId] = useState<string | null>(null)
 
-  const { data, isLoading, isFetching, isError, refetch } = useComplaints({ search })
+  const { data, isLoading, isFetching, isError, refetch } = useComplaints({
+    search: search.trim() || undefined,
+    limit: 100,
+  })
   const allComplaints = data?.data || []
 
   const handleRefresh = async () => {
@@ -279,14 +287,16 @@ export const ComplaintsListPage: React.FC = () => {
         onRefresh={() => void handleRefresh()}
         isRefreshing={isFetching}
         actions={
-          <button
-            type="button"
-            onClick={() => setIsCreateOpen(true)}
-            className={EXECUTIVE_PRIMARY_BTN_CLASS}
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Complaint</span>
-          </button>
+          canWriteComplaints ? (
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              className={EXECUTIVE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Complaint</span>
+            </button>
+          ) : undefined
         }
       />
 

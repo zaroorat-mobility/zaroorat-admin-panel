@@ -95,7 +95,7 @@ export const DriverPayoutCard: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onFailPayout(driver)}
-                  className="px-3 inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 py-1.5 text-xs font-bold cursor-pointer"
+                  className="px-3 inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 py-1.5 text-xs font-bold cursor-pointer"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Fail</span>

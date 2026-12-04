@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useSettlements, useUpdateSettlementStatus } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
@@ -18,6 +20,7 @@ import {
   FinancePillTabs,
   FinanceSearchInput,
   FinanceSectionCard,
+  FinanceServerPagination,
   FINANCE_PAGE_WRAPPER_CLASS,
   FINANCE_PRIMARY_BTN_CLASS,
   formatFinanceTimestamp,
@@ -40,9 +43,15 @@ type TabKey = SettlementStatus | 'all'
 
 export const SettlementsListPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canExecuteSettlements = hasPermission(user, 'finance:execute')
+
   const [activeTab, setActiveTab] = useState<TabKey>('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+  const [actionError, setActionError] = useState('')
 
   const [isGenerateOpen, setIsGenerateOpen] = useState(false)
   const [detailBatch, setDetailBatch] = useState<SettlementBatch | null>(null)
@@ -56,7 +65,11 @@ export const SettlementsListPage: React.FC = () => {
     targetId?: string
   } | null>(null)
 
-  const { data, isLoading, isFetching, isError, refetch } = useSettlements()
+  const { data, isLoading, isFetching, isError, refetch } = useSettlements({
+    page,
+    limit,
+    ...(activeTab !== 'all' ? { status: activeTab } : {}),
+  })
   const updateStatus = useUpdateSettlementStatus()
   const batches = data?.data ?? []
 
@@ -217,7 +230,7 @@ export const SettlementsListPage: React.FC = () => {
             onClick: () => navigate(`/financial-operations/settlements/${row.id}`),
           },
         ]
-        if (row.status === 'pending') {
+        if (canExecuteSettlements && row.status === 'pending') {
           actions.push({
             label: 'Start Processing',
             icon: <Play className="h-3.5 w-3.5" />,
@@ -251,7 +264,8 @@ export const SettlementsListPage: React.FC = () => {
   ]
 
   const handleConfirmStatusChange = () => {
-    if (!statusTarget) return
+    if (!statusTarget || !canExecuteSettlements) return
+    setActionError('')
     const { batch, nextStatus } = statusTarget
     updateStatus.mutate(
       { id: batch.id, status: nextStatus },
@@ -264,6 +278,18 @@ export const SettlementsListPage: React.FC = () => {
             targetId: batch.id,
           })
           void refetch()
+        },
+        onError: (err) => {
+          setStatusTarget(null)
+          const maybe = err as {
+            response?: { data?: { error?: { message?: string }; message?: string } }
+            message?: string
+          }
+          setActionError(
+            maybe?.response?.data?.error?.message ||
+              maybe?.response?.data?.message ||
+              (err instanceof Error ? err.message : 'Failed to update settlement status.'),
+          )
         },
       },
     )
@@ -278,16 +304,34 @@ export const SettlementsListPage: React.FC = () => {
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
         actions={
-          <button
-            type="button"
-            onClick={() => setIsGenerateOpen(true)}
-            className={FINANCE_PRIMARY_BTN_CLASS}
-          >
-            <Plus className="w-4 h-4" />
-            <span>Generate Settlement</span>
-          </button>
+          canExecuteSettlements ? (
+            <button
+              type="button"
+              onClick={() => setIsGenerateOpen(true)}
+              className={FINANCE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Generate Settlement</span>
+            </button>
+          ) : undefined
         }
       />
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            className="text-[11px] underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <InfoCardGrid cols={6} className="gap-3.5 w-full min-w-0">
         <InfoCard
@@ -357,7 +401,7 @@ export const SettlementsListPage: React.FC = () => {
       </FinanceFilterBar>
 
       <FinanceSectionCard
-        title={`SETTLEMENT BATCHES (${filtered.length})`}
+        title={`SETTLEMENT BATCHES (${data?.meta?.totalCount ?? filtered.length})`}
         subtitle="Click any settlement batch to inspect driver payouts, deductions, and timeline history."
         icon={<Landmark className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -370,31 +414,47 @@ export const SettlementsListPage: React.FC = () => {
           onRetry={() => void refetch()}
           selectable={false}
           hideToolbar={true}
+          hidePagination={true}
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailBatch(row)}
           resultLabel="settlement batches"
-          pageSizeOptions={[5, 10, 25, 50]}
         />
+        {data?.meta && (
+          <FinanceServerPagination
+            currentPage={data.meta.currentPage}
+            totalPages={data.meta.totalPages}
+            totalCount={data.meta.totalCount}
+            pageSize={data.meta.pageSize}
+            label="settlement batches"
+            onPageChange={setPage}
+          />
+        )}
       </FinanceSectionCard>
 
-      <GenerateSettlementModal
-        isOpen={isGenerateOpen}
-        onClose={() => setIsGenerateOpen(false)}
-        onCreated={(batch, count) => {
-          setSuccessNotice({
-            title: 'Settlement Run Successful',
-            message: `Settlement batch${batch?.batchNumber ? ` ${batch.batchNumber}` : ''} with ${count} drivers has been created in Draft status.`,
-            targetId: batch?.id,
-          })
-          void refetch()
-        }}
-      />
+      {canExecuteSettlements && (
+        <GenerateSettlementModal
+          isOpen={isGenerateOpen}
+          onClose={() => setIsGenerateOpen(false)}
+          onCreated={(batch, count) => {
+            setSuccessNotice({
+              title: 'Settlement Run Successful',
+              message: `Settlement batch${batch?.batchNumber ? ` ${batch.batchNumber}` : ''} with ${count} drivers has been created in Draft status.`,
+              targetId: batch?.id,
+            })
+            void refetch()
+          }}
+        />
+      )}
 
       <SettlementDetailsModal
         batch={detailBatch}
         onClose={() => setDetailBatch(null)}
         onViewDetails={(id) => navigate(`/financial-operations/settlements/${id}`)}
-        onRequestStatusChange={(batch, nextStatus) => setStatusTarget({ batch, nextStatus })}
+        onRequestStatusChange={
+          canExecuteSettlements
+            ? (batch, nextStatus) => setStatusTarget({ batch, nextStatus })
+            : undefined
+        }
       />
 
       <ConfirmationModal

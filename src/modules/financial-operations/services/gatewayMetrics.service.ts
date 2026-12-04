@@ -29,6 +29,8 @@ const REASON_LABELS: Record<string, string> = {
   BANK_DECLINED: 'Bank Decline',
   INSUFFICIENT_FUNDS: 'Insufficient Funds',
   USER_CANCELLED: 'User Cancelled Tab',
+  BAD_REQUEST_ERROR: 'Bad Request / Declined',
+  SERVER_ERROR: 'Gateway Server Error',
 }
 
 const getFailedTransactionsMetrics = async (): Promise<FailedTransactionsMetrics> => {
@@ -43,27 +45,27 @@ const getFailedTransactionsMetrics = async (): Promise<FailedTransactionsMetrics
     return diff <= 86400000
   }).length
 
-  const countByCode = (code: string) =>
-    failedTxns.filter((t) => t.gatewayErrorCode === code).length
+  const countsByCode = new Map<string, number>()
+  for (const txn of failedTxns) {
+    const code = txn.gatewayErrorCode?.trim() || 'UNSPECIFIED'
+    countsByCode.set(code, (countsByCode.get(code) ?? 0) + 1)
+  }
 
-  const gatewayTimeouts = countByCode('GATEWAY_TIMEOUT')
-  const bankDeclines = countByCode('BANK_DECLINED')
-  const otpFailures = countByCode('OTP_EXPIRED')
-  const insufficientFunds = countByCode('INSUFFICIENT_FUNDS')
-  const userCancelled = countByCode('USER_CANCELLED')
+  const countMatching = (patterns: RegExp[]) =>
+    failedTxns.filter((t) => {
+      const text = `${t.gatewayErrorCode ?? ''} ${t.gatewayErrorMessage ?? ''}`
+      return patterns.some((rx) => rx.test(text))
+    }).length
+
+  const gatewayTimeouts = countMatching([/TIMEOUT/i, /TIMED_OUT/i])
+  const otpFailures = countMatching([/OTP/i, /2FA/i])
+  const insufficientFunds = countMatching([/INSUFFICIENT/i, /LOW_BALANCE/i])
+  const bankDeclines = countMatching([/DECLINE/i, /BAD_REQUEST/i, /ISSUER/i, /FAIL/i])
 
   const totalFailed = failedTxns.length || 1
-  const reasonCodes = [
-    ['GATEWAY_TIMEOUT', gatewayTimeouts],
-    ['OTP_EXPIRED', otpFailures],
-    ['BANK_DECLINED', bankDeclines],
-    ['INSUFFICIENT_FUNDS', insufficientFunds],
-    ['USER_CANCELLED', userCancelled],
-  ] as const
-
-  const reasons: FailureReasonCount[] = reasonCodes
+  const reasons: FailureReasonCount[] = Array.from(countsByCode.entries())
     .map(([code, count]) => ({
-      reason: REASON_LABELS[code] ?? code,
+      reason: REASON_LABELS[code] ?? code.replace(/_/g, ' '),
       code,
       count,
       percent: Math.round((count / totalFailed) * 100),
@@ -71,9 +73,9 @@ const getFailedTransactionsMetrics = async (): Promise<FailedTransactionsMetrics
     .sort((a, b) => b.count - a.count)
 
   const trends: FailedTrend[] = [
-    { label: 'Today', count: totalFailedToday },
-    { label: 'Last page', count: failedTxns.length },
-    { label: 'Dashboard total', count: dashboard.actions.failedTransactions },
+    { label: 'Today (last 24h in sample)', count: totalFailedToday },
+    { label: 'Sample Analyzed', count: failedTxns.length },
+    { label: 'Total Failed Transactions', count: dashboard.actions.failedTransactions },
   ]
 
   return {

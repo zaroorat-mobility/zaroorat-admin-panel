@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useDisputes, useResolveDispute } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
@@ -14,10 +16,12 @@ import { ActionDropdown, type DropdownAction } from '@/modules/driver-management
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import {
   FinanceFilterBar,
+  FinanceFilterSelect,
   FinancePageHeader,
   FinancePillTabs,
   FinanceSearchInput,
   FinanceSectionCard,
+  FinanceServerPagination,
   FINANCE_PAGE_WRAPPER_CLASS,
   FINANCE_PRIMARY_BTN_CLASS,
   formatFinanceTimestamp,
@@ -33,24 +37,49 @@ import {
   ShieldAlert,
   User,
 } from 'lucide-react'
-import type { DisputeResolutionType, PaymentDispute } from '../types'
+import {
+  DISPUTE_DEPARTMENTS,
+  type DisputeDepartment,
+  type DisputeResolutionType,
+  type PaymentDispute,
+} from '../types'
 
 export const DisputesListPage: React.FC = () => {
   const navigate = useNavigate()
+  const location = useLocation()
+  const user = useAuthStore((s) => s.user)
+  const disputesBasePath = location.pathname.startsWith('/operations/disputes')
+    ? '/operations/disputes'
+    : '/financial-operations/disputes'
+  const canTriageDisputes =
+    hasPermission(user, 'finance:execute') ||
+    hasPermission(user, 'operations:write') ||
+    hasPermission(user, 'support:write')
+  const canResolveDisputes = hasPermission(user, 'finance:execute')
+
   const [search, setSearch] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState<'all' | DisputeDepartment>('all')
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'resolved'>('all')
+  const [page, setPage] = useState(1)
+  const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [detailDispute, setDetailDispute] = useState<PaymentDispute | null>(null)
   const [resolveTarget, setResolveTarget] = useState<PaymentDispute | null>(null)
+  const [actionError, setActionError] = useState('')
   const [successNotice, setSuccessNotice] = useState<{
     title: string
     message: string
     targetId?: string
   } | null>(null)
 
-  const { data, isLoading, isFetching, isError, refetch } = useDisputes({ search })
+  const { data, isLoading, isFetching, isError, refetch } = useDisputes({
+    page,
+    limit,
+    search,
+    ...(departmentFilter !== 'all' ? { concernedDepartment: departmentFilter } : {}),
+  })
   const { mutate: resolveDispute, isPending: isResolving } = useResolveDispute()
   const allDisputes = data?.data || []
 
@@ -185,6 +214,16 @@ export const DisputesListPage: React.FC = () => {
       ),
     },
     {
+      key: 'concernedDepartment',
+      label: 'Department',
+      align: 'center',
+      render: (val?: string) => (
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md font-semibold text-[#1F2B6D] dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 text-[11px] whitespace-nowrap">
+          {val || 'Unassigned'}
+        </span>
+      ),
+    },
+    {
       key: 'createdAt',
       label: 'Created',
       sortable: true,
@@ -208,7 +247,7 @@ export const DisputesListPage: React.FC = () => {
           {
             label: 'Investigate Dispute',
             icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/disputes/${row.id}`),
+            onClick: () => navigate(`${disputesBasePath}/${row.id}`),
           },
           {
             label: 'View Linked Ride',
@@ -216,7 +255,10 @@ export const DisputesListPage: React.FC = () => {
             onClick: () => navigate(`/operations/ride-monitor/${row.rideId}`),
           },
         ]
-        if (['assigned', 'investigating', 'pending_approval'].includes(row.status)) {
+        if (
+          canResolveDisputes &&
+          ['assigned', 'investigating', 'pending_approval'].includes(row.status)
+        ) {
           dropActions.push({
             label: 'Resolve Dispute',
             icon: <CheckCircle className="h-3.5 w-3.5" />,
@@ -247,8 +289,9 @@ export const DisputesListPage: React.FC = () => {
     adjustmentAmount?: number
     notes: string
   }) => {
-    if (!resolveTarget) return
+    if (!resolveTarget || !canResolveDisputes) return
     const targetId = resolveTarget.id
+    setActionError('')
     resolveDispute(
       {
         id: targetId,
@@ -265,6 +308,17 @@ export const DisputesListPage: React.FC = () => {
             targetId,
           })
           void refetch()
+        },
+        onError: (err) => {
+          const maybe = err as {
+            response?: { data?: { error?: { message?: string }; message?: string } }
+            message?: string
+          }
+          setActionError(
+            maybe?.response?.data?.error?.message ||
+              maybe?.response?.data?.message ||
+              (err instanceof Error ? err.message : 'Failed to resolve dispute.'),
+          )
         },
       },
     )
@@ -285,16 +339,31 @@ export const DisputesListPage: React.FC = () => {
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
         actions={
-          <button
-            type="button"
-            onClick={() => setIsCreateOpen(true)}
-            className={FINANCE_PRIMARY_BTN_CLASS}
-          >
-            <Plus className="w-4 h-4" />
-            <span>Log Dispute</span>
-          </button>
+          canTriageDisputes ? (
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              className={FINANCE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Log Dispute</span>
+            </button>
+          ) : undefined
         }
       />
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            className="text-[11px] underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
         <InfoCard
@@ -342,21 +411,47 @@ export const DisputesListPage: React.FC = () => {
       <FinancePillTabs
         tabs={tabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as 'all' | 'active' | 'resolved')}
+        onChange={(id) => {
+          setActiveTab(id as 'all' | 'active' | 'resolved')
+          setPage(1)
+        }}
       />
 
-      <FinanceFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+      <FinanceFilterBar
+        hasActiveFilters={Boolean(search.trim() || departmentFilter !== 'all')}
+        onReset={() => {
+          setSearch('')
+          setDepartmentFilter('all')
+          setPage(1)
+        }}
+      >
+        <FinanceFilterSelect
+          label="Concerned Department"
+          value={departmentFilter}
+          onChange={(v) => {
+            setDepartmentFilter(v as 'all' | DisputeDepartment)
+            setPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All Departments' },
+            ...DISPUTE_DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
+          ]}
+          className="lg:col-span-4"
+        />
         <FinanceSearchInput
           label="Search Disputes"
           value={search}
-          onChange={setSearch}
+          onChange={(val) => {
+            setSearch(val)
+            setPage(1)
+          }}
           placeholder="Search Dispute ID, Ride ID, Rider, Driver or Type..."
-          className="lg:col-span-12"
+          className="lg:col-span-8"
         />
       </FinanceFilterBar>
 
       <FinanceSectionCard
-        title={`PAYMENT DISPUTES (${disputes.length})`}
+        title={`PAYMENT DISPUTES (${data?.meta?.totalCount ?? disputes.length})`}
         subtitle="Click any row to review fare comparison telemetry, linked rides, and resolution options."
         icon={<ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
@@ -369,10 +464,19 @@ export const DisputesListPage: React.FC = () => {
           onRetry={() => void refetch()}
           selectable={false}
           hideToolbar={true}
+          hidePagination={true}
           className="border-0 shadow-none rounded-none bg-transparent"
           onRowClick={(row) => setDetailDispute(row)}
           resultLabel="disputes"
           pageSizeOptions={[5, 10, 25, 50]}
+        />
+        <FinanceServerPagination
+          currentPage={data?.meta?.currentPage ?? page}
+          pageSize={data?.meta?.pageSize ?? limit}
+          totalCount={data?.meta?.totalCount ?? disputes.length}
+          totalPages={data?.meta?.totalPages ?? 1}
+          onPageChange={setPage}
+          label="disputes"
         />
       </FinanceSectionCard>
 
@@ -392,9 +496,9 @@ export const DisputesListPage: React.FC = () => {
       <DisputeDetailsModal
         dispute={detailDispute}
         onClose={() => setDetailDispute(null)}
-        onInvestigate={(id) => navigate(`/financial-operations/disputes/${id}`)}
+        onInvestigate={(id) => navigate(`${disputesBasePath}/${id}`)}
         onViewRide={(rideId) => navigate(`/operations/ride-monitor/${rideId}`)}
-        onResolve={(d) => setResolveTarget(d)}
+        onResolve={canResolveDisputes ? (d) => setResolveTarget(d) : undefined}
       />
 
       <ResolveDisputeModal
@@ -418,7 +522,7 @@ export const DisputesListPage: React.FC = () => {
             ? () => {
                 const targetId = successNotice.targetId!
                 setSuccessNotice(null)
-                navigate(`/financial-operations/disputes/${targetId}`)
+                navigate(`${disputesBasePath}/${targetId}`)
               }
             : undefined
         }

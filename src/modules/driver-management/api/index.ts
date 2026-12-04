@@ -5,14 +5,14 @@ import type {
   DriverDetails,
   DriverApplicationEntity,
   DriverApplicationDetails,
+  DriverListResponse,
+  OverviewDateFilterParams,
   VehicleEntity,
   ExpiryAlertsSummary,
 } from '../types'
 
-export const getDrivers = async (
-  params?: QueryParams,
-): Promise<PaginatedResponse<DriverEntity>> => {
-  const response = await api.get<PaginatedResponse<DriverEntity>>(API_ENDPOINTS.drivers.list, {
+export const getDrivers = async (params?: QueryParams): Promise<DriverListResponse> => {
+  const response = await api.get<DriverListResponse>(API_ENDPOINTS.drivers.list, {
     params,
   })
   return response.data
@@ -205,8 +205,12 @@ export interface ApplicationStats {
   recentRejections: RecentRejectionMeta[]
 }
 
-export const getApplicationStats = async (): Promise<ApplicationStats> => {
-  const response = await api.get<{ data: ApplicationStats }>(API_ENDPOINTS.applications.stats)
+export const getApplicationStats = async (
+  params?: OverviewDateFilterParams,
+): Promise<ApplicationStats> => {
+  const response = await api.get<{ data: ApplicationStats }>(API_ENDPOINTS.applications.stats, {
+    params,
+  })
   return response.data.data
 }
 

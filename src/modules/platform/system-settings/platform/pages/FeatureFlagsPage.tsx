@@ -168,7 +168,7 @@ export const FeatureFlagsPage: React.FC = () => {
   const { error } = useToast()
   const { user } = useAuthStore()
 
-  const canWrite = hasPermission(user, 'platform:settings:write')
+  const canWrite = hasPermission(user, 'settings:write')
 
   const [drafts, setDrafts] = useState<FeatureFlagDraftItem[]>([])
   const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)

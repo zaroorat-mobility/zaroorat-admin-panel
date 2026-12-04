@@ -70,21 +70,32 @@ export const LiveDashboardPage: React.FC = () => {
 
   const {
     data: summary,
+    isError: isSummaryError,
     refetch: refetchSummary,
     isFetching: isFetchingSummary,
   } = useLiveSummary(undefined, pollConfig)
   const {
     data: activeRidesData,
     isLoading: isLoadingRides,
+    isError: isRidesError,
     refetch: refetchRides,
   } = useActiveRides({ search, limit: 50 }, pollConfig)
   const {
     data: driversData,
     isLoading: isLoadingDrivers,
+    isError: isDriversError,
     refetch: refetchDrivers,
   } = useLiveDrivers({ search, limit: 50 }, pollConfig)
-  const { data: alertsData, refetch: refetchAlerts } = useLiveAlerts(undefined, pollConfig)
-  const { data: mapData, refetch: refetchMap } = useLiveMap(undefined, pollConfig)
+  const {
+    data: alertsData,
+    isError: isAlertsError,
+    refetch: refetchAlerts,
+  } = useLiveAlerts(undefined, pollConfig)
+  const {
+    data: mapData,
+    isError: isMapError,
+    refetch: refetchMap,
+  } = useLiveMap(undefined, pollConfig)
 
   const handleRefreshAll = async () => {
     await Promise.allSettled([
@@ -382,6 +393,22 @@ export const LiveDashboardPage: React.FC = () => {
         />
       </InfoCardGrid>
 
+      {isSummaryError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
+        >
+          <span>Live operational KPIs could not be loaded. Check connectivity and retry.</span>
+          <button
+            type="button"
+            onClick={() => void handleRefreshAll()}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <PillTabs
         tabs={tabs}
         activeTab={activeTab}
@@ -410,6 +437,8 @@ export const LiveDashboardPage: React.FC = () => {
               columns={rideColumns}
               compact={true}
               isLoading={isLoadingRides}
+              isError={isRidesError}
+              onRetry={() => void refetchRides()}
               hideToolbar={true}
               selectable={false}
               className="border-0 shadow-none rounded-none bg-transparent"
@@ -442,6 +471,8 @@ export const LiveDashboardPage: React.FC = () => {
               columns={driverColumns}
               compact={true}
               isLoading={isLoadingDrivers}
+              isError={isDriversError}
+              onRetry={() => void refetchDrivers()}
               hideToolbar={true}
               selectable={false}
               className="border-0 shadow-none rounded-none bg-transparent"
@@ -464,25 +495,45 @@ export const LiveDashboardPage: React.FC = () => {
           }
           bodyClassName="p-4 sm:p-5"
         >
-          <LiveMap
-            height="520px"
-            routes={(mapData?.rides ?? []).map((r) => ({
-              id: r.id,
-              pickup: { lat: r.pickup.lat, lng: r.pickup.lng, label: r.pickup.address },
-              drop: { lat: r.drop.lat, lng: r.drop.lng, label: r.drop.address },
-              driverLocation: r.driverLocation
-                ? { lat: r.driverLocation.lat, lng: r.driverLocation.lng }
-                : null,
-              path: resolveRoutePath({ path: r.path, encodedPolyline: r.encodedPolyline }),
-            }))}
-            markers={(mapData?.drivers ?? []).map((d) => ({
-              id: d.id,
-              lat: d.lat,
-              lng: d.lng,
-              label: d.name,
-              kind: 'driver' as const,
-            }))}
-          />
+          {isMapError ? (
+            <div className="py-12 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
+              <p>Live fleet telemetry map data failed to load.</p>
+              <button
+                type="button"
+                onClick={() => void refetchMap()}
+                className={EXECUTIVE_OUTLINE_BTN_CLASS}
+              >
+                Retry Map Load
+              </button>
+            </div>
+          ) : (
+            <LiveMap
+              height="520px"
+              showRecenter={true}
+              routes={(mapData?.rides ?? []).map((r) => ({
+                id: r.id,
+                pickup: { lat: r.pickup.lat, lng: r.pickup.lng, label: r.pickup.address },
+                drop: { lat: r.drop.lat, lng: r.drop.lng, label: r.drop.address },
+                driverLocation: r.driverLocation
+                  ? { lat: r.driverLocation.lat, lng: r.driverLocation.lng }
+                  : null,
+                path: resolveRoutePath({ path: r.path, encodedPolyline: r.encodedPolyline }),
+                isFallback: r.isStraightLineFallback,
+              }))}
+              markers={(mapData?.drivers ?? []).map((d) => ({
+                id: d.id,
+                lat: d.lat,
+                lng: d.lng,
+                label: d.name,
+                kind: 'driver' as const,
+                details: [
+                  formatStatusLabel(d.status),
+                  ...(d.vehicleType ? [`Vehicle: ${d.vehicleType}`] : []),
+                  ...(d.phone ? [d.phone] : []),
+                ],
+              }))}
+            />
+          )}
         </SectionCard>
       )}
 
@@ -493,7 +544,18 @@ export const LiveDashboardPage: React.FC = () => {
           icon={<AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />}
           bodyClassName="p-4 sm:p-5 space-y-3"
         >
-          {alerts.length === 0 ? (
+          {isAlertsError ? (
+            <div className="py-10 text-center text-xs text-rose-600 dark:text-rose-400 space-y-2">
+              <p>Unable to load operational delay alerts.</p>
+              <button
+                type="button"
+                onClick={() => void refetchAlerts()}
+                className={EXECUTIVE_OUTLINE_BTN_CLASS}
+              >
+                Retry
+              </button>
+            </div>
+          ) : alerts.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-400">
               No active operational alerts or delays detected.
             </div>

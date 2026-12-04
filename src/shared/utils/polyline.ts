@@ -64,3 +64,31 @@ export function isValidCoordinate(lat: unknown, lng: unknown): boolean {
     !(lat === 0 && lng === 0)
   )
 }
+
+/**
+ * Returns true when a polyline has no real road turns — either empty, a 2-point
+ * origin→destination line, or collinear interpolated points between start and end.
+ */
+export function isStraightLinePath(path?: Array<{ lat: number; lng: number }> | null): boolean {
+  if (!path || path.length <= 2) return true
+  const start = path[0]
+  const end = path[path.length - 1]
+  const cosLat = Math.cos((start.lat * Math.PI) / 180)
+  const dx = (end.lng - start.lng) * cosLat
+  const dy = end.lat - start.lat
+  const lenSq = dx * dx + dy * dy
+  if (lenSq < 1e-12) return true
+
+  const len = Math.sqrt(lenSq)
+  const maxAllowedDeviationDeg = 0.00002
+  for (let i = 1; i < path.length - 1; i++) {
+    const pt = path[i]
+    const px = (pt.lng - start.lng) * cosLat
+    const py = pt.lat - start.lat
+    const perpDist = Math.abs(px * dy - py * dx) / len
+    if (perpDist > maxAllowedDeviationDeg) {
+      return false
+    }
+  }
+  return true
+}

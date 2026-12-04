@@ -90,11 +90,6 @@ const DRIVER_STATUS_OPTIONS = [
   { value: 'pending', label: 'Under Review' },
 ]
 
-const BILLING_MODE_OPTIONS = [
-  { value: 'commission', label: 'Commission per ride' },
-  { value: 'subscription', label: 'Subscription Plan' },
-]
-
 export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   isOpen,
   onClose,
@@ -130,7 +125,6 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
   const [permitType, setPermitType] = useState('')
 
   const [driverStatus, setDriverStatus] = useState('active')
-  const [billingMode, setBillingMode] = useState('')
   const [bankName, setBankName] = useState('')
   const [accountHolderName, setAccountHolderName] = useState('')
   const [accountNumber, setAccountNumber] = useState('')
@@ -204,7 +198,6 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
       setPermitType(d.vehicle?.permitNo || '')
 
       setDriverStatus(d.driverStatus || (d.applicationStatus === 'approved' ? 'active' : 'pending'))
-      setBillingMode(d.paymentModel?.toLowerCase() || '')
       const rawBankName =
         d.bankAccounts?.[0]?.bankName || d.bankAccount?.bankName || d.bankName || ''
       setBankName(rawBankName.toLowerCase() === 'bank' ? '' : rawBankName)
@@ -282,7 +275,6 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
       registrationPlate,
       vehicleType,
       driverStatus,
-      ...(billingMode ? { paymentModel: billingMode.toUpperCase() } : {}),
       ...(bankName.trim() ||
       accountHolderName.trim() ||
       ifscCode.trim() ||
@@ -562,15 +554,6 @@ export const EditDriverModal: React.FC<EditDriverModalProps> = ({
                   value={driverStatus}
                   onChange={setDriverStatus}
                   disabled={loading}
-                />
-
-                <CustomSelect
-                  label="Billing / Plan Mode"
-                  options={BILLING_MODE_OPTIONS}
-                  value={billingMode}
-                  onChange={setBillingMode}
-                  disabled={loading}
-                  placeholder="Select billing mode"
                 />
 
                 <div className="sm:col-span-2 pt-2 border-t border-slate-100 dark:border-slate-800">
