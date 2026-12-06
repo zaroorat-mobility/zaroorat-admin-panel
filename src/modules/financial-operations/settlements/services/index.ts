@@ -4,6 +4,7 @@ import type {
   SettlementBatch,
   DriverSettlement,
   DriverLedgerEntry,
+  DriverFinancialSummary,
   SettlementStatus,
 } from '../types'
 
@@ -47,11 +48,16 @@ const getDriverBreakdown = async (
 const generateSettlementBatch = async (
   periodStart: string,
   periodEnd: string,
-  _drivers?: DriverSettlement[],
+  drivers?: DriverSettlement[],
 ): Promise<SettlementBatch> => {
+  const driverIds = drivers?.map((d) => d.driverId).filter(Boolean)
   const response = await api.post<{ data: SettlementBatch }>(
     API_ENDPOINTS.finance.settlementGenerate,
-    { periodStart, periodEnd },
+    {
+      periodStart,
+      periodEnd,
+      ...(driverIds && driverIds.length > 0 ? { driverIds } : {}),
+    },
   )
   return response.data.data
 }
@@ -74,12 +80,20 @@ const getDriverLedger = async (driverId: string): Promise<DriverLedgerEntry[]> =
   return response.data.data
 }
 
+const getDriverSummary = async (driverId: string): Promise<DriverFinancialSummary> => {
+  const response = await api.get<{ data: DriverFinancialSummary }>(
+    API_ENDPOINTS.finance.driverSummary(driverId),
+  )
+  return response.data.data
+}
+
 export const SettlementService = {
   getSettlements,
   getSettlementById,
   generateSettlementBatch,
   updateSettlementStatus,
   getDriverLedger,
+  getDriverSummary,
   searchDrivers,
   getDriverBreakdown,
 }

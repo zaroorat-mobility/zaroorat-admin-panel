@@ -62,16 +62,41 @@ export type MilestoneInput = {
 export interface ReferralCodeRow {
   id: string
   userId: string
+  userName?: string | null
   userEmail: string | null
   userPhone: string | null
   programId: string
   programCode: string
+  programAudience?: 'RIDER' | 'DRIVER'
   code: string
   usesCount: number
   maxUses: number | null
   isActive: boolean
   status: 'active' | 'inactive'
   createdAt: string
+}
+
+export interface ReferralCodeOwnerOption {
+  userId: string
+  displayName: string
+  phoneNumber: string
+  email: string | null
+  codeTag: string | null
+  verificationStatus: string | null
+}
+
+export interface ReferralCodeInput {
+  userId: string
+  programId: string
+  code: string
+  maxUses?: number | null
+  isActive?: boolean
+}
+
+export interface ReferralCodeUpdateInput {
+  code?: string
+  maxUses?: number | null
+  isActive?: boolean
 }
 
 export interface ReferralRewardRow {

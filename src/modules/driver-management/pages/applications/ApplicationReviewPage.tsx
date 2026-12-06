@@ -16,9 +16,12 @@ import {
   BankInfoCard,
   EditDriverModal,
   DocumentPreviewModal,
+  ReviewActionConfirmModal,
+  ImagePreviewModal,
   BankDetailsReviewStep,
 } from '../../components'
 import { useToast } from '@/shared/context/toast'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import {
   ArrowLeft,
   User,
@@ -37,7 +40,6 @@ import {
   Phone,
   Home,
   ChevronRight,
-  X,
   ThumbsDown,
   RefreshCw,
   AlertTriangle,
@@ -48,7 +50,8 @@ import {
 } from 'lucide-react'
 import { FileImage } from '@/shared/components/FileImage'
 import { getFileReadUrl } from '@/shared/services/file-upload.service'
-import { isFileId, resolveFileRef } from '@/shared/utils/file-ref'
+import { isFileId } from '@/shared/utils/file-ref'
+import { resolveVehicleGallery } from '../../utils/vehicle-media'
 import type { DriverKycDocument } from '../../types'
 import {
   APPLICATION_REVIEW_STEPS,
@@ -90,7 +93,29 @@ export const ApplicationReviewPage: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [editInitialTab, setEditInitialTab] = useState<'personal' | 'vehicle' | 'status'>('personal')
   const [isUpdatingDriver, setIsUpdatingDriver] = useState(false)
+  const [previewImage, setPreviewImage] = useState<string | null>(null)
+  const [previewTitle, setPreviewTitle] = useState('Vehicle Photo Preview')
+  const [decisionSuccess, setDecisionSuccess] = useState<{
+    title: string
+    message: string
+    primaryButtonText: string
+    secondaryButtonText?: string
+    closeToQueue?: boolean
+    onPrimary: () => void
+    onSecondary?: () => void
+  } | null>(null)
   const { mutateAsync: updateDriverMutation, isPending: isUpdatingMutation } = useUpdateDriver()
+
+  const openVehiclePhotoPreview = async (ref: string, title: string) => {
+    if (!ref) return
+    try {
+      const resolvedUrl = isFileId(ref) ? await getFileReadUrl(ref) : ref
+      setPreviewImage(resolvedUrl)
+      setPreviewTitle(title)
+    } catch {
+      showError('Preview unavailable', 'Could not load the vehicle image.')
+    }
+  }
 
   useEffect(() => {
     if (decisionModal === 'none') return
@@ -112,12 +137,15 @@ export const ApplicationReviewPage: React.FC = () => {
     setIsUpdatingDriver(true)
     try {
       await updateDriverMutation({ id: targetId, data: updatedData })
-      showSuccess(
-        'Details Updated',
-        `${updatedData.driverName || data?.driverName || 'Applicant'} details updated successfully.`,
-      )
       setIsEditModalOpen(false)
       void refetch()
+      setDecisionSuccess({
+        title: 'Applicant Details Updated',
+        message: `${updatedData.driverName || data?.driverName || 'Applicant'} details have been updated successfully.`,
+        primaryButtonText: 'Continue Review',
+        closeToQueue: false,
+        onPrimary: () => setDecisionSuccess(null),
+      })
     } catch (err: unknown) {
       showError('Failed to update details', err instanceof Error ? err.message : 'Request failed')
     } finally {
@@ -307,13 +335,7 @@ export const ApplicationReviewPage: React.FC = () => {
     vehicleSeats: data.vehicle?.seatsCapacity ?? '—',
     vehicleFuel: (data.vehicle as any)?.fuelType || '—',
     vehicleCategory: data.vehicle?.vehicleCategory || '—',
-    vehiclePhoto:
-      (data.vehicle as any)?.photoUrl ||
-      (() => {
-        const doc = (data.documents ?? []).find((d) => /vehicle_photo/i.test(d.docType))
-        return doc ? resolveFileRef(doc.fileUrl, doc.fileId) : undefined
-      })() ||
-      undefined,
+    vehiclePhoto: resolveVehicleGallery(data.vehicle, data.documents).primaryPhoto,
 
     submittedDate: fmtReviewDateTime(data.submittedAt),
     statusLabel: APPLICATION_STATUS_LABELS[data.applicationStatus] ?? data.applicationStatus,
@@ -607,6 +629,15 @@ export const ApplicationReviewPage: React.FC = () => {
                 seatsCapacity={appData.vehicleSeats}
                 vehicleCategory={appData.vehicleCategory}
                 photoUrl={appData.vehiclePhoto}
+                onPreviewPhoto={
+                  appData.vehiclePhoto
+                    ? () =>
+                        void openVehiclePhotoPreview(
+                          appData.vehiclePhoto!,
+                          `${appData.vehicleMake} ${appData.vehicleModel} — ${appData.vehicleReg}`.trim(),
+                        )
+                    : undefined
+                }
                 onEdit={() => handleOpenEdit('vehicle')}
               />
 
@@ -1122,6 +1153,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       expiryDate={doc.expiryDate}
                       isExpired={doc.isExpired}
                       uploaded={doc.uploaded}
@@ -1165,6 +1199,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       expiryDate={doc.expiryDate}
                       isExpired={doc.isExpired}
                       uploaded={doc.uploaded}
@@ -1349,6 +1386,15 @@ export const ApplicationReviewPage: React.FC = () => {
               seatsCapacity={appData.vehicleSeats}
               vehicleCategory={appData.vehicleCategory}
               photoUrl={appData.vehiclePhoto}
+              onPreviewPhoto={
+                appData.vehiclePhoto
+                  ? () =>
+                      void openVehiclePhotoPreview(
+                        appData.vehiclePhoto!,
+                        `${appData.vehicleMake} ${appData.vehicleModel} — ${appData.vehicleReg}`.trim(),
+                      )
+                  : undefined
+              }
               onEdit={() => handleOpenEdit('vehicle')}
             />
 
@@ -1507,6 +1553,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       isExpired={doc.isExpired}
                       variant="compact"
                       onClick={() => setSelectedDocument(doc)}
@@ -1542,6 +1591,9 @@ export const ApplicationReviewPage: React.FC = () => {
                       number={doc.number}
                       status={doc.status}
                       image={doc.image}
+                      isPdf={doc.isPdf}
+                      hasBack={Boolean(doc.backImage)}
+                      twoSided={doc.twoSided}
                       isExpired={doc.isExpired}
                       variant="compact"
                       onClick={() => setSelectedDocument(doc)}
@@ -2019,372 +2071,267 @@ export const ApplicationReviewPage: React.FC = () => {
       </div>
 
       {/* ─── Decision Custom Confirmation Popup Modal ────────────────────── */}
-      {decisionModal !== 'none' && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDecisionModal('none')
-          }}
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200 text-center font-sans">
-            <button
-              type="button"
-              onClick={() => setDecisionModal('none')}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            {/* REJECT DECISION MODAL */}
-            {decisionModal === 'reject' && (
-              <div>
-                <div className="w-14 h-14 rounded-full bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3 shadow-2xs">
-                  <ThumbsDown className="w-7 h-7 stroke-[2]" />
-                </div>
-                <h3 className="font-bold text-[18px] text-[#1F2B6D] dark:text-white">
-                  Reject Driver Application?
-                </h3>
-                <p className="text-[12.5px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                  Please provide a reason for rejecting this driver application.
-                </p>
-
-                {/* Driver Application Mini Card */}
-                <div className="mt-4 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 flex items-center gap-3 text-left">
-                  <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-200 border border-slate-200 shrink-0 shadow-2xs">
-                    <FileImage
-                      src={data.profilePhotoUrl}
-                      alt={appData.name}
-                      className="w-full h-full object-cover"
-                      fallback={<User className="w-5 h-5 text-slate-400" />}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-bold text-[#1F2B6D] dark:text-white text-[13px] truncate">
-                        {appData.name}
-                      </h4>
-                      <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
-                        {appData.id}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono">
-                      {appData.phone} • {appData.vehicleReg}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Preset Reasons */}
-                <div className="mt-3 text-left space-y-1.5">
-                  <label className="text-[11.5px] font-bold text-slate-700 dark:text-slate-300">
-                    Select Rejection Reason
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      'Invalid or fraudulent document',
-                      'Expired commercial license',
-                      'Vehicle age limit exceeded',
-                      'Failed background check',
-                      'Incomplete profile details',
-                    ].map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setDecisionReason(opt)}
-                        className={`text-[11px] px-2.5 py-1 rounded-full border transition font-medium cursor-pointer ${
-                          decisionReason === opt
-                            ? 'bg-rose-600 text-white border-rose-600 font-semibold'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={decisionReason}
-                    onChange={(e) => setDecisionReason(e.target.value)}
-                    placeholder="Detailed reason to share with driver..."
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 resize-none outline-none focus:ring-1 focus:ring-rose-500 text-slate-800 dark:text-white mt-1"
-                  />
-                </div>
-
-                {/* Warning Checklist */}
-                <div className="mt-3 p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-800/40 space-y-2 text-left">
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                    <span>Application will be marked as <strong className="text-rose-800 dark:text-rose-300 font-semibold">Rejected</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                    <span>Driver will receive an SMS and see the reason in the driver app</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                    <span>Driver account will remain blocked from receiving rides</span>
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="grid grid-cols-2 gap-3 mt-5">
-                  <button
-                    type="button"
-                    onClick={() => setDecisionModal('none')}
-                    className="w-full py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[13px] transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!decisionReason?.trim() || isRejecting}
-                    onClick={() => {
-                      rejectApp(
-                        { id: id!, notes: decisionReason || 'Application rejected' },
-                        {
-                          onSuccess: () => {
-                            showSuccess('Application Rejected', 'Driver application has been rejected.')
-                            setDecisionModal('none')
-                            refetch()
-                          },
-                          onError: (err: any) => {
-                            showError('Rejection Failed', err?.message || 'Could not reject application')
-                          },
-                        },
-                      )
-                    }}
-                    className="w-full py-2.5 rounded-lg bg-[#DC2626] hover:bg-rose-700 active:scale-[0.99] text-white font-bold text-[13px] shadow-sm transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isRejecting ? 'Rejecting...' : 'Yes, Reject Application'}
-                  </button>
-                </div>
+      {(() => {
+        const applicantSummaryCard = (
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700 border border-slate-200 dark:border-slate-700 shrink-0 shadow-2xs">
+              <FileImage
+                src={data.profilePhotoUrl}
+                alt={appData.name}
+                className="w-full h-full object-cover"
+                fallback={<User className="w-5 h-5 text-slate-400" />}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-bold text-[#1F2B6D] dark:text-white text-[13.5px] truncate">
+                  {appData.name}
+                </h4>
+                <span className="text-[10.5px] font-bold font-mono px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 shrink-0">
+                  {appData.id}
+                </span>
               </div>
-            )}
-
-            {/* APPROVE DECISION MODAL */}
-            {decisionModal === 'approve' && (
-              <div>
-                <div className="w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-3 shadow-2xs">
-                  <Check className="w-7 h-7 stroke-[2.5]" />
-                </div>
-                <h3 className="font-bold text-[18px] text-[#1F2B6D] dark:text-white">
-                  Approve Driver Application?
-                </h3>
-                <p className="text-[12.5px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                  Are you sure you want to approve this driver application?
-                </p>
-
-                {/* Driver Application Mini Card */}
-                <div className="mt-4 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 flex items-center gap-3 text-left">
-                  <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-200 border border-slate-200 shrink-0 shadow-2xs">
-                    <FileImage
-                      src={data.profilePhotoUrl}
-                      alt={appData.name}
-                      className="w-full h-full object-cover"
-                      fallback={<User className="w-5 h-5 text-slate-400" />}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-bold text-[#1F2B6D] dark:text-white text-[13px] truncate">
-                        {appData.name}
-                      </h4>
-                      <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
-                        {appData.id}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono">
-                      {appData.phone} • {appData.vehicleReg}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Checklist — what approval actually does. The payment model is no part of it:
-                    the driver picks it in the driver app after approval. */}
-                <div className="mt-3 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-800/40 space-y-2 text-left">
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>Driver and linked vehicle will be marked <strong className="text-emerald-800 dark:text-emerald-300 font-semibold">Verified</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>Driver will receive an activation SMS</span>
-                  </div>
-                </div>
-
-                {/* Optional Internal Approval Note */}
-                <div className="mt-3 text-left">
-                  <label className="text-[11.5px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                    Approval Note <span className="font-normal text-slate-400">(optional)</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={decisionReason}
-                    onChange={(e) => setDecisionReason(e.target.value)}
-                    placeholder="Optional internal audit note..."
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 resize-none outline-none focus:ring-1 focus:ring-emerald-500 text-slate-800 dark:text-white"
-                  />
-                </div>
-
-                {/* Action Buttons */}
-                <div className="grid grid-cols-2 gap-3 mt-5">
-                  <button
-                    type="button"
-                    onClick={() => setDecisionModal('none')}
-                    className="w-full py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[13px] transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isApproving}
-                    onClick={() => {
-                      approveApp(
-                        { id: id!, notes: decisionReason || 'Application approved' },
-                        {
-                          // An approved driver is no longer an open application (the API
-                          // answers 409), so go back to the queue rather than reload it.
-                          onSuccess: () => {
-                            showSuccess('Application Approved', 'Driver account has been verified and activated.')
-                            setDecisionModal('none')
-                            navigate('/driver-management/applications')
-                          },
-                          onError: (err: any) => {
-                            showError('Approval Failed', err?.message || 'Could not approve application')
-                          },
-                        },
-                      )
-                    }}
-                    className="w-full py-2.5 rounded-lg bg-[#059669] hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-[13px] shadow-sm transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    {isApproving ? 'Approving...' : 'Yes, Approve Application'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* RE-UPLOAD / RESUBMISSION DECISION MODAL */}
-            {decisionModal === 'reupload' && (
-              <div>
-                <div className="w-14 h-14 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-3 shadow-2xs">
-                  <RefreshCw className="w-7 h-7 stroke-[2]" />
-                </div>
-                <h3 className="font-bold text-[18px] text-[#1F2B6D] dark:text-white">
-                  Request Re-submission?
-                </h3>
-                <p className="text-[12.5px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                  Driver will be asked to re-upload required documents or correct details.
-                </p>
-
-                {/* Driver Application Mini Card */}
-                <div className="mt-4 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/60 flex items-center gap-3 text-left">
-                  <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-200 border border-slate-200 shrink-0 shadow-2xs">
-                    <FileImage
-                      src={data.profilePhotoUrl}
-                      alt={appData.name}
-                      className="w-full h-full object-cover"
-                      fallback={<User className="w-5 h-5 text-slate-400" />}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-bold text-[#1F2B6D] dark:text-white text-[13px] truncate">
-                        {appData.name}
-                      </h4>
-                      <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
-                        {appData.id}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono">
-                      {appData.phone} • {appData.vehicleReg}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Preset Reasons */}
-                <div className="mt-3 text-left space-y-1.5">
-                  <label className="text-[11.5px] font-bold text-slate-700 dark:text-slate-300">
-                    Select Re-submission Reason
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      'Unclear document photos',
-                      'Document is expired',
-                      'Vehicle details mismatch',
-                      'Selfie unclear / blurred',
-                      'Missing insurance certificate',
-                    ].map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setDecisionReason(opt)}
-                        className={`text-[11px] px-2.5 py-1 rounded-full border transition font-medium cursor-pointer ${
-                          decisionReason === opt
-                            ? 'bg-amber-600 text-white border-amber-600 font-semibold'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={decisionReason}
-                    onChange={(e) => setDecisionReason(e.target.value)}
-                    placeholder="Specific instructions for the driver..."
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 resize-none outline-none focus:ring-1 focus:ring-amber-500 text-slate-800 dark:text-white mt-1"
-                  />
-                </div>
-
-                {/* Notice Checklist */}
-                <div className="mt-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-800/40 space-y-2 text-left">
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>Application will be set to <strong className="text-amber-800 dark:text-amber-300 font-semibold">Requires Re-submission</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-slate-300">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>Driver will receive an SMS and push notification with upload link</span>
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="grid grid-cols-2 gap-3 mt-5">
-                  <button
-                    type="button"
-                    onClick={() => setDecisionModal('none')}
-                    className="w-full py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[13px] transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!decisionReason?.trim() || isResubmitting}
-                    onClick={() => {
-                      resubmitApp(
-                        { id: id!, notes: decisionReason || 'Please re-upload required documents' },
-                        {
-                          onSuccess: () => {
-                            showSuccess('Re-submission Requested', 'Driver has been notified to re-submit.')
-                            setDecisionModal('none')
-                            refetch()
-                          },
-                          onError: (err: any) => {
-                            showError('Request Failed', err?.message || 'Could not request re-submission')
-                          },
-                        },
-                      )
-                    }}
-                    className="w-full py-2.5 rounded-lg bg-[#F59E0B] hover:bg-amber-600 active:scale-[0.99] text-white font-bold text-[13px] shadow-sm transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isResubmitting ? 'Sending...' : 'Send Re-submission Request'}
-                  </button>
-                </div>
-              </div>
-            )}
+              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono">
+                {appData.phone} • {appData.vehicleReg}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        )
+
+        return (
+          <>
+            <ReviewActionConfirmModal
+              isOpen={decisionModal === 'reject'}
+              tone="rose"
+              icon={<ThumbsDown className="w-6 h-6 stroke-[2.2]" />}
+              title="Reject Driver Application?"
+              subtitle="Please provide a reason for rejecting this driver application."
+              summaryCard={applicantSummaryCard}
+              reasonLabel="Select Rejection Reason"
+              presetReasons={[
+                'Invalid or fraudulent document',
+                'Expired commercial license',
+                'Vehicle age limit exceeded',
+                'Failed background check',
+                'Incomplete profile details',
+              ]}
+              reasonValue={decisionReason}
+              onReasonChange={setDecisionReason}
+              reasonPlaceholder="Detailed reason to share with driver..."
+              requireReason
+              impacts={[
+                {
+                  icon: <XCircle className="w-4 h-4" />,
+                  content: (
+                    <>
+                      Application will be marked as{' '}
+                      <strong className="text-rose-800 dark:text-rose-300 font-semibold">
+                        Rejected
+                      </strong>
+                    </>
+                  ),
+                },
+                {
+                  icon: <XCircle className="w-4 h-4" />,
+                  content: 'Driver will receive an SMS and see the reason in the driver app',
+                },
+                {
+                  icon: <XCircle className="w-4 h-4" />,
+                  content: 'Driver account will remain blocked from receiving rides',
+                },
+              ]}
+              confirmText="Yes, Reject Application"
+              loadingText="Rejecting..."
+              isPending={isRejecting}
+              onCancel={() => setDecisionModal('none')}
+              onConfirm={() => {
+                rejectApp(
+                  { id: id!, notes: decisionReason || 'Application rejected' },
+                  {
+                    onSuccess: () => {
+                      setDecisionModal('none')
+                      setDecisionReason('')
+                      void refetch()
+                      setDecisionSuccess({
+                        title: 'Application Rejected',
+                        message: `${appData.name}'s driver application has been rejected.`,
+                        primaryButtonText: 'Go to Applications Queue',
+                        secondaryButtonText: 'Stay on Application',
+                        onPrimary: () => {
+                          setDecisionSuccess(null)
+                          navigate('/driver-management/applications')
+                        },
+                        onSecondary: () => setDecisionSuccess(null),
+                      })
+                    },
+                    onError: (err: any) => {
+                      showError('Rejection Failed', err?.message || 'Could not reject application')
+                    },
+                  },
+                )
+              }}
+            />
+
+            <ReviewActionConfirmModal
+              isOpen={decisionModal === 'approve'}
+              tone="emerald"
+              icon={<Check className="w-6 h-6 stroke-[2.5]" />}
+              title="Approve Driver Application?"
+              subtitle="Are you sure you want to approve this driver application?"
+              summaryCard={applicantSummaryCard}
+              showReasonInput
+              reasonLabel="Approval Note (optional)"
+              reasonValue={decisionReason}
+              onReasonChange={setDecisionReason}
+              reasonPlaceholder="Optional internal audit note..."
+              impacts={[
+                {
+                  icon: <CheckCircle2 className="w-4 h-4" />,
+                  content: (
+                    <>
+                      Driver and linked vehicle will be marked{' '}
+                      <strong className="text-emerald-800 dark:text-emerald-300 font-semibold">
+                        Verified
+                      </strong>
+                    </>
+                  ),
+                },
+                {
+                  icon: <CheckCircle2 className="w-4 h-4" />,
+                  content: 'Driver will receive an activation SMS',
+                },
+              ]}
+              confirmText="Yes, Approve Application"
+              loadingText="Approving..."
+              isPending={isApproving}
+              onCancel={() => setDecisionModal('none')}
+              onConfirm={() => {
+                approveApp(
+                  { id: id!, notes: decisionReason || 'Application approved' },
+                  {
+                    // An approved driver is no longer an open application (the API
+                    // answers 409), so go back to the queue rather than reload it.
+                    onSuccess: () => {
+                      setDecisionModal('none')
+                      setDecisionReason('')
+                      setDecisionSuccess({
+                        title: 'Application Approved',
+                        message: `${appData.name}'s driver account has been verified and activated.`,
+                        primaryButtonText: 'Go to Applications Queue',
+                        secondaryButtonText: 'View Driver Profile',
+                        closeToQueue: true,
+                        onPrimary: () => {
+                          setDecisionSuccess(null)
+                          navigate('/driver-management/applications')
+                        },
+                        onSecondary: () => {
+                          setDecisionSuccess(null)
+                          navigate(`/driver-management/drivers/${id}`)
+                        },
+                      })
+                    },
+                    onError: (err: any) => {
+                      showError('Approval Failed', err?.message || 'Could not approve application')
+                    },
+                  },
+                )
+              }}
+            />
+
+            <ReviewActionConfirmModal
+              isOpen={decisionModal === 'reupload'}
+              tone="amber"
+              icon={<RefreshCw className="w-6 h-6 stroke-[2.2]" />}
+              title="Request Re-submission?"
+              subtitle="Driver will be asked to re-upload required documents or correct details."
+              summaryCard={applicantSummaryCard}
+              reasonLabel="Select Re-submission Reason"
+              presetReasons={[
+                'Unclear document photos',
+                'Document is expired',
+                'Vehicle details mismatch',
+                'Selfie unclear / blurred',
+                'Missing insurance certificate',
+              ]}
+              reasonValue={decisionReason}
+              onReasonChange={setDecisionReason}
+              reasonPlaceholder="Specific instructions for the driver..."
+              requireReason
+              impacts={[
+                {
+                  icon: <AlertTriangle className="w-4 h-4" />,
+                  content: (
+                    <>
+                      Application will be set to{' '}
+                      <strong className="text-amber-800 dark:text-amber-300 font-semibold">
+                        Requires Re-submission
+                      </strong>
+                    </>
+                  ),
+                },
+                {
+                  icon: <AlertTriangle className="w-4 h-4" />,
+                  content: 'Driver will receive an SMS and push notification with upload link',
+                },
+              ]}
+              confirmText="Send Re-submission Request"
+              loadingText="Sending..."
+              isPending={isResubmitting}
+              onCancel={() => setDecisionModal('none')}
+              onConfirm={() => {
+                resubmitApp(
+                  { id: id!, notes: decisionReason || 'Please re-upload required documents' },
+                  {
+                    onSuccess: () => {
+                      setDecisionModal('none')
+                      setDecisionReason('')
+                      void refetch()
+                      setDecisionSuccess({
+                        title: 'Re-submission Requested',
+                        message: `${appData.name} has been notified to re-upload the requested documents.`,
+                        primaryButtonText: 'Go to Applications Queue',
+                        secondaryButtonText: 'Stay on Application',
+                        onPrimary: () => {
+                          setDecisionSuccess(null)
+                          navigate('/driver-management/applications')
+                        },
+                        onSecondary: () => setDecisionSuccess(null),
+                      })
+                    },
+                    onError: (err: any) => {
+                      showError('Request Failed', err?.message || 'Could not request re-submission')
+                    },
+                  },
+                )
+              }}
+            />
+          </>
+        )
+      })()}
+
+      {/* ─── Decision Completion Modal ────────────────────────────────────────── */}
+      <SuccessModal
+        isOpen={Boolean(decisionSuccess)}
+        onClose={() => {
+          const shouldLeave = decisionSuccess?.closeToQueue
+          setDecisionSuccess(null)
+          if (shouldLeave) navigate('/driver-management/applications')
+        }}
+        onPrimaryAction={decisionSuccess?.onPrimary}
+        onSecondaryAction={decisionSuccess?.onSecondary}
+        title={decisionSuccess?.title}
+        message={decisionSuccess?.message}
+        primaryButtonText={decisionSuccess?.primaryButtonText}
+        secondaryButtonText={decisionSuccess?.secondaryButtonText}
+      />
+
+      {/* ─── Vehicle Photo Preview Modal ──────────────────────────────────────── */}
+      <ImagePreviewModal
+        isOpen={!!previewImage}
+        onClose={() => setPreviewImage(null)}
+        imageUrl={previewImage || ''}
+        title={previewTitle}
+      />
 
       {/* ─── Custom Edit Driver Modal ────────────────────────────────────────── */}
       <EditDriverModal

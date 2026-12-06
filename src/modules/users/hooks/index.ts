@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as api from '../api'
 import UserService from '../services'
+import { syncAuthenticatedUser } from '@/infrastructure/auth/session-refresh'
+import { useAuthStore } from '@/store/auth.store'
 import type { QueryParams } from '@/shared/types'
 import type { UserFormData, UserEditFormData } from '../schemas'
 
@@ -23,7 +26,9 @@ export const useCreateUser = () => {
   return useMutation({
     mutationFn: (data: UserFormData) => UserService.createUser(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'assignable-roles'] })
     },
   })
 }
@@ -33,8 +38,13 @@ export const useUpdateUser = (id: string) => {
   return useMutation({
     mutationFn: (data: UserEditFormData) => UserService.updateUser(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
-      queryClient.invalidateQueries({ queryKey: ['users', 'detail', id] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'detail', id] })
+      void queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'assignable-roles'] })
+      if (useAuthStore.getState().user?.id === id) {
+        void syncAuthenticatedUser()
+      }
     },
   })
 }
@@ -44,7 +54,24 @@ export const useDeleteUser = () => {
   return useMutation({
     mutationFn: (id: string) => UserService.deleteUser(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['rbac', 'roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['users', 'assignable-roles'] })
     },
+  })
+}
+
+export const useResendUserInvite = () => {
+  return useMutation({
+    mutationFn: (id: string) => UserService.resendInvite(id),
+  })
+}
+
+export const useAssignableRoles = (enabled = true) => {
+  return useQuery({
+    queryKey: ['users', 'assignable-roles'],
+    queryFn: api.getAssignableRoles,
+    enabled,
+    staleTime: 60 * 1000,
   })
 }

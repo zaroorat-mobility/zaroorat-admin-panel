@@ -4,11 +4,15 @@ import { useAuthStore } from '@/store/auth.store'
 import { AuthHero } from '@/components/auth-scene'
 import navbarLogo from '@/assets/images/navbar_logo.jpg'
 
-export const AuthLayout: React.FC = () => {
+export interface AuthLayoutProps {
+  allowAuthenticated?: boolean
+}
+
+export const AuthLayout: React.FC<AuthLayoutProps> = ({ allowAuthenticated = false }) => {
   const { isAuthenticated } = useAuthStore()
 
   // Redirect to dashboard if session already active
-  if (isAuthenticated) {
+  if (!allowAuthenticated && isAuthenticated) {
     return <Navigate to="/dashboard" replace />
   }
 
@@ -25,7 +29,13 @@ export const AuthLayout: React.FC = () => {
         
         {/* Logo header for small screens only */}
         <div className="flex md:hidden flex-col items-center justify-center mb-6 w-full text-center">
-          <img src={navbarLogo} alt="Zaroorat Mobility" className="h-10 object-contain mb-2 translate-x-3" />
+          <div className="inline-flex items-center justify-center px-2 py-1 mb-2">
+            <img
+              src={navbarLogo}
+              alt="Zaroorat Mobility"
+              className="h-9 max-w-[190px] object-contain block mix-blend-multiply dark:mix-blend-screen dark:invert dark:grayscale dark:contrast-200"
+            />
+          </div>
           <p className="text-xs text-slate-550 dark:text-dark-400">
             Administration Portal
           </p>

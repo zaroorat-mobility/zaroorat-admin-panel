@@ -1,312 +1,339 @@
-import React, { useState } from 'react'
-import { Plus, Edit2 } from 'lucide-react'
+import React, { useMemo, useState } from 'react'
+import { CheckCircle2, Edit2, FileText, Hash, Mail, Plus } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { Button } from '@/shared/components/ui/Button'
-import { Card, CardContent } from '@/shared/components/ui/Card'
-import { StatusBadge } from '@/shared/components/StatusBadge'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
+import {
+  ActiveStatusPill,
+  ChannelPill,
+  TemplateDetailsModal,
+  TemplateFormModal,
+} from '../components'
 import { useCreateTemplate, useTemplates, useUpdateTemplate } from '../hooks'
 import type { NotificationChannel, NotificationTemplate, TemplateInput } from '../types'
 
 const CHANNELS: NotificationChannel[] = ['PUSH', 'SMS', 'EMAIL', 'IN_APP', 'WHATSAPP']
 
-type FormState = {
-  eventKey: string
-  channel: NotificationChannel
-  subject: string
-  body: string
-  variables: string
-  isActive: boolean
-}
-
-const emptyForm = (): FormState => ({
-  eventKey: '',
-  channel: 'PUSH',
-  subject: '',
-  body: '',
-  variables: '',
-  isActive: true,
-})
-
-function errMsg(err: unknown): string {
-  return (
-    (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-      ?.message ??
-    (err as Error)?.message ??
-    'Failed to save template'
-  )
-}
-
 export const TemplatesPage: React.FC = () => {
   const canWrite = hasPermission(useAuthStore((s) => s.user), 'communications:write')
-  const [channelFilter, setChannelFilter] = useState<NotificationChannel | ''>('')
+  const [channelFilter, setChannelFilter] = useState<NotificationChannel | 'all'>('all')
   const [activeFilter, setActiveFilter] = useState<'all' | 'true' | 'false'>('all')
-  const [showForm, setShowForm] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm())
-  const [error, setError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
-  const { data, isLoading, refetch } = useTemplates({
+  const [formModalOpen, setFormModalOpen] = useState(false)
+  const [editingTemplate, setEditingTemplate] = useState<NotificationTemplate | null>(null)
+  const [detailTemplate, setDetailTemplate] = useState<NotificationTemplate | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
+    null,
+  )
+
+  const { data, isLoading, isFetching, isError, refetch } = useTemplates({
     limit: 50,
-    channel: channelFilter || undefined,
+    channel: channelFilter === 'all' ? undefined : channelFilter,
     isActive: activeFilter,
   })
   const create = useCreateTemplate()
   const update = useUpdateTemplate()
 
-  const rows = data?.data ?? []
+  const apiRows = data?.data ?? []
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return apiRows
+    return apiRows.filter(
+      (r) =>
+        r.eventKey.toLowerCase().includes(q) ||
+        (r.subject ?? '').toLowerCase().includes(q) ||
+        r.body.toLowerCase().includes(q),
+    )
+  }, [apiRows, search])
+
+  const activeCount = apiRows.filter((r) => r.isActive).length
+  const pushSmsCount = apiRows.filter((r) => r.channel === 'PUSH' || r.channel === 'SMS').length
+  const otherChannelCount = apiRows.filter((r) =>
+    ['EMAIL', 'IN_APP', 'WHATSAPP'].includes(r.channel),
+  ).length
+
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatExecutiveTimestamp())
+  }
 
   const openCreate = () => {
-    setEditingId(null)
-    setForm(emptyForm())
-    setError(null)
-    setShowForm(true)
+    setEditingTemplate(null)
+    setFormModalOpen(true)
   }
 
   const openEdit = (row: NotificationTemplate) => {
-    setEditingId(row.id)
-    setForm({
-      eventKey: row.eventKey,
-      channel: row.channel,
-      subject: row.subject ?? '',
-      body: row.body,
-      variables: row.variables.join(', '),
-      isActive: row.isActive,
-    })
-    setError(null)
-    setShowForm(true)
+    setEditingTemplate(row)
+    setFormModalOpen(true)
   }
 
-  const toPayload = (): TemplateInput => ({
-    eventKey: form.eventKey.trim(),
-    channel: form.channel,
-    subject: form.subject.trim() || null,
-    body: form.body.trim(),
-    variables: form.variables
-      .split(',')
-      .map((v) => v.trim())
-      .filter(Boolean),
-    isActive: form.isActive,
-  })
-
-  const submit = () => {
-    setError(null)
-    const payload = toPayload()
-    const onError = (err: unknown) => setError(errMsg(err))
-    const onSuccess = () => {
-      setShowForm(false)
-      refetch()
-    }
-
+  const handleSaveTemplate = async (payload: TemplateInput, editingId: string | null) => {
     if (editingId) {
-      update.mutate({ id: editingId, updates: payload }, { onSuccess, onError })
+      await update.mutateAsync({ id: editingId, updates: payload })
+      setFormModalOpen(false)
+      setSuccessNotice({
+        title: 'Template Updated',
+        message: `Template "${payload.eventKey}" (${payload.channel}) has been updated.`,
+      })
     } else {
-      create.mutate(payload, { onSuccess, onError })
+      await create.mutateAsync(payload)
+      setFormModalOpen(false)
+      setSuccessNotice({
+        title: 'Template Created',
+        message: `Template "${payload.eventKey}" (${payload.channel}) is now saved in your catalog.`,
+      })
     }
+    void handleRefresh()
   }
+
+  const hasFilters = Boolean(search.trim() || activeFilter !== 'all' || channelFilter !== 'all')
+  const handleReset = () => {
+    setSearch('')
+    setActiveFilter('all')
+    setChannelFilter('all')
+  }
+
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Channels' },
+    ...CHANNELS.map((ch) => ({ id: ch, label: ch.replace('_', ' ') })),
+  ]
 
   const columns: DataTableColumn<NotificationTemplate>[] = [
     {
       key: 'eventKey',
       label: 'Event Key',
-      render: (val: string) => <span className="font-mono font-bold text-xs">{val}</span>,
-    },
-    {
-      key: 'channel',
-      label: 'Channel',
+      sortable: true,
+      align: 'left',
       render: (val: string) => (
-        <span className="text-[10px] font-bold uppercase tracking-wide bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
           {val}
         </span>
       ),
     },
     {
+      key: 'channel',
+      label: 'Channel',
+      align: 'center',
+      render: (val: NotificationChannel) => <ChannelPill channel={val} />,
+    },
+    {
       key: 'body',
       label: 'Template Body',
+      align: 'left',
       render: (val: string, row) => (
-        <div className="max-w-xs">
-          {row.subject ? (
-            <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+        <div className="max-w-xs text-left">
+          {row.subject && (
+            <p className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">
               {row.subject}
             </p>
-          ) : null}
-          <p className="text-xs text-muted-foreground line-clamp-2">{val}</p>
+          )}
+          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{val}</p>
         </div>
       ),
     },
     {
       key: 'variables',
       label: 'Variables',
+      align: 'left',
       render: (_: unknown, row) =>
         row.variables.length ? (
-          <span className="text-[10px] font-mono text-slate-500">{row.variables.join(', ')}</span>
+          <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+            {row.variables.join(', ')}
+          </span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-slate-400">—</span>
         ),
     },
     {
       key: 'isActive',
       label: 'Status',
-      render: (val: boolean) => <StatusBadge status={val ? 'active' : 'inactive'} />,
+      align: 'center',
+      render: (val: boolean) => <ActiveStatusPill isActive={val} />,
     },
     {
       key: 'updatedAt',
       label: 'Updated',
+      sortable: true,
+      align: 'center',
       render: (val: string) => (
-        <span className="text-[10px] font-mono text-muted-foreground">
-          {new Date(val).toLocaleString()}
+        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          {new Date(val).toLocaleString('en-IN')}
         </span>
       ),
     },
-    ...(canWrite
-      ? [
-          {
-            key: 'actions',
-            label: 'Action',
-            align: 'center' as const,
-            render: (_: unknown, row: NotificationTemplate) => (
-              <Button size="sm" variant="ghost" onClick={() => openEdit(row)} className="h-7 text-xs gap-1">
-                <Edit2 className="h-3 w-3" />
-                Edit
-              </Button>
-            ),
-          },
-        ]
-      : []),
+    {
+      key: 'actions',
+      label: 'Actions',
+      align: 'center',
+      render: (_: unknown, row: NotificationTemplate) => (
+        <div
+          className="flex items-center justify-center gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setDetailTemplate(row)}
+            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+          >
+            View
+          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => openEdit(row)}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Edit2 className="h-3 w-3" />
+              <span>Edit</span>
+            </button>
+          )}
+        </div>
+      ),
+    },
   ]
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title="Notification Templates"
-        description="Manage multi-channel notification templates keyed by event identifiers."
+        description="Manage multi-channel notification templates keyed by event identifiers and dynamic variables."
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetching}
         actions={
           canWrite ? (
-            <Button onClick={openCreate} className="gap-1.5 text-xs h-9">
-              <Plus className="h-4 w-4" />
-              New Template
-            </Button>
+            <button type="button" onClick={openCreate} className={EXECUTIVE_PRIMARY_BTN_CLASS}>
+              <Plus className="w-4 h-4" />
+              <span>New Template</span>
+            </button>
           ) : undefined
         }
       />
 
-      <div className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          <select
-            value={channelFilter}
-            onChange={(e) => setChannelFilter(e.target.value as NotificationChannel | '')}
-            className="text-xs border border-border rounded-md px-2 py-1.5 bg-card"
-          >
-            <option value="">All channels</option>
-            {CHANNELS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <select
-            value={activeFilter}
-            onChange={(e) => setActiveFilter(e.target.value as 'all' | 'true' | 'false')}
-            className="text-xs border border-border rounded-md px-2 py-1.5 bg-card"
-          >
-            <option value="all">All statuses</option>
-            <option value="true">Active only</option>
-            <option value="false">Inactive only</option>
-          </select>
-        </div>
+      <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Total Templates"
+          value={apiRows.length}
+          icon={FileText}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Matching current filter"
+        />
+        <InfoCard
+          label="Active Templates"
+          value={activeCount}
+          icon={CheckCircle2}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Enabled for dispatch"
+        />
+        <InfoCard
+          label="Push & SMS"
+          value={pushSmsCount}
+          icon={Hash}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Mobile instant channels"
+        />
+        <InfoCard
+          label="Email / WhatsApp / In-App"
+          value={otherChannelCount}
+          icon={Mail}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Rich notification channels"
+        />
+      </InfoCardGrid>
 
-        <DataTable columns={columns} data={rows} isLoading={isLoading} resultLabel="templates" />
-      </div>
+      <PillTabs
+        tabs={tabs}
+        activeTab={channelFilter}
+        onChange={(id) => setChannelFilter(id as NotificationChannel | 'all')}
+      />
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <Card className="w-full max-w-lg premium-card">
-            <CardContent className="p-5 space-y-4 text-xs">
-              <h3 className="font-bold text-sm">{editingId ? 'Edit Template' : 'Create Template'}</h3>
-              {error ? <p className="text-rose-600 text-xs">{error}</p> : null}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1 col-span-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-450">Event Key</label>
-                  <input
-                    value={form.eventKey}
-                    onChange={(e) => setForm({ ...form, eventKey: e.target.value })}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-                    placeholder="ride.completed"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold uppercase text-slate-450">Channel</label>
-                  <select
-                    value={form.channel}
-                    onChange={(e) => setForm({ ...form, channel: e.target.value as NotificationChannel })}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-                  >
-                    {CHANNELS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold uppercase text-slate-450">Active</label>
-                  <select
-                    value={form.isActive ? 'true' : 'false'}
-                    onChange={(e) => setForm({ ...form, isActive: e.target.value === 'true' })}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-                  >
-                    <option value="true">Active</option>
-                    <option value="false">Inactive</option>
-                  </select>
-                </div>
-                <div className="space-y-1 col-span-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-450">Subject (optional)</label>
-                  <input
-                    value={form.subject}
-                    onChange={(e) => setForm({ ...form, subject: e.target.value })}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-                  />
-                </div>
-                <div className="space-y-1 col-span-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-450">Body</label>
-                  <textarea
-                    rows={4}
-                    value={form.body}
-                    onChange={(e) => setForm({ ...form, body: e.target.value })}
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-                  />
-                </div>
-                <div className="space-y-1 col-span-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-450">
-                    Variables (comma-separated)
-                  </label>
-                  <input
-                    value={form.variables}
-                    onChange={(e) => setForm({ ...form, variables: e.target.value })}
-                    placeholder="riderName, rideCode"
-                    className="w-full px-3 py-2 border border-border rounded-lg bg-slate-50 dark:bg-slate-950"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                <Button variant="outline" size="sm" onClick={() => setShowForm(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={submit}
-                  disabled={create.isPending || update.isPending || !form.eventKey.trim() || !form.body.trim()}
-                >
-                  {create.isPending || update.isPending ? 'Saving…' : 'Save Template'}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+      <ExecutiveFilterBar hasActiveFilters={hasFilters} onReset={handleReset}>
+        <ExecutiveFilterSelect
+          label="Template Status"
+          value={activeFilter}
+          onChange={(v) => setActiveFilter(v as 'all' | 'true' | 'false')}
+          options={[
+            { value: 'all', label: 'All Statuses' },
+            { value: 'true', label: 'Active Only' },
+            { value: 'false', label: 'Inactive Only' },
+          ]}
+          className="lg:col-span-4"
+        />
+        <ExecutiveSearchInput
+          label="Search Templates"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search event key, subject, or message body..."
+          className="lg:col-span-8"
+        />
+      </ExecutiveFilterBar>
+
+      <SectionCard
+        title={`NOTIFICATION TEMPLATES (${filteredRows.length})`}
+        subtitle="Click any row to inspect template variables and preview copy."
+        icon={<FileText className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
+        <DataTable
+          columns={columns}
+          data={filteredRows}
+          compact={true}
+          isLoading={isLoading}
+          isError={isError}
+          onRetry={() => void refetch()}
+          selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setDetailTemplate(row)}
+          resultLabel="templates"
+          pageSizeOptions={[5, 10, 25, 50]}
+        />
+      </SectionCard>
+
+      <TemplateFormModal
+        isOpen={formModalOpen}
+        initialTemplate={editingTemplate}
+        isPending={create.isPending || update.isPending}
+        onClose={() => setFormModalOpen(false)}
+        onSubmit={handleSaveTemplate}
+      />
+
+      <TemplateDetailsModal
+        template={detailTemplate}
+        canWrite={canWrite}
+        onClose={() => setDetailTemplate(null)}
+        onEdit={openEdit}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+        onPrimaryAction={() => setSuccessNotice(null)}
+      />
     </PageWrapper>
   )
 }

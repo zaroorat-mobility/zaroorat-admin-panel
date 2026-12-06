@@ -1,189 +1,374 @@
-import React, { useEffect, useMemo } from 'react'
-import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Car, Pencil, Plus, Shield, Trash2, Type, User } from 'lucide-react'
+import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { Button } from '@/shared/components/ui/Button'
-import { Input } from '@/shared/components/ui/Input'
-import { Select } from '@/shared/components/ui/Select'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { SectionCard, StatusPill } from '@/shared/components/executive'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
-import { hasPermission } from '@/infrastructure/permissions'
-import { defaultFonts, type AppFontSpec } from '@/design-system/tokens'
+import { type AppFontSpec } from '@/design-system/tokens'
+import {
+  SETTINGS_STUDIO_GRID_CLASS,
+  SettingsError,
+  SettingsLoading,
+  SettingsSectionRail,
+  type SettingsSectionRailItem,
+} from '@/modules/platform/system-settings/components'
+import { usePlatformPageActions } from '@/modules/platform/layout/platform-page-context'
+import { FontsPreview, PublishBar } from '../components'
+import { FontEditModal } from '../components/FontEditModal'
 import { useFonts, useUpdateFonts } from '../hooks'
-import { fontsFormSchema, type FontsFormValues } from '../schemas'
 import { buildUpdateFontsBody, mapFontRecordsToSpecs } from '../services'
 import type { AppClient } from '../types'
 
-const appOptions = [
-  { label: 'Admin', value: 'admin' },
-  { label: 'Driver', value: 'driver' },
-  { label: 'Rider', value: 'rider' },
-]
+interface FontTableRow {
+  id: string
+  index: number
+  family: string
+  weight: string
+  style: 'normal' | 'italic'
+  source: 'bundled' | 'google' | 'remote'
+  url: string | null
+  isActive: boolean
+}
 
-const sourceOptions = [
-  { label: 'Bundled', value: 'bundled' },
-  { label: 'Google', value: 'google' },
-  { label: 'Remote', value: 'remote' },
-]
+const APP_META: Record<AppClient, { label: string; subtitle: string }> = {
+  admin: {
+    label: 'Admin Portal',
+    subtitle: 'Manage display, UI sans, and monospace font stack bundled with the Admin Portal.',
+  },
+  driver: {
+    label: 'Driver App',
+    subtitle: 'Manage mobile partner font families, weights, and remote font URLs.',
+  },
+  rider: {
+    label: 'Rider App',
+    subtitle: 'Manage rider mobile typography stack synced via the public app config bundle.',
+  },
+}
 
-const styleOptions = [
-  { label: 'Normal', value: 'normal' },
-  { label: 'Italic', value: 'italic' },
-]
+const SOURCE_LABEL: Record<'bundled' | 'google' | 'remote', string> = {
+  bundled: 'Bundled',
+  google: 'Google Fonts',
+  remote: 'Remote CDN',
+}
 
 export const FontsSettingsPage: React.FC = () => {
   const { user } = useAuthStore()
   const canWrite = hasPermission(user, 'settings:write')
-  const { success, error } = useToast()
+  const { error } = useToast()
 
-  const { control, register, handleSubmit, reset, setValue } = useForm<FontsFormValues>({
-    resolver: zodResolver(fontsFormSchema),
-    defaultValues: { app: 'admin', fonts: defaultFonts },
-  })
-
-  const app = (useWatch({ control, name: 'app' }) ?? 'admin') as AppClient
+  const [app, setApp] = useState<AppClient>('admin')
   const { data: fontRecords = [], isLoading, isError } = useFonts(app)
   const updateFonts = useUpdateFonts()
-  const { fields, append, remove } = useFieldArray({ control, name: 'fonts' })
 
-  const mapped = useMemo(() => mapFontRecordsToSpecs(fontRecords), [fontRecords])
+  const [liveFontsByApp, setLiveFontsByApp] = useState<Partial<Record<AppClient, AppFontSpec[]>>>({})
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   useEffect(() => {
-    if (isLoading) return
-    reset({
-      app,
-      fonts: mapped.length > 0 ? mapped : defaultFonts,
-    })
-  }, [app, mapped, isLoading, reset])
+    setLiveFontsByApp({})
+  }, [fontRecords])
+  const [modalOpen, setModalOpen] = useState(false)
+  const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit')
+  const [editIndex, setEditIndex] = useState<number | null>(null)
+  const [deleteIndex, setDeleteIndex] = useState<number | null>(null)
 
-  const onSubmit = (values: FontsFormValues) => {
-    const cleaned: AppFontSpec[] = values.fonts.map((f) => ({
-      family: f.family ?? 'Inter',
-      weight: f.weight ?? '400',
-      style: f.style ?? 'normal',
-      source: f.source ?? 'bundled',
-      url: f.url === '' || f.url == null ? null : f.url,
-      isActive: f.isActive ?? true,
-    }))
-    updateFonts.mutate(buildUpdateFontsBody(values.app, cleaned), {
-      onSuccess: () => success('Fonts saved', `${values.app} font list updated.`),
-      onError: (err) =>
-        error('Save failed', err instanceof Error ? err.message : 'Could not save fonts'),
-    })
+  const mapped = useMemo(() => mapFontRecordsToSpecs(fontRecords), [fontRecords])
+  const currentFonts = useMemo<AppFontSpec[]>(
+    () => liveFontsByApp[app] ?? mapped,
+    [liveFontsByApp, app, mapped],
+  )
+
+  const rows: FontTableRow[] = useMemo(
+    () =>
+      currentFonts.map((f, index) => ({
+        id: `${index}-${f.family}-${f.weight}`,
+        index,
+        family: f.family,
+        weight: f.weight,
+        style: f.style ?? 'normal',
+        source: f.source ?? 'bundled',
+        url: f.url ?? null,
+        isActive: f.isActive !== false,
+      })),
+    [currentFonts],
+  )
+
+  const headerActions = useMemo(
+    () => <PublishBar compact app={app} showReset />,
+    [app],
+  )
+  usePlatformPageActions(headerActions)
+
+  const openAdd = useCallback(() => {
+    if (!canWrite) return
+    setModalMode('add')
+    setEditIndex(null)
+    setModalOpen(true)
+  }, [canWrite])
+
+  const openEdit = useCallback(
+    (index: number) => {
+      if (!canWrite) return
+      setModalMode('edit')
+      setEditIndex(index)
+      setModalOpen(true)
+    },
+    [canWrite],
+  )
+
+  const persistFonts = useCallback(
+    async (nextFonts: AppFontSpec[], toastMsg: string) => {
+      await updateFonts.mutateAsync(buildUpdateFontsBody(app, nextFonts))
+      setLiveFontsByApp((prev) => ({ ...prev, [app]: nextFonts }))
+      setSuccessNotice({
+        title: 'Font Stack Updated',
+        message: toastMsg,
+      })
+    },
+    [app, updateFonts],
+  )
+
+  const handleSaveFont = useCallback(
+    async (font: AppFontSpec) => {
+      const nextFonts =
+        modalMode === 'add'
+          ? [...currentFonts, font]
+          : currentFonts.map((item, idx) => (idx === editIndex ? font : item))
+      try {
+        await persistFonts(nextFonts, `${app} font stack updated.`)
+        setModalOpen(false)
+        setEditIndex(null)
+      } catch (err) {
+        error('Save failed', err instanceof Error ? err.message : 'Could not save fonts')
+        throw err
+      }
+    },
+    [modalMode, currentFonts, editIndex, persistFonts, app, error],
+  )
+
+  const handleConfirmDelete = async () => {
+    if (deleteIndex === null || currentFonts.length <= 1) return
+    const removed = currentFonts[deleteIndex]
+    const nextFonts = currentFonts.filter((_, idx) => idx !== deleteIndex)
+    try {
+      await persistFonts(nextFonts, `Removed ${removed?.family ?? 'font'} from ${app}.`)
+      setDeleteIndex(null)
+    } catch (err) {
+      setDeleteIndex(null)
+      error('Remove failed', err instanceof Error ? err.message : 'Could not remove font')
+    }
   }
 
-  if (isLoading) return <p className="py-8 text-sm text-slate-500">Loading fonts…</p>
-  if (isError) return <p className="py-8 text-sm text-rose-600">Failed to load fonts.</p>
+  if (isLoading) return <SettingsLoading />
+  if (isError) return <SettingsError />
+
+  const leftNavItems: SettingsSectionRailItem<AppClient>[] = [
+    {
+      id: 'admin',
+      label: 'Admin Portal',
+      icon: Shield,
+      count: app === 'admin' ? currentFonts.length : undefined,
+    },
+    {
+      id: 'driver',
+      label: 'Driver App',
+      icon: Car,
+      count: app === 'driver' ? currentFonts.length : undefined,
+    },
+    {
+      id: 'rider',
+      label: 'Rider App',
+      icon: User,
+      count: app === 'rider' ? currentFonts.length : undefined,
+    },
+  ]
+
+  const columns: DataTableColumn<FontTableRow>[] = [
+    {
+      key: 'family',
+      label: 'Font Family',
+      align: 'left',
+      render: (_val: string, row) => (
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-[#1F2B6D]/10 dark:bg-blue-500/20 text-[11px] font-bold text-[#1F2B6D] dark:text-blue-300 font-mono shrink-0">
+            {row.index + 1}
+          </span>
+          <div className="min-w-0">
+            <p
+              className="text-xs font-bold text-[#1F2B6D] dark:text-white truncate"
+              style={{ fontFamily: row.family || 'inherit' }}
+            >
+              {row.family}
+            </p>
+            {row.url && (
+              <p className="text-[10.5px] font-mono text-slate-400 truncate max-w-[220px]">
+                {row.url}
+              </p>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'weight',
+      label: 'Weight & Style',
+      align: 'left',
+      render: (_val: string, row) => (
+        <span className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 capitalize">
+          {row.weight} · {row.style}
+        </span>
+      ),
+    },
+    {
+      key: 'source',
+      label: 'Source',
+      align: 'center',
+      render: (val: FontTableRow['source']) => (
+        <StatusPill label={SOURCE_LABEL[val]} tone="blue" showDot={false} />
+      ),
+    },
+    {
+      key: 'isActive',
+      label: 'Status',
+      align: 'center',
+      render: (val: boolean) => (
+        <StatusPill
+          label={val ? 'Active' : 'Inactive'}
+          tone={val ? 'emerald' : 'slate'}
+          showDot={false}
+        />
+      ),
+    },
+    {
+      key: 'id',
+      label: 'Actions',
+      align: 'right',
+      render: (_val: string, row) => (
+        <div
+          className="inline-flex items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canWrite}
+            onClick={() => openEdit(row.index)}
+            icon={<Pencil className="w-3.5 h-3.5" />}
+          >
+            Edit
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canWrite || currentFonts.length <= 1 || updateFonts.isPending}
+            onClick={() => setDeleteIndex(row.index)}
+            icon={<Trash2 className="w-3.5 h-3.5 text-rose-500" />}
+            aria-label={`Remove ${row.family}`}
+          />
+        </div>
+      ),
+    },
+  ]
+
+  const activeMeta = APP_META[app]
+  const fontBeingRemoved = deleteIndex !== null ? currentFonts[deleteIndex] : null
 
   return (
-    <form
-      onSubmit={handleSubmit(onSubmit)}
-      className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-left dark:border-slate-700 dark:bg-slate-950/40"
-    >
-      <Controller
-        control={control}
-        name="app"
-        render={({ field }) => (
-          <div className="max-w-xs">
-            <Select
-              label="App"
-              options={appOptions}
-              value={field.value}
-              onChange={(e) => {
-                field.onChange(e.target.value)
-                setValue('app', e.target.value as AppClient)
-              }}
-            />
-          </div>
-        )}
+    <>
+      <div className={SETTINGS_STUDIO_GRID_CLASS}>
+        {/* Column 1: Client App Selector Rail */}
+        <SettingsSectionRail
+          items={leftNavItems}
+          activeId={app}
+          onSelect={(nextApp) => setApp(nextApp)}
+        />
+
+        {/* Column 2: Fonts Table */}
+        <div className="min-w-0 space-y-4">
+          <SectionCard
+            title={`${activeMeta.label} Font Stack`}
+            subtitle={activeMeta.subtitle}
+            icon={<Type className="w-4 h-4" />}
+            hideDividers
+            className="rounded-2xl"
+            bodyClassName="p-0"
+            headerRight={
+              <div className="flex items-center gap-2">
+                <StatusPill label={`${rows.length} Fonts`} tone="blue" showDot={false} />
+                {canWrite && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={openAdd}
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                  >
+                    Add Font
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            <div className="pt-2">
+              <DataTable
+                columns={columns}
+                data={rows}
+                rowIdKey="id"
+                pageSizeOptions={[50]}
+                hideToolbar
+                hidePagination
+                compact
+                onRowClick={(row) => openEdit(row.index)}
+                className="border-0 rounded-none shadow-none"
+              />
+            </div>
+          </SectionCard>
+        </div>
+
+        {/* Column 3: Sticky Right Interactive Font Preview */}
+        <div className="lg:sticky lg:top-4">
+          <FontsPreview fonts={currentFonts} app={app} />
+        </div>
+      </div>
+
+      <FontEditModal
+        isOpen={modalOpen}
+        app={app}
+        mode={modalMode}
+        initialFont={editIndex !== null ? (currentFonts[editIndex] ?? null) : null}
+        isPending={updateFonts.isPending}
+        onClose={() => {
+          setModalOpen(false)
+          setEditIndex(null)
+        }}
+        onSubmit={handleSaveFont}
       />
 
-      <div className="space-y-3">
-        {fields.map((field, index) => (
-          <div
-            key={field.id}
-            className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            <Input label="Family" {...register(`fonts.${index}.family`)} />
-            <Input label="Weight" {...register(`fonts.${index}.weight`)} />
-            <Controller
-              control={control}
-              name={`fonts.${index}.style`}
-              render={({ field: styleField }) => (
-                <Select
-                  label="Style"
-                  options={styleOptions}
-                  value={styleField.value}
-                  onChange={(e) => styleField.onChange(e.target.value)}
-                />
-              )}
-            />
-            <Controller
-              control={control}
-              name={`fonts.${index}.source`}
-              render={({ field: sourceField }) => (
-                <Select
-                  label="Source"
-                  options={sourceOptions}
-                  value={sourceField.value}
-                  onChange={(e) => sourceField.onChange(e.target.value)}
-                />
-              )}
-            />
-            <Input label="URL (optional)" {...register(`fonts.${index}.url`)} />
-            <label className="flex items-center gap-2 pt-6 text-xs font-semibold text-slate-600">
-              <input type="checkbox" {...register(`fonts.${index}.isActive`)} />
-              Active
-            </label>
-            <div className="flex items-end sm:col-span-2 lg:col-span-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="gap-1 text-xs text-rose-600"
-                disabled={!canWrite || fields.length <= 1}
-                onClick={() => remove(index)}
-                icon={<Trash2 className="h-3.5 w-3.5" />}
-              >
-                Remove
-              </Button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <ConfirmationModal
+        isOpen={deleteIndex !== null}
+        title={`Remove ${fontBeingRemoved?.family ?? 'Font'}?`}
+        description={`This removes ${fontBeingRemoved?.family ?? 'this font'} (${fontBeingRemoved?.weight ?? '400'}) from the ${app} font stack.`}
+        confirmText="Remove Font"
+        cancelText="Cancel"
+        variant="danger"
+        loading={updateFonts.isPending}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteIndex(null)}
+      />
 
-      <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5 text-xs"
-          disabled={!canWrite}
-          onClick={() =>
-            append({
-              family: 'Inter',
-              weight: '400',
-              style: 'normal',
-              source: 'bundled',
-              url: null,
-              isActive: true,
-            })
-          }
-          icon={<Plus className="h-3.5 w-3.5" />}
-        >
-          Add font
-        </Button>
-        <Button
-          type="submit"
-          className="gap-1.5 text-xs"
-          disabled={!canWrite || updateFonts.isPending}
-          loading={updateFonts.isPending}
-          icon={<Save className="h-3.5 w-3.5" />}
-        >
-          Save fonts
-        </Button>
-      </div>
-    </form>
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+      />
+    </>
   )
 }
 

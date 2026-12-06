@@ -188,7 +188,7 @@ export function mapKycDocumentToReviewDoc(d: DriverKycDocument): ReviewDocumentI
     uploaded: fmtReviewDateTime(d.createdAt),
     status: getDocStatusLabel(d.verifyStatus),
     image: resolveFileRef(d.fileUrl, d.fileId),
-    backImage: d.backFileId ?? '',
+    backImage: resolveFileRef(undefined, d.backFileId),
     twoSided: !isDocPdf && TWO_SIDED_DOC_TYPES.has(d.docType.toLowerCase()),
     isPdf: isDocPdf,
     contentType: d.contentType,

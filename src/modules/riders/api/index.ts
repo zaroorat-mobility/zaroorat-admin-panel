@@ -1,16 +1,59 @@
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
-import type { QueryParams, PaginatedResponse } from '@/shared/types'
-import type { RiderEntity, RiderDetails } from '../types'
+import type { QueryParams } from '@/shared/types'
+import type {
+  RiderDetails,
+  RiderDetailQueryParams,
+  RiderDeletionRequestsQuery,
+  RiderDeletionRequestsResponse,
+  RiderListResponse,
+  RiderOverviewDto,
+} from '../types'
 
-export const getRiders = async (params?: QueryParams): Promise<PaginatedResponse<RiderEntity>> => {
-  const response = await api.get<PaginatedResponse<RiderEntity>>(API_ENDPOINTS.riders.list, {
+function sanitizeDateParams(params?: RiderDetailQueryParams) {
+  if (!params || (!params.startDate && !params.endDate)) return undefined
+  return {
+    ...(params.startDate ? { startDate: params.startDate } : {}),
+    ...(params.endDate ? { endDate: params.endDate } : {}),
+  }
+}
+
+export const getRidersOverview = async (
+  params?: RiderDetailQueryParams,
+): Promise<RiderOverviewDto> => {
+  const cleanedParams = sanitizeDateParams(params)
+  const response = await api.get<{ data: RiderOverviewDto }>(
+    API_ENDPOINTS.riders.overview,
+    cleanedParams ? { params: cleanedParams } : undefined,
+  )
+  return response.data.data
+}
+
+export const getRiderDeletionRequests = async (
+  params?: RiderDeletionRequestsQuery,
+): Promise<RiderDeletionRequestsResponse> => {
+  const response = await api.get<RiderDeletionRequestsResponse>(
+    API_ENDPOINTS.riders.deletionRequests,
+    params ? { params } : undefined,
+  )
+  return response.data
+}
+
+export const getRiders = async (params?: QueryParams): Promise<RiderListResponse> => {
+  const response = await api.get<RiderListResponse>(API_ENDPOINTS.riders.list, {
     params,
   })
   return response.data
 }
 
-export const getRiderById = async (id: string): Promise<RiderDetails> => {
-  const response = await api.get<{ data: RiderDetails }>(API_ENDPOINTS.riders.detail(id))
+export const getRiderById = async (
+  id: string,
+  params?: RiderDetailQueryParams,
+): Promise<RiderDetails> => {
+  const cleanedParams = sanitizeDateParams(params)
+  const response = await api.get<{ data: RiderDetails }>(
+    API_ENDPOINTS.riders.detail(id),
+    cleanedParams ? { params: cleanedParams } : undefined,
+  )
   return response.data.data
 }
 

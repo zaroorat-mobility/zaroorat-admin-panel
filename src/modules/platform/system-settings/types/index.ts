@@ -9,25 +9,46 @@ export type MaskedSecret = '********' | ''
 
 export type FeatureFlagStatus = 'ON' | 'OFF' | 'PARTIAL'
 
-export type MapProviderName = 'google' | 'mappls'
+export type MapProviderName = 'google'
 
 export type PaymentGatewayName = 'mock' | 'razorpay' | 'stripe'
 
 export type SmsProviderName = 'mock' | 'airtel'
 
-export type PushProviderName = 'mock'
+export type PushProviderName = 'mock' | 'fcm'
 
-export type EmailProviderName = 'smtp'
+export type EmailProviderName = 'smtp' | 'mock'
 
 export type IntegrationKind = 'payment' | 'sms' | 'push' | 'email' | 'maps'
 
 export type IntegrationHealthStatus = 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'DOWN'
 
+export type CanonicalHomeRideTileKey =
+  | 'auto'
+  | 'bike'
+  | 'car'
+  | 'outstation'
+  | 'rentals'
+  | 'scheduled'
+
+export type HomeRideTileKey = CanonicalHomeRideTileKey | (string & {})
+
+export interface HomeRideTileSetting {
+  key: HomeRideTileKey
+  label: string
+  iconUrl: string
+  enabled: boolean
+  displayOrder: number
+}
+
 export interface GeneralSettings {
   platformName: SettingField<string>
+  customerAppName?: SettingField<string>
+  driverAppName?: SettingField<string>
   logoUrl: SettingField<string>
   customerLogoUrl?: SettingField<string>
   driverLogoUrl?: SettingField<string>
+  homeRideTiles?: SettingField<HomeRideTileSetting[]>
   supportPhone: SettingField<string>
   supportEmail: SettingField<string>
   defaultLanguage: SettingField<string>
@@ -37,9 +58,12 @@ export interface GeneralSettings {
 
 export interface UpdateGeneralSettingsBody {
   platformName?: string
+  customerAppName?: string
+  driverAppName?: string
   logoUrl?: string
   customerLogoUrl?: string
   driverLogoUrl?: string
+  homeRideTiles?: HomeRideTileSetting[]
   supportPhone?: string
   supportEmail?: string
   defaultLanguage?: string
@@ -61,6 +85,9 @@ export interface RideSettings {
   arrivalRequiredFixes?: SettingField<number>
   dispatchMaxRounds?: SettingField<number>
   dispatchMaxAttemptedDrivers?: SettingField<number>
+  commissionMinOnlineBalance?: SettingField<number>
+  scheduledMinLeadMinutes?: SettingField<number>
+  scheduledMaxAdvanceDays?: SettingField<number>
 }
 
 export interface UpdateRideSettingsBody {
@@ -77,6 +104,9 @@ export interface UpdateRideSettingsBody {
   arrivalRequiredFixes?: number
   dispatchMaxRounds?: number
   dispatchMaxAttemptedDrivers?: number
+  commissionMinOnlineBalance?: number
+  scheduledMinLeadMinutes?: number
+  scheduledMaxAdvanceDays?: number
 }
 
 export interface OtpSettings {
@@ -97,11 +127,24 @@ export interface UpdateOtpSettingsBody {
   resendIntervalSeconds?: number
 }
 
+export type ApplicationIdFormat = 'TIMESTAMP_RANDOM' | 'DATE_SEQUENCE' | 'PADDED_SEQUENCE'
+export type ApplicationIdSeparator = '_' | '-' | ''
+
 export interface OnboardingSettings {
   driverRequiredDocuments: SettingField<string[]>
   vehicleRequiredDocuments: SettingField<string[]>
   driverDocExpiryWarningDays: SettingField<number>
   requireApprovedDocuments: SettingField<boolean>
+  applicationIdPrefix?: SettingField<string>
+  applicationIdFormat?: SettingField<ApplicationIdFormat>
+  applicationIdSeparator?: SettingField<ApplicationIdSeparator>
+  applicationIdSequenceDigits?: SettingField<number>
+  applicationIdSample?: SettingField<string>
+  customerIdPrefix?: SettingField<string>
+  customerIdFormat?: SettingField<ApplicationIdFormat>
+  customerIdSeparator?: SettingField<ApplicationIdSeparator>
+  customerIdSequenceDigits?: SettingField<number>
+  customerIdSample?: SettingField<string>
 }
 
 export interface UpdateOnboardingSettingsBody {
@@ -109,6 +152,14 @@ export interface UpdateOnboardingSettingsBody {
   vehicleRequiredDocuments?: string[]
   driverDocExpiryWarningDays?: number
   requireApprovedDocuments?: boolean
+  applicationIdPrefix?: string
+  applicationIdFormat?: ApplicationIdFormat
+  applicationIdSeparator?: ApplicationIdSeparator
+  applicationIdSequenceDigits?: number
+  customerIdPrefix?: string
+  customerIdFormat?: ApplicationIdFormat
+  customerIdSeparator?: ApplicationIdSeparator
+  customerIdSequenceDigits?: number
 }
 
 export interface FeatureFlag {
@@ -167,15 +218,16 @@ export interface UpdateMaintenanceSettingsBody {
 export interface MapProviderConfigView {
   enabled: boolean
   configured: boolean
+  clientSdkConfigured?: boolean
   baseUrl?: string
+  capabilities?: string[]
 }
 
 export interface MapSettingsView {
-  primaryProvider: string
+  primaryProvider: MapProviderName
   version: number
   providers: {
     google: MapProviderConfigView
-    mappls: MapProviderConfigView
   }
 }
 
@@ -187,23 +239,12 @@ export interface UpdateMapSettingsBody {
     // It is write-only here on purpose: the backend accepts it but never returns
     // it on `MapSettingsView`, so it has no place on that type.
     google?: { enabled?: boolean; apiKey?: string; clientSdkKey?: string; baseUrl?: string }
-    mappls?: {
-      enabled?: boolean
-      restApiKey?: string
-      clientId?: string
-      clientSecret?: string
-      clientSdkKey?: string
-      baseUrl?: string
-    }
   }
 }
 
 export interface TestProviderHealthBody {
   providerName: MapProviderName
   apiKey?: string
-  restApiKey?: string
-  clientId?: string
-  clientSecret?: string
   baseUrl?: string
 }
 
@@ -231,10 +272,23 @@ export interface PaymentSettingsView {
   configured?: boolean
   webhookConfigured?: boolean
   providers?: {
-    razorpay: PaymentProviderView & { keyId: MaskedSecret; keySecret: MaskedSecret; webhookSecret: MaskedSecret }
+    razorpay: PaymentProviderView & {
+      keyId: MaskedSecret
+      keySecret: MaskedSecret
+      webhookSecret: MaskedSecret
+      previousWebhookSecret?: MaskedSecret
+      previousWebhookSecretExpiresAt?: string | null
+    }
     stripe: PaymentProviderView & { secretKey: MaskedSecret; webhookSecret: MaskedSecret }
   }
-  razorpay?: Partial<PaymentProviderView> & { keyId: MaskedSecret; keySecret: MaskedSecret; configured: boolean; webhookSecret?: MaskedSecret }
+  razorpay?: Partial<PaymentProviderView> & {
+    keyId: MaskedSecret
+    keySecret: MaskedSecret
+    configured: boolean
+    webhookSecret?: MaskedSecret
+    previousWebhookSecret?: MaskedSecret
+    previousWebhookSecretExpiresAt?: string | null
+  }
   stripe?: Partial<PaymentProviderView> & { secretKey: MaskedSecret; configured: boolean; webhookSecret?: MaskedSecret }
   /** Company email sent with every driver payment ('' = not set) and the
    *  Driver App's method switches; UPI is always on, so it has none. */
@@ -244,6 +298,7 @@ export interface PaymentSettingsView {
 export interface DriverPaymentsSettings {
   checkoutEmail: string
   methods: { netbanking: boolean; wallet: boolean; card: boolean }
+  pilotDriverIds?: string[]
 }
 
 export interface UpdatePaymentSettingsBody {
@@ -257,6 +312,8 @@ export interface UpdatePaymentSettingsBody {
       keyId?: string
       keySecret?: string
       webhookSecret?: string
+      previousWebhookSecret?: string
+      previousWebhookSecretExpiresAt?: string | null
     }
     stripe?: {
       enabled?: boolean

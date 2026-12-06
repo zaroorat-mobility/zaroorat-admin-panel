@@ -2,29 +2,166 @@ import axios, { isAxiosError } from 'axios'
 import { APP_CONFIG } from '@/app/config'
 import { decodeJwtExpiryMs } from '@/infrastructure/auth/token-utils'
 import { storage } from '@/infrastructure/storage'
-import { useAuthStore } from '@/store/auth.store'
+import { useAuthStore, type User } from '@/store/auth.store'
 import { parseTokenPair } from './token-utils'
+import { toSessionUser, type SessionUserInput } from './session-user'
 
 let refreshPromise: Promise<string | null> | null = null
+let syncUserPromise: Promise<User | null> | null = null
 
-function isRefreshAuthFailure(error: unknown): boolean {
-  return isAxiosError(error) && (error.response?.status === 401 || error.response?.status === 403)
+export interface UserAccessChangeEvent {
+  previousUser: User
+  nextUser: User
+}
+
+type AccessChangeListener = (event: UserAccessChangeEvent) => void
+const accessChangeListeners = new Set<AccessChangeListener>()
+
+export function onUserAccessChanged(listener: AccessChangeListener): () => void {
+  accessChangeListeners.add(listener)
+  return () => {
+    accessChangeListeners.delete(listener)
+  }
+}
+
+function normalizedList(values: readonly string[] | undefined): string {
+  return [...new Set(values ?? [])].sort().join('|')
+}
+
+export function hasUserAccessChanged(previousUser: User | null, nextUser: User): boolean {
+  if (!previousUser || previousUser.id !== nextUser.id) return false
+  return (
+    previousUser.role !== nextUser.role ||
+    normalizedList(previousUser.roles) !== normalizedList(nextUser.roles) ||
+    normalizedList(previousUser.permissions) !== normalizedList(nextUser.permissions)
+  )
+}
+
+function emitUserAccessChanged(previousUser: User | null, nextUser: User): void {
+  if (!previousUser || !hasUserAccessChanged(previousUser, nextUser)) return
+  for (const listener of accessChangeListeners) {
+    try {
+      listener({ previousUser, nextUser })
+    } catch {
+      // Ignore listener errors so auth refresh never aborts
+    }
+  }
+}
+
+type MeEndpointResponse = SessionUserInput | { user: SessionUserInput }
+
+function unwrapSessionUser(data: MeEndpointResponse): SessionUserInput {
+  if (data && typeof data === 'object' && 'user' in data && data.user) {
+    return data.user
+  }
+  return data as SessionUserInput
+}
+
+function isRefreshFatalFailure(error: unknown): boolean {
+  if (!isAxiosError(error)) {
+    return error instanceof Error && error.message.includes('Invalid token refresh response')
+  }
+  const status = error.response?.status
+  return status === 400 || status === 401 || status === 403
+}
+
+function readStoredString(key: string): string | null {
+  return storage.get<string>(key) ?? storage.session.get<string>(key)
+}
+
+function readStoredNumber(key: string): number | null {
+  return storage.get<number>(key) ?? storage.session.get<number>(key)
+}
+
+async function fetchMeWithToken(accessToken: string): Promise<User> {
+  const response = await axios.get<MeEndpointResponse>(`${APP_CONFIG.api.baseUrl}/auth/me`, {
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+  const rawUser = unwrapSessionUser(response.data)
+  if (!rawUser || !Array.isArray(rawUser.roles)) {
+    throw new Error('Invalid /auth/me response payload')
+  }
+  const previousUser = useAuthStore.getState().user
+  const freshUser = toSessionUser(rawUser)
+  useAuthStore.getState().setUser(freshUser)
+  emitUserAccessChanged(previousUser, freshUser)
+  return freshUser
 }
 
 /**
- * Rotate the refresh token and persist a new access token pair.
+ * Fetches `/auth/me` with the active access token and updates Zustand + storage user
+ * roles and permissions immediately (deduplicated across concurrent callers).
+ * If the access token returns 401 (e.g. TOKEN_STALE after an admin role update),
+ * rotates the session cleanly before retrying.
+ */
+export async function syncAuthenticatedUser(options?: { allowRefresh?: boolean }): Promise<User | null> {
+  const allowRefresh = options?.allowRefresh !== false
+  const { token, isAuthenticated } = useAuthStore.getState()
+  if (!isAuthenticated || !token) return null
+
+  if (!syncUserPromise) {
+    syncUserPromise = (async () => {
+      try {
+        const currentToken = useAuthStore.getState().token
+        if (!currentToken) return null
+        return await fetchMeWithToken(currentToken)
+      } catch (error) {
+        if (isAxiosError(error)) {
+          const status = error.response?.status
+          if (status === 401 && allowRefresh) {
+            const newToken = await refreshSession({ force: true, skipUserSync: true })
+            if (!newToken) return null
+            try {
+              return await fetchMeWithToken(newToken)
+            } catch (retryError) {
+              if (
+                isAxiosError(retryError) &&
+                (retryError.response?.status === 401 || retryError.response?.status === 403)
+              ) {
+                useAuthStore.getState().clearCredentials()
+              }
+              return null
+            }
+          }
+          if (status === 401 || status === 403) {
+            useAuthStore.getState().clearCredentials()
+          }
+        }
+        return null
+      } finally {
+        syncUserPromise = null
+      }
+    })()
+  }
+
+  return syncUserPromise
+}
+
+/**
+ * Rotate the refresh token and persist a new access token pair + latest `/auth/me` profile.
  * Returns the new access token, or null when refresh is not possible.
  */
-export async function refreshSession(options?: { force?: boolean }): Promise<string | null> {
+export async function refreshSession(options?: {
+  force?: boolean
+  skipUserSync?: boolean
+}): Promise<string | null> {
   const { refreshToken, token, tokenExpiresAt, isAuthenticated } = useAuthStore.getState()
-  if (!isAuthenticated || !refreshToken) return null
+  if (!isAuthenticated) return null
+  if (!refreshToken) {
+    if (options?.force) useAuthStore.getState().clearCredentials()
+    return null
+  }
 
-  // Check if another tab has already refreshed the token in localStorage
-  const latestStoredToken = storage.get<string>('auth_token')
-  const latestExpiry = storage.get<number>('auth_token_expires_at')
+  // Check if another tab has already refreshed the token
+  const latestStoredToken = readStoredString('auth_token')
+  const latestExpiry = readStoredNumber('auth_token_expires_at')
   if (latestStoredToken && latestStoredToken !== token && latestExpiry && latestExpiry - Date.now() > 90_000) {
-    const latestRefresh = storage.get<string>('auth_refresh_token')
+    const latestRefresh = readStoredString('auth_refresh_token')
     useAuthStore.getState().updateTokens(latestStoredToken, latestRefresh || refreshToken)
+    if (!options?.skipUserSync) void syncAuthenticatedUser({ allowRefresh: false })
     return latestStoredToken
   }
 
@@ -35,8 +172,11 @@ export async function refreshSession(options?: { force?: boolean }): Promise<str
     }
   }
 
-  const refreshTokenSnapshot = storage.get<string>('auth_refresh_token') || useAuthStore.getState().refreshToken
-  if (!refreshTokenSnapshot) return null
+  const refreshTokenSnapshot = readStoredString('auth_refresh_token') || useAuthStore.getState().refreshToken
+  if (!refreshTokenSnapshot) {
+    if (options?.force) useAuthStore.getState().clearCredentials()
+    return null
+  }
 
   if (!refreshPromise) {
     refreshPromise = (async () => {
@@ -57,19 +197,23 @@ export async function refreshSession(options?: { force?: boolean }): Promise<str
         if (!pair) throw new Error('Invalid token refresh response')
 
         useAuthStore.getState().updateTokens(pair.accessToken, pair.refreshToken, pair.accessTokenExpiresInSec)
+        if (!options?.skipUserSync) {
+          await syncAuthenticatedUser({ allowRefresh: false })
+        }
         return pair.accessToken
       } catch (error) {
         // Before clearing credentials, check if another tab has already refreshed successfully
-        const latestToken = storage.get<string>('auth_token')
-        const latestTokenExpiry = storage.get<number>('auth_token_expires_at')
+        const latestToken = readStoredString('auth_token')
+        const latestTokenExpiry = readStoredNumber('auth_token_expires_at')
         if (latestToken && latestToken !== token && (!latestTokenExpiry || latestTokenExpiry > Date.now())) {
-          const latestRefresh = storage.get<string>('auth_refresh_token')
+          const latestRefresh = readStoredString('auth_refresh_token')
           if (latestRefresh) {
             useAuthStore.getState().updateTokens(latestToken, latestRefresh)
+            if (!options?.skipUserSync) void syncAuthenticatedUser({ allowRefresh: false })
             return latestToken
           }
         }
-        if (isRefreshAuthFailure(error)) {
+        if (isRefreshFatalFailure(error) || options?.force) {
           useAuthStore.getState().clearCredentials()
         }
         return null

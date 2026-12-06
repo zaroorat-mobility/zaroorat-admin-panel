@@ -50,6 +50,12 @@ describe('fare rules list', () => {
     assert.equal(toDisplayFareRule(rule({ cityCode: 'GLOBAL' })).cityZone, 'All cities (GLOBAL)')
     assert.equal(toDisplayFareRule(rule({ serviceZoneName: 'Airport' })).cityZone, 'Airport (SGR)')
   })
+
+  it('distinguishes scheduled and instant service types on fare rule display rows', () => {
+    assert.equal(toDisplayFareRule(rule({ serviceType: 'scheduled' })).serviceType, 'scheduled')
+    assert.equal(toDisplayFareRule(rule({ serviceType: 'instant' })).serviceType, 'instant')
+    assert.equal(toDisplayFareRule(rule({ serviceType: null })).serviceType, 'instant')
+  })
 })
 
 describe('fare preview', () => {

@@ -13,6 +13,7 @@ import { applyCssVariables } from './applyCssVariables'
 import { isValidBundleShape, mergeBundle } from './merge'
 
 let lastBundle: AppConfigBundle | null = null
+let pendingConfigFetch: Promise<PartialDeep<AppConfigBundle> | null> | null = null
 
 function schemeTokens(bundle: AppConfigBundle, scheme: AppColorScheme) {
   return bundle.theme[scheme]?.tokens ?? (scheme === 'dark' ? darkTokens : lightTokens)
@@ -25,16 +26,15 @@ export function resetToBundledDefaults(scheme?: AppColorScheme): void {
 }
 
 async function fetchAdminPublicConfig(): Promise<PartialDeep<AppConfigBundle> | null> {
-  try {
-    const res = await api.get<{ data: unknown }>(API_ENDPOINTS.appConfig.public, {
-      params: { app: 'admin', locale: 'en' },
-    })
-    const payload = res.data.data
-    if (!isValidBundleShape(payload)) return null
-    return payload
-  } catch {
-    return null
+  if (!pendingConfigFetch) {
+    pendingConfigFetch = api
+      .get<{ data: unknown }>(API_ENDPOINTS.appConfig.public, {
+        params: { app: 'admin', locale: 'en' },
+      })
+      .then((res) => (isValidBundleShape(res.data.data) ? res.data.data : null))
+      .catch(() => null)
   }
+  return pendingConfigFetch
 }
 
 /**

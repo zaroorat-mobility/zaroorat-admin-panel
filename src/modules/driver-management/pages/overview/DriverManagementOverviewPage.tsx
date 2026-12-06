@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   FileText,
@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Calendar,
+  ChevronDown,
   UserCheck,
   RefreshCw,
   TrendingUp,
@@ -19,9 +20,20 @@ import {
   UserPlus,
 } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
+import { Button } from '@/shared/components/ui/Button'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { useApplications, useApplicationStats, useDrivers, useVehicles, useExpiryAlerts } from '../../hooks'
 import { useAuditLogs } from '@/modules/audit-log'
-import { ActionDropdown } from '../../components'
+import { ActionDropdown, ManualRegistrationModal } from '../../components'
+import {
+  ActivityQuickViewModal,
+  ApplicationQuickViewModal,
+  type OverviewActivityPreviewItem,
+  type OverviewApplicationPreviewItem,
+} from '../../components/OverviewDetailModals'
+import { resolveOverviewDateRange, type OverviewDatePreset } from '../../utils/overviewDateRange'
 import {
   CardTable,
   CardThead,
@@ -41,16 +53,67 @@ const ACTION_LABELS: Record<string, string> = {
 
 export const DriverManagementOverviewPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((state) => state.user)
+  const canReadVehicles = hasPermission(user, 'vehicles:read')
+  const canReadAudit = hasPermission(user, 'audit:read')
+  const canVerifyDrivers = hasPermission(user, 'drivers:verify')
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false)
+  const [selectedApplication, setSelectedApplication] =
+    useState<OverviewApplicationPreviewItem | null>(null)
+  const [selectedActivity, setSelectedActivity] =
+    useState<OverviewActivityPreviewItem | null>(null)
   const [lastUpdated, setLastUpdated] = useState(() => new Date().toLocaleTimeString())
+  const [datePreset, setDatePreset] = useState<OverviewDatePreset>('all_time')
+  const [customStartDate, setCustomStartDate] = useState('')
+  const [customEndDate, setCustomEndDate] = useState('')
+  const [isDateMenuOpen, setIsDateMenuOpen] = useState(false)
+  const dateMenuRef = useRef<HTMLDivElement>(null)
 
-  // Real hooks data
-  const { data: applicationsResponse, refetch: refetchApplications } = useApplications({ limit: 50 })
-  const { data: driversResponse, refetch: refetchDrivers } = useDrivers({ limit: 50 })
-  const { data: vehiclesResponse, refetch: refetchVehicles } = useVehicles({ limit: 50 })
+  useEffect(() => {
+    if (!isDateMenuOpen) return
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (dateMenuRef.current && !dateMenuRef.current.contains(event.target as Node)) {
+        setIsDateMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [isDateMenuOpen])
+
+  const dateRange = useMemo(
+    () => resolveOverviewDateRange(datePreset, customStartDate, customEndDate),
+    [datePreset, customStartDate, customEndDate],
+  )
+
+  const dateFilterParams = useMemo(
+    () => ({
+      ...(dateRange.startDate ? { startDate: dateRange.startDate } : {}),
+      ...(dateRange.endDate ? { endDate: dateRange.endDate } : {}),
+    }),
+    [dateRange.endDate, dateRange.startDate],
+  )
+
+  // Real hooks data — cross-domain feeds stay disabled unless permitted
+  const { data: applicationsResponse, refetch: refetchApplications } = useApplications({
+    limit: 50,
+    ...dateFilterParams,
+  })
+  const { data: driversResponse, refetch: refetchDrivers } = useDrivers({
+    limit: 50,
+    ...dateFilterParams,
+  })
+  const { data: vehiclesResponse, refetch: refetchVehicles } = useVehicles(
+    { limit: 50 },
+    { enabled: canReadVehicles },
+  )
   const { data: expiryAlertsResponse, refetch: refetchExpiryAlerts } = useExpiryAlerts()
-  const { data: applicationStats, refetch: refetchApplicationStats } = useApplicationStats()
-  const { data: auditResponse, refetch: refetchAudit } = useAuditLogs({ entityType: 'driver', limit: 5 })
+  const { data: applicationStats, refetch: refetchApplicationStats } =
+    useApplicationStats(dateFilterParams)
+  const { data: auditResponse, refetch: refetchAudit } = useAuditLogs(
+    { entityType: 'driver', limit: 5 },
+    { enabled: canReadAudit },
+  )
 
   const liveApplications = applicationsResponse?.data ?? []
   const liveDrivers = driversResponse?.data ?? []
@@ -58,14 +121,15 @@ export const DriverManagementOverviewPage: React.FC = () => {
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
-    await Promise.allSettled([
+    const tasks: Array<Promise<unknown>> = [
       refetchApplications(),
       refetchDrivers(),
-      refetchVehicles(),
       refetchExpiryAlerts(),
       refetchApplicationStats(),
-      refetchAudit(),
-    ])
+    ]
+    if (canReadVehicles) tasks.push(refetchVehicles())
+    if (canReadAudit) tasks.push(refetchAudit())
+    await Promise.allSettled(tasks)
     setLastUpdated(new Date().toLocaleTimeString())
     setTimeout(() => setIsRefreshing(false), 500)
   }
@@ -84,8 +148,19 @@ export const DriverManagementOverviewPage: React.FC = () => {
     }
   }, [applicationStats])
 
-  // Driver Fleet Status Metrics purely from live drivers data (no hardcoded numbers)
+  // Driver Fleet Status Metrics purely from backend-aggregated drivers counts (falls back to loaded rows if needed)
   const fleetMetrics = useMemo(() => {
+    const counts = driversResponse?.counts
+    if (counts) {
+      return {
+        total: counts.all,
+        active: counts.active,
+        offline: counts.offline,
+        suspended: counts.suspended,
+        blocked: counts.blocked,
+      }
+    }
+
     const total = liveDrivers.length
     if (total === 0) {
       return { total: 0, active: 0, offline: 0, suspended: 0, blocked: 0 }
@@ -102,7 +177,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
     const offline = Math.max(0, total - (active + suspended + blocked))
 
     return { total, active, offline, suspended, blocked }
-  }, [liveDrivers])
+  }, [driversResponse?.counts, liveDrivers])
 
   // Helper to format phone with spaces: +91 96005 774525
   const formatPhone = (phone?: string) => {
@@ -179,6 +254,9 @@ export const DriverManagementOverviewPage: React.FC = () => {
       status: 'under_review' | 'pending_docs' | 'approved' | 'rejected'
       statusLabel: string
       avatarInitial: string
+      vehicleType?: string
+      registrationPlate?: string
+      isApprovedDriver: boolean
     }> = []
 
     // 1. Ingest applications
@@ -225,6 +303,8 @@ export const DriverManagementOverviewPage: React.FC = () => {
         status: statusKey,
         statusLabel: label,
         avatarInitial: initials,
+        vehicleType: app.vehicleType,
+        isApprovedDriver: statusKey === 'approved',
       })
     })
 
@@ -269,6 +349,9 @@ export const DriverManagementOverviewPage: React.FC = () => {
         status: statusKey,
         statusLabel: label,
         avatarInitial: initials,
+        vehicleType: driver.vehicleType,
+        registrationPlate: driver.registrationPlate,
+        isApprovedDriver: statusKey === 'approved',
       })
     })
 
@@ -276,7 +359,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
 
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-    return unified.slice(0, 5).map((item) => {
+    return unified.slice(0, 5).map((item): OverviewApplicationPreviewItem => {
       const d = item.submittedAtRaw
       const dateStr = `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
       const hours = d.getHours()
@@ -297,20 +380,57 @@ export const DriverManagementOverviewPage: React.FC = () => {
         status: item.status,
         statusLabel: item.statusLabel,
         avatarInitial: item.avatarInitial,
+        vehicleType: item.vehicleType,
+        registrationPlate: item.registrationPlate,
+        isApprovedDriver: item.isApprovedDriver,
       }
     })
   }, [liveApplications, liveDrivers])
 
   // Recent driver verification decisions from the audit log (needs audit:read)
-  const recentActivities = useMemo(() => {
+  const recentActivities = useMemo((): OverviewActivityPreviewItem[] => {
     const nameById = new Map<string, string>()
-    for (const a of liveApplications) nameById.set(a.id, a.driverName)
-    for (const d of liveDrivers) nameById.set(d.id, d.driverName)
+    const codeById = new Map<string, string>()
+    const isVerifiedById = new Map<string, boolean>()
+
+    for (const a of liveApplications) {
+      nameById.set(a.id, a.driverName)
+      codeById.set(a.id, a.applicationId)
+      isVerifiedById.set(a.id, a.applicationStatus === 'approved')
+    }
+    for (const d of liveDrivers) {
+      nameById.set(d.id, d.driverName)
+      codeById.set(d.id, d.driverCode || d.applicationId)
+      const verified =
+        d.verificationStatus?.toLowerCase() === 'verified' ||
+        d.driverStatus === 'active' ||
+        d.driverStatus === 'online' ||
+        d.driverStatus === 'offline' ||
+        d.driverStatus === 'on_trip'
+      isVerifiedById.set(d.id, Boolean(verified))
+    }
+
     return (auditResponse?.data ?? []).map((log) => {
       const action = log.action.toUpperCase()
+      const entityId = log.entityId
+      const isVerified = entityId
+        ? action === 'APPROVE' || Boolean(isVerifiedById.get(entityId))
+        : false
+      const targetRoute = entityId
+        ? isVerified
+          ? `/driver-management/drivers/${entityId}`
+          : `/driver-management/applications/${entityId}`
+        : undefined
+      const targetLabel = entityId
+        ? isVerified
+          ? 'Open Driver Profile'
+          : 'Open Application Review'
+        : undefined
+
       return {
         id: log.id,
-        driverId: log.entityId,
+        driverId: entityId,
+        driverCode: entityId ? codeById.get(entityId) : undefined,
         time: new Date(log.timestamp).toLocaleString('en-IN', {
           day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
         }),
@@ -318,8 +438,10 @@ export const DriverManagementOverviewPage: React.FC = () => {
         adminInitial: log.actor.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase(),
         action: ACTION_LABELS[action] ?? log.action,
         actionType: action === 'APPROVE' ? 'verified' : action === 'REJECT' ? 'rejected' : action === 'CREATE' ? 'submitted' : 'moved',
-        driver: (log.entityId && nameById.get(log.entityId)) || '—',
+        driver: (entityId && nameById.get(entityId)) || '—',
         details: log.notes || '—',
+        targetRoute,
+        targetLabel,
       }
     })
   }, [auditResponse, liveApplications, liveDrivers])
@@ -486,144 +608,155 @@ export const DriverManagementOverviewPage: React.FC = () => {
                 className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#1F2B6D]' : ''}`}
               />
             </button>
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm text-xs font-semibold text-slate-700 dark:text-slate-300">
-              <Calendar className="w-4 h-4 text-slate-400" />
-              <span>All time</span>
+            <div className="relative" ref={dateMenuRef}>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={isDateMenuOpen}
+                onClick={() => setIsDateMenuOpen((prev) => !prev)}
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+              >
+                <Calendar className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
+                <span>{dateRange.label}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+
+              {isDateMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2 z-30 space-y-1"
+                >
+                  {(
+                    [
+                      { id: 'all_time', label: 'All time' },
+                      { id: 'today', label: 'Today' },
+                      { id: 'last_7_days', label: 'Last 7 days' },
+                      { id: 'last_30_days', label: 'Last 30 days' },
+                      { id: 'custom', label: 'Custom range' },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => {
+                        setDatePreset(option.id)
+                        if (option.id !== 'custom') {
+                          setIsDateMenuOpen(false)
+                        }
+                      }}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                        datePreset === option.id
+                          ? 'bg-[#1F2B6D] text-white'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+
+                  {datePreset === 'custom' && (
+                    <div className="pt-2 mt-1 border-t border-slate-100 dark:border-slate-800 space-y-2 px-1 pb-1">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                          From
+                        </label>
+                        <input
+                          type="date"
+                          value={customStartDate}
+                          onChange={(e) => setCustomStartDate(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                          To
+                        </label>
+                        <input
+                          type="date"
+                          value={customEndDate}
+                          onChange={(e) => setCustomEndDate(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsDateMenuOpen(false)}
+                        className="w-full py-1.5 rounded-lg bg-[#1F2B6D] text-white text-xs font-semibold hover:opacity-95 cursor-pointer"
+                      >
+                        Apply Range
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/driver-management/applications/new')}
-              className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Register Driver</span>
-            </button>
+            {canVerifyDrivers && (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => setIsRegisterModalOpen(true)}
+                icon={<Plus className="w-4 h-4" />}
+              >
+                Register Driver
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* ─── SECTION 1: Top 5 Metric Cards (Geographic Dashboard Custom Card) ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
-
-          {/* Card 1: Total Applications */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                  <FileText className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                    {pipelineMetrics.total}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    Total Applications
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-              <span className="flex items-center gap-1 font-semibold text-emerald-600">
+        {/* ─── SECTION 1: Top 5 Metric Cards (Single-Color Brand Navy) ── */}
+        <InfoCardGrid className="grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+          <InfoCard
+            label="Total Applications"
+            value={pipelineMetrics.total}
+            icon={FileText}
+            variant="blue"
+            subtitle={
+              <span className="flex items-center gap-1 font-semibold text-[#1F2B6D] dark:text-blue-400">
                 <TrendingUp className="w-3.5 h-3.5" />
-                +12% from last month
+                {dateRange.label} registrations
               </span>
-            </div>
-          </div>
-
-          {/* Card 2: Under Review */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-[42px] h-[42px] rounded-full bg-amber-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                  <Clock className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                    {pipelineMetrics.underReview}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    Under Review
-                  </p>
-                </div>
-              </div>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-              {calcPercent(pipelineMetrics.underReview, pipelineMetrics.total)}% of total pipeline
-            </p>
-          </div>
-
-          {/* Card 3: Pending Documents */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-[42px] h-[42px] rounded-full bg-orange-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                  <AlertCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                    {pipelineMetrics.pendingDocs}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    Pending Documents
-                  </p>
-                </div>
-              </div>
-            </div>
-            <p className="text-xs font-semibold text-orange-600 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-              Require partner attention
-            </p>
-          </div>
-
-          {/* Card 4: Approved This Month */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                  <CheckCircle2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                    {pipelineMetrics.approved}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    Approved This Month
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-              <span className="flex items-center gap-1 font-semibold text-emerald-600">
+            }
+          />
+          <InfoCard
+            label="Under Review"
+            value={pipelineMetrics.underReview}
+            icon={Clock}
+            variant="blue"
+            subtitle={`${calcPercent(pipelineMetrics.underReview, pipelineMetrics.total)}% of total pipeline`}
+          />
+          <InfoCard
+            label="Pending Documents"
+            value={pipelineMetrics.pendingDocs}
+            icon={AlertCircle}
+            variant="blue"
+            subtitle="Require partner attention"
+          />
+          <InfoCard
+            label="Approved"
+            value={pipelineMetrics.approved}
+            icon={CheckCircle2}
+            variant="blue"
+            subtitle={
+              <span className="flex items-center gap-1 font-semibold text-[#1F2B6D] dark:text-blue-400">
                 <TrendingUp className="w-3.5 h-3.5" />
                 {calcPercent(pipelineMetrics.approved, pipelineMetrics.total)}% approval rate
               </span>
-            </div>
-          </div>
-
-          {/* Card 5: Active Drivers */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-[42px] h-[42px] rounded-full bg-[#1F2B6D] flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                  <UserCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
-                    {fleetMetrics.active}
-                  </p>
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    Active Drivers
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-              <span className="flex items-center gap-1 font-semibold text-emerald-600">
+            }
+          />
+          <InfoCard
+            label="Active Drivers"
+            value={fleetMetrics.active}
+            icon={UserCheck}
+            variant="blue"
+            subtitle={
+              <span className="flex items-center gap-1 font-semibold text-[#1F2B6D] dark:text-blue-400">
                 <TrendingUp className="w-3.5 h-3.5" />
                 {calcPercent(fleetMetrics.active, fleetMetrics.total)}% of driver fleet
               </span>
-            </div>
-          </div>
-
-        </div>
+            }
+          />
+        </InfoCardGrid>
 
         {/* ─── SECTION 2: Visualizations (Pipeline Bar Chart & 2 Donut Charts - Dynamic & Pixel-Perfect) ── */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-4">
@@ -640,7 +773,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
                 </h3>
               </div>
               <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">
-                All time
+                {dateRange.label}
               </span>
             </div>
 
@@ -900,7 +1033,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
                     </tr>
                   )}
                   {recentApplications.map((app) => (
-                    <CardTr key={app.id} onClick={() => navigate(`/driver-management/applications/${app.id}`)}>
+                    <CardTr key={app.id} onClick={() => setSelectedApplication(app)}>
                       {/* Applicant */}
                       <CardTd>
                         <div className="flex items-center gap-3">
@@ -951,14 +1084,14 @@ export const DriverManagementOverviewPage: React.FC = () => {
                           {app.status === 'under_review' || app.status === 'pending_docs' ? (
                             <CardTableButton
                               variant="primary"
-                              onClick={() => navigate(`/driver-management/applications/${app.id}`)}
+                              onClick={() => setSelectedApplication(app)}
                             >
                               Review
                             </CardTableButton>
                           ) : (
                             <CardTableButton
                               variant="outline"
-                              onClick={() => navigate(`/driver-management/applications/${app.id}`)}
+                              onClick={() => setSelectedApplication(app)}
                             >
                               View
                             </CardTableButton>
@@ -967,14 +1100,19 @@ export const DriverManagementOverviewPage: React.FC = () => {
                           <ActionDropdown
                             actions={[
                               {
-                                label: 'Review Application',
+                                label: app.isApprovedDriver ? 'Open Driver Profile' : 'Review Application',
                                 icon: <FileText className="w-3.5 h-3.5" />,
-                                onClick: () => navigate(`/driver-management/applications/${app.id}`)
+                                onClick: () =>
+                                  navigate(
+                                    app.isApprovedDriver
+                                      ? `/driver-management/drivers/${app.id}`
+                                      : `/driver-management/applications/${app.id}`,
+                                  )
                               },
                               {
-                                label: 'View Partner Details',
+                                label: 'Quick View Popup',
                                 icon: <UserCheck className="w-3.5 h-3.5" />,
-                                onClick: () => navigate('/driver-management/drivers')
+                                onClick: () => setSelectedApplication(app)
                               }
                             ]}
                           />
@@ -1020,7 +1158,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
                   {recentActivities.map((act) => (
                     <CardTr
                       key={act.id}
-                      onClick={act.driverId ? () => navigate(`/driver-management/applications/${act.driverId}`) : undefined}
+                      onClick={() => setSelectedActivity(act)}
                     >
                       <CardTd className="text-slate-500 font-medium whitespace-nowrap">
                         {act.time}
@@ -1058,7 +1196,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
 
           </div>
 
-          {/* Right Column (1 Col): 4. Documents Expiry Alerts (Excluding Quick Actions as requested) */}
+          {/* Right Column (1 Col): 4. Documents Expiry Alerts & Quick Actions */}
           <div className="lg:col-span-4 space-y-6 flex flex-col">
 
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
@@ -1164,7 +1302,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
                   onClick={() => navigate('/driver-management/applications')}
                   className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
+                  <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-blue-400">
                     <FileText className="w-[18px] h-[18px]" strokeWidth={2} />
                   </div>
                   <div className="min-w-0">
@@ -1180,10 +1318,10 @@ export const DriverManagementOverviewPage: React.FC = () => {
                 {/* Register Driver */}
                 <button
                   type="button"
-                  onClick={() => navigate('/driver-management/applications/new')}
+                  onClick={() => setIsRegisterModalOpen(true)}
                   className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
+                  <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-blue-400">
                     <UserPlus className="w-[18px] h-[18px]" strokeWidth={2} />
                   </div>
                   <div className="min-w-0">
@@ -1202,7 +1340,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
                   onClick={() => navigate('/driver-management/drivers')}
                   className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
+                  <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-blue-400">
                     <Users className="w-[18px] h-[18px]" strokeWidth={2} />
                   </div>
                   <div className="min-w-0">
@@ -1221,7 +1359,7 @@ export const DriverManagementOverviewPage: React.FC = () => {
                   onClick={() => navigate('/vehicle-management/vehicles')}
                   className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
+                  <div className="w-9 h-9 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-blue-400">
                     <ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />
                   </div>
                   <div className="min-w-0">
@@ -1241,6 +1379,24 @@ export const DriverManagementOverviewPage: React.FC = () => {
         </div>
 
       </div>
+
+      <ManualRegistrationModal
+        isOpen={isRegisterModalOpen}
+        onClose={() => setIsRegisterModalOpen(false)}
+        onSuccess={() => void handleRefresh()}
+      />
+
+      <ApplicationQuickViewModal
+        application={selectedApplication}
+        onClose={() => setSelectedApplication(null)}
+        onNavigateTarget={(path) => navigate(path)}
+      />
+
+      <ActivityQuickViewModal
+        activity={selectedActivity}
+        onClose={() => setSelectedActivity(null)}
+        onNavigateTarget={(path) => navigate(path)}
+      />
     </PageWrapper>
   )
 }

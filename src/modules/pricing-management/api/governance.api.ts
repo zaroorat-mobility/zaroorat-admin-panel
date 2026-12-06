@@ -459,8 +459,17 @@ export const getServerPricingAuditLogs = async (
   params?: QueryParams,
 ): Promise<PaginatedResponse<AuditLogEntry>> => {
   const page = Number(params?.page ?? 1)
-  const limit = Number(params?.limit ?? 50)
+  const limit = Number(params?.limit ?? 25)
   const search = typeof params?.search === 'string' && params.search.trim() ? params.search.trim() : undefined
+  const rawEntityTypes = params?.entityTypes
+  const entityTypesParam = Array.isArray(rawEntityTypes)
+    ? rawEntityTypes.join(',')
+    : typeof rawEntityTypes === 'string' && rawEntityTypes.trim()
+      ? rawEntityTypes.trim()
+      : PRICING_AUDIT_ENTITY_TYPES.join(',')
+  const action = typeof params?.action === 'string' && params.action.trim() ? params.action.trim() : undefined
+  const from = typeof params?.from === 'string' && params.from.trim() ? params.from.trim() : undefined
+  const to = typeof params?.to === 'string' && params.to.trim() ? params.to.trim() : undefined
 
   const res = await api.get<{
     data: ServerAuditLogDto[]
@@ -469,8 +478,11 @@ export const getServerPricingAuditLogs = async (
     params: {
       page,
       limit,
-      entityTypes: PRICING_AUDIT_ENTITY_TYPES.join(','),
+      entityTypes: entityTypesParam,
       ...(search ? { search } : {}),
+      ...(action ? { action } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
     },
   })
 

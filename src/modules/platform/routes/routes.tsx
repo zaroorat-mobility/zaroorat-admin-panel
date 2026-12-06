@@ -1,4 +1,4 @@
-import { Navigate, Route } from 'react-router-dom'
+import { Navigate, Route, useSearchParams } from 'react-router-dom'
 import { RequirePermission } from '@/app/guards'
 import { GeneralSettingsPage } from '../system-settings/platform/pages/GeneralSettingsPage'
 import { RideSettingsPage } from '../system-settings/platform/pages/RideSettingsPage'
@@ -30,6 +30,14 @@ import { SecurityPolicyPage } from '../security/pages/SecurityPolicyPage'
 import { QueuesOverviewPage } from '../jobs/pages/QueuesOverviewPage'
 import { QueueJobsPage } from '../jobs/pages/QueueJobsPage'
 
+const GeneralSettingsRoute = () => {
+  const [searchParams] = useSearchParams()
+  if (searchParams.get('section') === 'home_tiles') {
+    return <Navigate to="/vehicle-management/services?tab=home_tiles" replace />
+  }
+  return <GeneralSettingsPage />
+}
+
 export const platformChildRoutes = (
   <>
     <Route index element={<Navigate to="settings/general" replace />} />
@@ -38,7 +46,7 @@ export const platformChildRoutes = (
       path="settings/general"
       element={
         <RequirePermission requiredPermission="settings:read">
-          <GeneralSettingsPage />
+          <GeneralSettingsRoute />
         </RequirePermission>
       }
     />

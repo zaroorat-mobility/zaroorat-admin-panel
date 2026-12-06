@@ -4,6 +4,8 @@ import type { AuditLogEntry } from '@/shared/services/auditLogger'
 import * as pricingApi from '../api'
 import * as governanceApi from '../api/governance.api'
 import * as fiscalApi from '../api/fiscal.api'
+import * as rentalsApi from '../rentals/rentals.api'
+import * as outstationApi from '../outstation/outstation.api'
 
 // All administrative mutations record audit rows transactionally in PostgreSQL (`admin_audit_logs`)
 // on the server — zero browser-side audit storage.
@@ -132,10 +134,29 @@ export const PricingManagementService = {
   voidFiscalDocument: fiscalApi.voidFiscalDocument,
   getDocumentSeries: fiscalApi.getDocumentSeries,
   createDocumentSeries: fiscalApi.createDocumentSeries,
+  deactivateDocumentSeries: fiscalApi.deactivateDocumentSeries,
+  deleteDocumentSeries: fiscalApi.deleteDocumentSeries,
   getComplianceTemplates: fiscalApi.getComplianceTemplates,
   createComplianceTemplate: fiscalApi.createComplianceTemplate,
   approveComplianceTemplatePreview: fiscalApi.approveComplianceTemplatePreview,
   activateComplianceTemplate: fiscalApi.activateComplianceTemplate,
+  deactivateComplianceTemplate: fiscalApi.deactivateComplianceTemplate,
+  deleteComplianceTemplate: fiscalApi.deleteComplianceTemplate,
+
+  // Phase 2 (Rentals)
+  getRentalPackages: rentalsApi.getRentalPackages,
+  createRentalPackage: rentalsApi.createRentalPackage,
+  updateRentalPackage: rentalsApi.updateRentalPackage,
+  deleteRentalPackage: rentalsApi.deleteRentalPackage,
+  createRentalFare: rentalsApi.createRentalFare,
+  updateRentalFare: rentalsApi.updateRentalFare,
+  deleteRentalFare: rentalsApi.deleteRentalFare,
+
+  // Phase 3 (Outstation)
+  getOutstationPlans: outstationApi.getOutstationPlans,
+  createOutstationPlan: outstationApi.createOutstationPlan,
+  updateOutstationPlan: outstationApi.updateOutstationPlan,
+  deleteOutstationPlan: outstationApi.deleteOutstationPlan,
 }
 
 export default PricingManagementService

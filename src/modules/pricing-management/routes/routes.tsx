@@ -1,4 +1,5 @@
 import React from 'react'
+import { RequirePermission } from '@/app/guards'
 import { CommissionRulesPage } from '../commission/CommissionRulesPage'
 import { Routes, Route } from 'react-router-dom'
 import { PricingDashboardPage } from '../dashboard'
@@ -24,6 +25,8 @@ import { PricingHistoryPage } from '../pricing-history'
 import { GstTaxationPage } from '../gst-taxation/pages/GstTaxationPage'
 import { InvoiceGenerationPage } from '../invoices/pages/InvoiceGenerationPage'
 import { SettlementFailuresPage } from '../settlement-failures/SettlementFailuresPage'
+import { RentalPackagesPage } from '../rentals/RentalPackagesPage'
+import { OutstationPlansPage } from '../outstation/OutstationPlansPage'
 
 export const PricingManagementRoutes: React.FC = () => {
   return (
@@ -33,6 +36,8 @@ export const PricingManagementRoutes: React.FC = () => {
 
       {/* Fare Rules */}
       <Route path="fare-rules" element={<FareRulesListPage />} />
+      <Route path="rentals" element={<RentalPackagesPage />} />
+      <Route path="outstation" element={<OutstationPlansPage />} />
       <Route path="commission" element={<CommissionRulesPage />} />
       <Route path="fare-rules/new" element={<CreateFareRulePage />} />
       <Route path="fare-rules/:id" element={<FareRuleDetailsPage />} />
@@ -60,7 +65,14 @@ export const PricingManagementRoutes: React.FC = () => {
       <Route path="invoices" element={<InvoiceGenerationPage />} />
 
       {/* Finance Settlement Failures & Daily Reconciliation */}
-      <Route path="settlement-failures" element={<SettlementFailuresPage />} />
+      <Route
+        path="settlement-failures"
+        element={
+          <RequirePermission requiredPermission="finance:execute">
+            <SettlementFailuresPage />
+          </RequirePermission>
+        }
+      />
     </Routes>
   )
 }

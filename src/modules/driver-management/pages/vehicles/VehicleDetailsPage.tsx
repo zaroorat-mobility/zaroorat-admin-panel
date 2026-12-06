@@ -1,29 +1,43 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useVehicle, useFlagVehicleForRenewal } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/Card'
 import { Button } from '@/shared/components/ui/Button'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import {
+  ExecutivePageHeader,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+} from '@/shared/components/executive'
 import { ExpiryIndicator } from '../../components/ExpiryIndicator'
 import { FileImage } from '@/shared/components/FileImage'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
-import { User, AlertTriangle, Car } from 'lucide-react'
+import { User, AlertTriangle, Car, ShieldAlert, FileCheck2, Eye } from 'lucide-react'
 
 export const VehicleDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { success: showSuccess, error: showError } = useToast()
+  const { error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'vehicles:write')
-  const { data: detail, isLoading, isError, refetch } = useVehicle(id || '')
+  const { data: detail, isLoading, isError, isFetching, refetch } = useVehicle(id || '')
   const { mutate: flagRenewal, isPending: isFlagging } = useFlagVehicleForRenewal()
+  const [confirmFlagOpen, setConfirmFlagOpen] = useState(false)
+  const [renewalSuccessOpen, setRenewalSuccessOpen] = useState(false)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatExecutiveTimestamp())
+  }
 
   if (isLoading) {
     return (
-      <PageWrapper>
+      <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
         <div className="flex items-center justify-center p-12 text-slate-500 font-medium">
           Loading Vehicle Details...
         </div>
@@ -33,11 +47,13 @@ export const VehicleDetailsPage: React.FC = () => {
 
   if (isError || !detail) {
     return (
-      <PageWrapper>
+      <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
         <div className="flex flex-col items-center justify-center p-12 space-y-4">
           <AlertTriangle className="h-12 w-12 text-slate-400" />
           <h3 className="text-base font-bold text-text-primary">Vehicle Profile Not Found</h3>
-          <Button onClick={() => navigate('/vehicle-management/vehicles')}>Back to List</Button>
+          <Button variant="outline" onClick={() => navigate('/vehicle-management/vehicles')}>
+            Back to List
+          </Button>
         </div>
       </PageWrapper>
     )
@@ -45,38 +61,42 @@ export const VehicleDetailsPage: React.FC = () => {
 
   const { vehicle, driver } = detail
 
+  const handleConfirmFlag = () => {
+    flagRenewal(
+      { id: vehicle.id, notes: 'Flagged commercial certifications for audit renewal.' },
+      {
+        onSuccess: () => {
+          setConfirmFlagOpen(false)
+          setRenewalSuccessOpen(true)
+          void handleRefresh()
+        },
+        onError: (err: unknown) => {
+          showError(
+            'Could not flag vehicle',
+            err instanceof Error ? err.message : 'Request failed',
+          )
+        },
+      },
+    )
+  }
+
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title={`Vehicle Profile: ${vehicle.registrationPlate}`}
         description="Verify fleet partner registered vehicle, policy certifications and associated operator details."
-        onBack={() => navigate('/vehicle-management/vehicles')}
+        backTo="/vehicle-management/vehicles"
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
           canWrite ? (
             <Button
               variant="outline"
-              className="text-xs font-semibold h-9 rounded-lg border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-900/50 dark:text-amber-400 dark:hover:bg-amber-950/20"
+              size="sm"
+              icon={<ShieldAlert className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
               loading={isFlagging}
-              onClick={() => {
-                flagRenewal(
-                  { id: vehicle.id, notes: 'Flagged commercial certifications for audit renewal.' },
-                  {
-                    onSuccess: () => {
-                      showSuccess(
-                        'Flagged for renewal',
-                        'Vehicle documents were reset to pending and logged for re-verification.',
-                      )
-                      void refetch()
-                    },
-                    onError: (err: unknown) => {
-                      showError(
-                        'Could not flag vehicle',
-                        err instanceof Error ? err.message : 'Request failed',
-                      )
-                    },
-                  },
-                )
-              }}
+              onClick={() => setConfirmFlagOpen(true)}
             >
               Flag for Renewal
             </Button>
@@ -84,20 +104,24 @@ export const VehicleDetailsPage: React.FC = () => {
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-6">
-        
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left main info */}
         <div className="lg:col-span-2 space-y-6">
           <Card className="premium-card text-left">
-            <CardHeader>
-              <CardTitle>Fleet Specs Identification</CardTitle>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2.5 text-sm font-bold text-slate-900 dark:text-white">
+                <span className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <Car className="w-4 h-4" />
+                </span>
+                Fleet Specs Identification
+              </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col sm:flex-row gap-6 items-start">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs flex-1">
                 <p><span className="text-slate-500 font-medium">Vehicle Class Type:</span> <strong className="uppercase">{vehicle.vehicleType}</strong></p>
                 <p><span className="text-slate-500 font-medium">Category:</span> <strong>{vehicle.vehicleCategory || '—'}</strong></p>
                 <p><span className="text-slate-500 font-medium">Brand & Model:</span> <strong>{vehicle.brand} {vehicle.model}</strong></p>
-                <p><span className="text-slate-500 font-medium">Plate Number:</span> <strong className="uppercase font-mono text-[#1F2B6D] dark:text-[#8B93D9]">{vehicle.registrationPlate}</strong></p>
+                <p><span className="text-slate-500 font-medium">Plate Number:</span> <strong className="uppercase font-mono text-[#1F2B6D] dark:text-blue-400">{vehicle.registrationPlate}</strong></p>
                 <p><span className="text-slate-500 font-medium">Seats Capacity:</span> <strong>{vehicle.seatsCapacity ?? '—'} Seats</strong></p>
                 <p><span className="text-slate-500 font-medium">Exterior Color:</span> <strong>{vehicle.color || '—'}</strong></p>
                 <p><span className="text-slate-500 font-medium">Manufacturing Year:</span> <strong>{vehicle.manufacturingYear || '—'}</strong></p>
@@ -115,20 +139,25 @@ export const VehicleDetailsPage: React.FC = () => {
           </Card>
 
           <Card className="premium-card text-left">
-            <CardHeader>
-              <CardTitle>Insurance & Permits Expiry Indicators</CardTitle>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2.5 text-sm font-bold text-slate-900 dark:text-white">
+                <span className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <FileCheck2 className="w-4 h-4" />
+                </span>
+                Insurance & Permits Expiry Indicators
+              </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-3">
               {[
                 { label: 'Insurance Policy Cover', docNo: vehicle.insuranceNo, exp: vehicle.insuranceExpiry },
                 { label: 'Commercial Road Permit', docNo: vehicle.permitNo, exp: vehicle.permitExpiry },
                 { label: 'Pollution Certificate (PUC)', docNo: vehicle.pollutionNo, exp: vehicle.pollutionExpiry },
                 ...(vehicle.fitnessNo ? [{ label: 'Fitness Certificate', docNo: vehicle.fitnessNo, exp: vehicle.fitnessExpiry }] : []),
               ].map((item, index) => (
-                <div key={index} className="p-3.5 border border-border rounded-xl flex items-center justify-between">
+                <div key={index} className="p-3.5 border border-slate-200/80 dark:border-slate-800 rounded-xl flex items-center justify-between">
                   <div>
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{item.label}</p>
-                    <p className="text-[10px] text-slate-450 mt-0.5">Ref No: {item.docNo || '—'}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Ref No: {item.docNo || '—'}</p>
                   </div>
                   <ExpiryIndicator expiryDate={item.exp} />
                 </div>
@@ -140,35 +169,68 @@ export const VehicleDetailsPage: React.FC = () => {
         {/* Right associated driver details */}
         <div className="space-y-6">
           <Card className="premium-card text-left">
-            <CardHeader>
-              <CardTitle>Associated Driver Partner</CardTitle>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2.5 text-sm font-bold text-slate-900 dark:text-white">
+                <span className="w-7 h-7 rounded-lg bg-[#1F2B6D]/[0.07] dark:bg-slate-800 text-[#1F2B6D] dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <User className="w-4 h-4" />
+                </span>
+                Associated Driver Partner
+              </CardTitle>
             </CardHeader>
-            <CardContent className="p-5 flex gap-4 items-center">
-              <div className="h-14 w-14 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden border border-border flex items-center justify-center flex-shrink-0">
-                <FileImage
-                  src={driver.profilePhotoUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  fallback={<User className="h-6 w-6 text-slate-350" />}
-                />
+            <CardContent className="p-5 pt-2 space-y-4">
+              <div className="flex gap-3.5 items-center">
+                <div className="h-14 w-14 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                  <FileImage
+                    src={driver.profilePhotoUrl}
+                    alt={driver.driverName}
+                    className="h-full w-full object-cover"
+                    fallback={<User className="h-6 w-6 text-[#1F2B6D] dark:text-blue-400" />}
+                  />
+                </div>
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    className="font-bold text-sm text-slate-900 dark:text-slate-100 hover:underline cursor-pointer truncate block text-left w-full"
+                    onClick={() => navigate(`/driver-management/drivers/${driver.id}`)}
+                  >
+                    {driver.driverName}
+                  </button>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{driver.mobileNumber}</p>
+                </div>
               </div>
-              <div className="space-y-1 truncate">
-                <h4
-                  className="font-bold text-slate-800 dark:text-slate-100 hover:underline cursor-pointer truncate"
-                  onClick={() => navigate(`/driver-management/drivers/${driver.id}`)}
-                >
-                  {driver.driverName}
-                </h4>
-                <p className="text-[10px] text-muted-foreground">{driver.mobileNumber}</p>
-                <p className="text-[10px] text-primary hover:underline cursor-pointer" onClick={() => navigate(`/driver-management/drivers/${driver.id}`)}>
-                  View Profile details
-                </p>
-              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                icon={<Eye className="w-3.5 h-3.5" />}
+                onClick={() => navigate(`/driver-management/drivers/${driver.id}`)}
+              >
+                View Driver Profile
+              </Button>
             </CardContent>
           </Card>
         </div>
-
       </div>
+
+      <ConfirmationModal
+        isOpen={confirmFlagOpen}
+        title="Flag Vehicle for Document Renewal"
+        description="This resets the vehicle's commercial certifications to pending status and logs it for driver re-verification."
+        itemName={vehicle.registrationPlate}
+        confirmText="Flag for Renewal"
+        variant="warning"
+        loading={isFlagging}
+        onConfirm={handleConfirmFlag}
+        onCancel={() => setConfirmFlagOpen(false)}
+      />
+
+      <SuccessModal
+        isOpen={renewalSuccessOpen}
+        onClose={() => setRenewalSuccessOpen(false)}
+        title="Vehicle Flagged for Renewal"
+        message={`Documents for ${vehicle.registrationPlate} were reset to pending and logged for re-verification.`}
+        primaryButtonText="Back to Vehicle"
+      />
     </PageWrapper>
   )
 }

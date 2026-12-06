@@ -1,3 +1,7 @@
 export * from './CreateAdminUserModal'
 export * from './EditAdminUserModal'
 export * from './ViewAdminUserModal'
+export * from './CreateRoleModal'
+export * from './RolePermissionsModal'
+export * from './DeleteRoleModal'
+export * from './RoleAccessSummary'

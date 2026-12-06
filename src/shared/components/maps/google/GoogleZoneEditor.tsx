@@ -23,7 +23,8 @@ const POLYGON_STYLE = {
   zIndex: 2,
 }
 
-function googlePathToRing(path: google.maps.MVCArray<google.maps.LatLng>): number[][][] {
+function googlePathToRing(path?: google.maps.MVCArray<google.maps.LatLng> | null): number[][][] {
+  if (!path || typeof path.getArray !== 'function') return []
   return [latLngsToRing(path.getArray().map((p) => ({ lat: p.lat(), lng: p.lng() })))]
 }
 
@@ -83,14 +84,16 @@ export const GoogleZoneEditor: React.FC<GoogleZoneEditorProps> = memo(({
 
   useEffect(() => {
     return onGoogleMapsAuthError((err) => {
+      mapRef.current = null
+      setIsLoading(false)
       setLoadError(err)
     })
   }, [])
 
   const updateArea = useCallback((poly: google.maps.Polygon) => {
     if (!window.google?.maps?.geometry?.spherical) return
-    const path = poly.getPath()
-    if (path.getLength() >= 3) {
+    const path = poly?.getPath?.()
+    if (path && typeof path.getLength === 'function' && path.getLength() >= 3) {
       const areaM2 = window.google.maps.geometry.spherical.computeArea(path)
       setAreaKm2(Number((areaM2 / 1_000_000).toFixed(2)))
     } else {
@@ -102,7 +105,8 @@ export const GoogleZoneEditor: React.FC<GoogleZoneEditorProps> = memo(({
   // runs again after every setPaths().
   const attachPathListeners = useCallback(
     (poly: google.maps.Polygon) => {
-      const path = poly.getPath()
+      const path = poly?.getPath?.()
+      if (!path || typeof path.addListener !== 'function') return
       const emitChange = () => {
         if (syncingRef.current) return
         updateArea(poly)
@@ -139,13 +143,14 @@ export const GoogleZoneEditor: React.FC<GoogleZoneEditorProps> = memo(({
     let isCancelled = false
 
     const initEditor = async () => {
-      if (!containerRef.current) return
+      const container = containerRef.current
+      if (!container || !container.isConnected) return
       setIsLoading(true)
       setLoadError(null)
 
       try {
         const google = await loadGoogleMapsSdk(apiKey)
-        if (isCancelled || !containerRef.current) return
+        if (isCancelled || !containerRef.current || !containerRef.current.isConnected) return
 
         const derivedCenter =
           (coordinates?.[0]?.length
@@ -201,13 +206,14 @@ export const GoogleZoneEditor: React.FC<GoogleZoneEditorProps> = memo(({
 
     return () => {
       isCancelled = true
+      mapRef.current = null
     }
   }, [apiKey, isResolving, emit])
 
   // Sync Coordinates from Parent Prop
   useEffect(() => {
     const map = mapRef.current
-    if (!map || isLoading) return
+    if (!map || isLoading || loadError) return
 
     const ownEcho = sameRing(coordinates, lastEmittedRef.current)
     // A boundary set from outside (official boundary, radius, JSON) ends any drawing in progress.
@@ -236,8 +242,9 @@ export const GoogleZoneEditor: React.FC<GoogleZoneEditorProps> = memo(({
         attachPathListeners(polygonRef.current)
       } else {
         // After a vertex drag the polygon already has this path; replacing it would drop the drag.
-        if (!sameRing(googlePathToRing(polygonRef.current.getPath()), coordinates)) {
-          polygonRef.current.setPaths(pathCoords)
+        const existingPath = polygonRef.current.getPath?.()
+        if (!existingPath || !sameRing(googlePathToRing(existingPath), coordinates)) {
+          polygonRef.current.setPaths?.(pathCoords)
           attachPathListeners(polygonRef.current)
         }
         polygonRef.current.setOptions({ editable: interactive, clickable: interactive })

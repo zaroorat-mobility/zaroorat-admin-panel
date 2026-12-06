@@ -2,7 +2,13 @@ import { create } from 'zustand'
 import { decodeJwtExpiryMs, resolveTokenExpiryMs } from '@/infrastructure/auth/token-utils'
 import { storage } from '@/infrastructure/storage'
 
-export type AdminRole = 'system_admin' | 'admin' | 'support' | 'finance' | 'dispatcher'
+export type AdminRole =
+  | 'system_admin'
+  | 'admin'
+  | 'support'
+  | 'finance'
+  | 'dispatcher'
+  | (string & {})
 
 export interface User {
   id: string
@@ -31,6 +37,7 @@ interface AuthState {
     options?: SetCredentialsOptions & { accessTokenExpiresInSec?: number },
   ) => void
   updateTokens: (token: string, refreshToken: string, accessTokenExpiresInSec?: number) => void
+  setUser: (user: User) => void
   clearCredentials: () => void
   setLoading: (isLoading: boolean) => void
 }
@@ -41,6 +48,16 @@ const AUTH_TOKEN_EXPIRES_KEY = 'auth_token_expires_at'
 const AUTH_USER_KEY = 'auth_user'
 const AUTH_REMEMBER_KEY = 'auth_remember_me'
 const AUTH_EMAIL_KEY = 'auth_remembered_email'
+
+type CredentialsClearedListener = () => void
+const clearedListeners = new Set<CredentialsClearedListener>()
+
+export function onCredentialsCleared(listener: CredentialsClearedListener): () => void {
+  clearedListeners.add(listener)
+  return () => {
+    clearedListeners.delete(listener)
+  }
+}
 
 function readAuthFromStorage(): {
   token: string | null
@@ -64,11 +81,6 @@ function readAuthFromStorage(): {
   }
 }
 
-const cached = readAuthFromStorage()
-if (cached.token && !cached.tokenExpiresAt) {
-  cached.tokenExpiresAt = decodeJwtExpiryMs(cached.token)
-}
-
 function clearAuthStorage() {
   storage.remove(AUTH_TOKEN_KEY)
   storage.remove(AUTH_REFRESH_KEY)
@@ -82,33 +94,52 @@ function clearAuthStorage() {
   // Keep AUTH_EMAIL_KEY so "Remember me" can prefill email after logout.
 }
 
+const cached = readAuthFromStorage()
+if (cached.token && !cached.tokenExpiresAt) {
+  cached.tokenExpiresAt = decodeJwtExpiryMs(cached.token)
+}
+const hasDeadBootToken =
+  Boolean(cached.token) &&
+  !cached.refreshToken &&
+  cached.tokenExpiresAt !== null &&
+  cached.tokenExpiresAt <= Date.now()
+
+if (hasDeadBootToken) {
+  clearAuthStorage()
+  cached.token = null
+  cached.refreshToken = null
+  cached.tokenExpiresAt = null
+  cached.user = null
+}
+
 export function getRememberedEmail(): string {
   return storage.get<string>(AUTH_EMAIL_KEY) ?? ''
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
-  isAuthenticated: !!cached.token,
+  isAuthenticated: Boolean(cached.token && (cached.user || cached.refreshToken)),
   token: cached.token,
   refreshToken: cached.refreshToken,
   tokenExpiresAt: cached.tokenExpiresAt,
   user: cached.user,
   isLoading: false,
   setCredentials: (token, user, refreshToken = null, options = {}) => {
-    // Default to true for admin panel so session persists across tabs and window refreshes
     const rememberMe = options.rememberMe !== false
     const tokenExpiresAt = resolveTokenExpiryMs(token, options.accessTokenExpiresInSec)
     clearAuthStorage()
 
-    // Always populate localStorage so multi-tab sync works via window storage events
-    storage.set(AUTH_TOKEN_KEY, token)
-    storage.set(AUTH_USER_KEY, user)
-    storage.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
-    if (refreshToken) storage.set(AUTH_REFRESH_KEY, refreshToken)
-
     if (rememberMe) {
+      storage.set(AUTH_TOKEN_KEY, token)
+      storage.set(AUTH_USER_KEY, user)
+      storage.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
+      if (refreshToken) storage.set(AUTH_REFRESH_KEY, refreshToken)
       storage.set(AUTH_REMEMBER_KEY, true)
       if (user.email) storage.set(AUTH_EMAIL_KEY, user.email)
     } else {
+      storage.session.set(AUTH_TOKEN_KEY, token)
+      storage.session.set(AUTH_USER_KEY, user)
+      storage.session.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
+      if (refreshToken) storage.session.set(AUTH_REFRESH_KEY, refreshToken)
       storage.remove(AUTH_EMAIL_KEY)
     }
 
@@ -116,15 +147,26 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   updateTokens: (token, refreshToken, accessTokenExpiresInSec) => {
     const tokenExpiresAt = resolveTokenExpiryMs(token, accessTokenExpiresInSec)
-    // Always persist to localStorage so all tabs receive the updated tokens
-    storage.set(AUTH_TOKEN_KEY, token)
-    storage.set(AUTH_REFRESH_KEY, refreshToken)
-    storage.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
-    // Also mirror to sessionStorage if present
-    storage.session.set(AUTH_TOKEN_KEY, token)
-    storage.session.set(AUTH_REFRESH_KEY, refreshToken)
-    storage.session.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
+    const persistToLocal = Boolean(storage.get<string>(AUTH_TOKEN_KEY) || storage.get<boolean>(AUTH_REMEMBER_KEY))
+    if (persistToLocal) {
+      storage.set(AUTH_TOKEN_KEY, token)
+      storage.set(AUTH_REFRESH_KEY, refreshToken)
+      storage.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
+    } else {
+      storage.session.set(AUTH_TOKEN_KEY, token)
+      storage.session.set(AUTH_REFRESH_KEY, refreshToken)
+      storage.session.set(AUTH_TOKEN_EXPIRES_KEY, tokenExpiresAt)
+    }
     set({ token, refreshToken, tokenExpiresAt })
+  },
+  setUser: (user) => {
+    const persistToLocal = Boolean(storage.get<string>(AUTH_TOKEN_KEY) || storage.get<boolean>(AUTH_REMEMBER_KEY))
+    if (persistToLocal) {
+      storage.set(AUTH_USER_KEY, user)
+    } else {
+      storage.session.set(AUTH_USER_KEY, user)
+    }
+    set({ user })
   },
   clearCredentials: () => {
     clearAuthStorage()
@@ -135,6 +177,13 @@ export const useAuthStore = create<AuthState>((set) => ({
       tokenExpiresAt: null,
       user: null,
     })
+    for (const listener of clearedListeners) {
+      try {
+        listener()
+      } catch {
+        // Ignore cleanup listener errors
+      }
+    }
   },
   setLoading: (isLoading) => set({ isLoading }),
 }))
@@ -148,10 +197,13 @@ function syncAuthFromStorageEvent(): void {
     return
   }
 
+  const userChanged = JSON.stringify(cached.user ?? null) !== JSON.stringify(state.user ?? null)
+
   if (
     cached.token !== state.token ||
     cached.refreshToken !== state.refreshToken ||
-    cached.tokenExpiresAt !== state.tokenExpiresAt
+    cached.tokenExpiresAt !== state.tokenExpiresAt ||
+    userChanged
   ) {
     useAuthStore.setState({
       isAuthenticated: true,

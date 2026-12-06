@@ -2,6 +2,9 @@ import React, { useState, useMemo } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { Button } from '@/shared/components/ui/Button'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import {
   Car,
@@ -86,13 +89,44 @@ type BaseLayerType = 'map' | 'satellite' | 'terrain'
 // ─── Create Service Zone Page Route ──────────────────────────────────
 export const ServiceZoneFormPage: React.FC = () => {
   const navigate = useNavigate()
+  const [modalOpen, setModalOpen] = useState(true)
+  const [createdZone, setCreatedZone] = useState<{ id: string; name: string; code: string } | null>(
+    null,
+  )
 
   return (
     <PageWrapper>
       <CreateServiceZoneModal
-        isOpen={true}
-        onClose={() => navigate('/geographic-management/service-zones')}
-        onSuccess={(created) => navigate(`/geographic-management/service-zones/${created.id}`)}
+        isOpen={modalOpen}
+        onClose={() => {
+          setModalOpen(false)
+          navigate('/geographic-management/service-zones')
+        }}
+        onSuccess={(created) => {
+          setModalOpen(false)
+          setCreatedZone({ id: created.id, name: created.name, code: created.code })
+        }}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(createdZone)}
+        onClose={() => {
+          const z = createdZone
+          setCreatedZone(null)
+          navigate(z ? `/geographic-management/service-zones/${z.id}` : '/geographic-management/service-zones')
+        }}
+        onPrimaryAction={() => {
+          const z = createdZone
+          setCreatedZone(null)
+          navigate(z ? `/geographic-management/service-zones/${z.id}` : '/geographic-management/service-zones')
+        }}
+        title="Service Zone Created"
+        message={
+          createdZone
+            ? `Zone "${createdZone.name}" (${createdZone.code}) has been created successfully.`
+            : 'Service zone has been created successfully.'
+        }
+        primaryButtonText="View Zone Details"
       />
     </PageWrapper>
   )
@@ -102,14 +136,37 @@ export const ServiceZoneFormPage: React.FC = () => {
 export const ServiceZoneEditPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [modalOpen, setModalOpen] = useState(true)
+  const [savedSuccess, setSavedSuccess] = useState(false)
 
   return (
     <PageWrapper>
       <CreateServiceZoneModal
-        isOpen={true}
+        isOpen={modalOpen}
         zoneId={id}
-        onClose={() => navigate(`/geographic-management/service-zones/${id}`)}
-        onSuccess={() => navigate(`/geographic-management/service-zones/${id}`)}
+        onClose={() => {
+          setModalOpen(false)
+          navigate(`/geographic-management/service-zones/${id}`)
+        }}
+        onSuccess={() => {
+          setModalOpen(false)
+          setSavedSuccess(true)
+        }}
+      />
+
+      <SuccessModal
+        isOpen={savedSuccess}
+        onClose={() => {
+          setSavedSuccess(false)
+          navigate(`/geographic-management/service-zones/${id}`)
+        }}
+        onPrimaryAction={() => {
+          setSavedSuccess(false)
+          navigate(`/geographic-management/service-zones/${id}`)
+        }}
+        title="Service Zone Updated"
+        message="Zone boundaries and configuration updates have been saved."
+        primaryButtonText="View Zone Details"
       />
     </PageWrapper>
   )
@@ -129,6 +186,8 @@ export const ServiceZoneDetailPage: React.FC<{ zoneId: string }> = ({ zoneId }) 
   const [showCityBoundary, setShowCityBoundary] = useState(true)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [copiedGeoJson, setCopiedGeoJson] = useState(false)
+  const [confirmToggleOpen, setConfirmToggleOpen] = useState(false)
+  const [successInfo, setSuccessInfo] = useState<{ title: string; message: string } | null>(null)
 
   const { referenceBoundary, cityCenter } = useCityMapContext(zone?.cityCode ?? '', cities)
 
@@ -200,12 +259,18 @@ export const ServiceZoneDetailPage: React.FC<{ zoneId: string }> = ({ zoneId }) 
 
   const handleToggleStatus = async () => {
     if (!zone) return
-    if (zone.isActive) {
+    const wasActive = zone.isActive
+    if (wasActive) {
       await deactivateZone.mutateAsync(zone.id)
     } else {
       await activateZone.mutateAsync(zone.id)
     }
+    setConfirmToggleOpen(false)
     refetch()
+    setSuccessInfo({
+      title: wasActive ? 'Zone Deactivated' : 'Zone Activated',
+      message: `${zone.name} (${zone.code}) is now ${wasActive ? 'inactive' : 'active'}.`,
+    })
   }
 
   const geoJsonString = useMemo(() => {
@@ -239,37 +304,33 @@ export const ServiceZoneDetailPage: React.FC<{ zoneId: string }> = ({ zoneId }) 
         onBack={() => navigate('/geographic-management/service-zones')}
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setIsEditModalOpen(true)}
-              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+              icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
             >
-              <Edit2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Edit Zone</span>
-            </button>
+              Edit Zone
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
+              loading={activateZone.isPending || deactivateZone.isPending}
               disabled={activateZone.isPending || deactivateZone.isPending}
-              onClick={handleToggleStatus}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer ${
-                zone.isActive
-                  ? 'border border-amber-200 bg-amber-50 hover:bg-amber-100/80 text-amber-800'
-                  : 'border border-emerald-200 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800'
-              }`}
+              onClick={() => setConfirmToggleOpen(true)}
+              icon={
+                zone.isActive ? (
+                  <ToggleLeft className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
+                ) : (
+                  <ToggleRight className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />
+                )
+              }
             >
-              {zone.isActive ? (
-                <>
-                  <ToggleLeft className="w-4 h-4 text-amber-700" />
-                  <span>Deactivate</span>
-                </>
-              ) : (
-                <>
-                  <ToggleRight className="w-4 h-4 text-emerald-700" />
-                  <span>Activate</span>
-                </>
-              )}
-            </button>
+              {zone.isActive ? 'Deactivate' : 'Activate'}
+            </Button>
 
             <Link
               to={`/pricing-management/fare-rules?cityCode=${zone.cityCode}&serviceZoneId=${zone.id}`}
@@ -533,12 +594,41 @@ export const ServiceZoneDetailPage: React.FC<{ zoneId: string }> = ({ zoneId }) 
           isOpen={isEditModalOpen}
           zoneId={zone.id}
           onClose={() => setIsEditModalOpen(false)}
-          onSuccess={() => {
+          onSuccess={(saved) => {
             setIsEditModalOpen(false)
             refetch()
+            setSuccessInfo({
+              title: 'Service Zone Updated',
+              message: `Updates to "${saved.name}" (${saved.code}) have been saved.`,
+            })
           }}
         />
       )}
+
+      <ConfirmationModal
+        isOpen={confirmToggleOpen}
+        title={zone.isActive ? 'Deactivate Service Zone?' : 'Activate Service Zone?'}
+        description={
+          zone.isActive
+            ? 'Deactivating suspends dispatch and tariff enforcement in this zone.'
+            : 'Activating enables live rides and tariff evaluation in this zone.'
+        }
+        itemName={`${zone.name} (${zone.code})`}
+        confirmText={zone.isActive ? 'Deactivate' : 'Activate'}
+        variant={zone.isActive ? 'warning' : 'info'}
+        loading={activateZone.isPending || deactivateZone.isPending}
+        onConfirm={() => void handleToggleStatus()}
+        onCancel={() => setConfirmToggleOpen(false)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successInfo)}
+        onClose={() => setSuccessInfo(null)}
+        onPrimaryAction={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        message={successInfo?.message}
+        primaryButtonText="Done"
+      />
     </PageWrapper>
   )
 }

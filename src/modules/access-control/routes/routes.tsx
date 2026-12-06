@@ -2,8 +2,6 @@ import { Navigate, Route } from 'react-router-dom'
 import { RequirePermission } from '@/app/guards'
 import UsersListPage from '@/modules/users/pages/UsersListPage'
 import UserDetailPage from '@/modules/users/pages/UserDetailPage'
-import CreateUserPage from '@/modules/users/pages/CreateUserPage'
-import EditUserPage from '@/modules/users/pages/EditUserPage'
 import RoleAccessPage from '@/modules/users/pages/RoleAccessPage'
 
 export const accessControlChildRoutes = (
@@ -21,7 +19,7 @@ export const accessControlChildRoutes = (
       path="users/new"
       element={
         <RequirePermission requiredPermission="staff:write">
-          <CreateUserPage />
+          <UsersListPage />
         </RequirePermission>
       }
     />
@@ -29,7 +27,7 @@ export const accessControlChildRoutes = (
       path="users/:id/edit"
       element={
         <RequirePermission requiredPermission="staff:write">
-          <EditUserPage />
+          <UsersListPage />
         </RequirePermission>
       }
     />

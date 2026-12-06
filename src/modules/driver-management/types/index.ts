@@ -1,4 +1,21 @@
-import type { BaseEntity } from '@/shared/types'
+import type { BaseEntity, PaginatedResponse } from '@/shared/types'
+
+export interface OverviewDateFilterParams {
+  startDate?: string
+  endDate?: string
+}
+
+export interface DriverListCounts {
+  all: number
+  active: number
+  offline: number
+  suspended: number
+  blocked: number
+}
+
+export interface DriverListResponse extends PaginatedResponse<DriverEntity> {
+  counts?: DriverListCounts
+}
 
 // ─── Application Domain ────────────────────────────────────────────────────
 
@@ -43,10 +60,16 @@ export type DocType =
   | 'insurance'
   | 'permit'
   | 'photo'
+  | 'profile_photo'
+  | 'driving_license'
+  | 'vehicle_photo'
+  | 'vehicle_photos'
   | 'pan'
   | 'selfie'
+  | 'puc'
   | 'pollution'
   | 'fitness'
+  | 'police_verification'
 
 export interface DriverKycDocument {
   id: string
@@ -89,11 +112,18 @@ export interface VehicleInfo {
   color?: string
   fuelType?: string
   photoUrl?: string
+  images?: Array<{
+    id: string
+    imageType: string
+    imageUrl: string
+  }>
   seatsCapacity?: number
   seatCapacity?: number
   manufacturingYear?: number
   rcNumber?: string
   rcUrl?: string
+  rcExpiry?: string
+  vehicleTypeId?: string
   insuranceNo?: string
   insuranceExpiry?: string
   insuranceUrl?: string
@@ -177,6 +207,10 @@ export interface DriverApplicationDetails extends DriverApplicationEntity {
   // Extended personal
   emergencyContactName?: string
   emergencyContactNumber?: string
+  emergencyContactRelationship?: string
+  alternatePhone?: string
+  bloodGroup?: string
+  drivingExperienceYears?: number
   preferredLanguage?: string
   referralCode?: string
 
@@ -347,6 +381,22 @@ export interface DriverDetails extends DriverEntity {
     riderName: string
     score: number
     comment: string
+  }[]
+  recentRides?: {
+    id: string
+    dateTime: string
+    rideId: string
+    service: 'Cab' | 'Auto' | 'Bike' | 'Carpool'
+    pickupLocation: string
+    dropLocation: string
+    fare: string
+    distanceKm?: number
+    durationMin?: number
+    status: 'Completed' | 'Cancelled'
+    riderName?: string
+    riderPhone?: string
+    cancellationReason?: string
+    paymentMethod?: string
   }[]
   ledger?: {
     id: string

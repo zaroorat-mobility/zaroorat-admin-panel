@@ -1,7 +1,6 @@
 /**
- * The real DriverDetailsPage against fixture drivers. Commission or Subscription is the
- * driver's own choice, made in the driver app after approval: the admin page shows what the
- * driver chose, says plainly when nothing is chosen yet, and offers no way to choose for them.
+ * Verifies DRV-08 on DriverDetailsPage: Subscription tabs, cards, banners, and plan
+ * controls are removed while preserving Commission Wallet and historical activity records.
  */
 import '../../dashboard/__tests__/dom-env'
 import { describe, it, beforeEach, afterEach } from 'node:test'
@@ -30,14 +29,16 @@ function driver(extra: Record<string, unknown> = {}) {
     id: 'drv-1',
     applicationId: 'DRV_TEST_0001',
     driverCode: 'DRV_TEST_0001',
-    driverName: 'Just Approved',
+    driverName: 'Historical Driver',
     mobileNumber: '+919800000001',
     vehicleType: 'cab',
     driverStatus: 'active',
     verificationStatus: 'VERIFIED',
-    ratingAvg: 0,
-    totalTrips: 0,
-    walletBalance: 0,
+    ratingAvg: 4.9,
+    totalTrips: 12,
+    walletBalance: 450,
+    commissionWalletBalance: 450,
+    commissionWallet: { balance: 450, currency: 'INR' },
     joinedAt: '2026-10-10T04:27:32.000Z',
     isOnline: false,
     isSuspended: false,
@@ -46,6 +47,14 @@ function driver(extra: Record<string, unknown> = {}) {
     updatedAt: '2026-10-10T04:27:32.000Z',
     documents: [],
     timeline: [],
+    auditLogs: [
+      {
+        action: 'APPROVED',
+        operator: 'Ops Admin',
+        timestamp: '2026-10-10T05:00:00.000Z',
+        notes: 'Historical KYC approved',
+      },
+    ],
     ...extra,
   }
 }
@@ -94,20 +103,10 @@ const text = () => container.textContent ?? ''
 const buttons = (label: string) =>
   [...container.querySelectorAll('button')].filter((b) => b.textContent?.trim() === label)
 
-async function openTab(label: string) {
-  const tab = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
-  assert.ok(tab, `tab "${label}"`)
-  await act(async () => {
-    tab.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  })
-  await settle()
-}
-
 beforeEach(() => {
   api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const ok = (data: unknown) => ({ data, status: 200, statusText: 'OK', headers: {}, config })
     if (config.url === '/admin/drivers/drv-1') return ok({ data: fixture })
-    // Anything else the page loads (wallet, rides…) is beside the point here.
     return ok({ data: [] })
   }
   useAuthStore.setState({ user: admin, token: 'token-1', isAuthenticated: true })
@@ -121,49 +120,27 @@ afterEach(async () => {
   api.defaults.adapter = originalAdapter
 })
 
-describe('DriverDetailsPage — the payment model is the driver’s choice', () => {
-  it('says nothing is chosen yet for a just-approved driver, never "Commission"', async () => {
-    await render()
-
-    assert.ok(text().includes('Not chosen yet'), text().slice(0, 400))
-    assert.ok(!/Standard Commission|Commission Model|7% Commission|Auto Monthly Plan/.test(text()))
-
-    await openTab('Subscription')
-    assert.ok(text().includes('Not chosen yet'))
-    assert.ok(!/Auto Monthly Plan|7% Commission Plan/.test(text()))
-  })
-
-  it('shows Commission once the driver chose it', async () => {
-    await render({ paymentModel: 'COMMISSION' })
-    assert.ok(text().includes('Commission'))
-    assert.ok(!text().includes('Not chosen yet'))
-  })
-
-  it('shows the subscription plan the driver bought', async () => {
+describe('DriverDetailsPage (DRV-08 Subscription removal & historical preservation)', () => {
+  it('omits Subscription Plan tabs, banners, and Subscription & Plan card even when legacy data is present', async () => {
     await render({
       paymentModel: 'SUBSCRIPTION',
       subscription: { planName: 'Weekly Saver', status: 'ACTIVE' },
     })
-    assert.ok(text().includes('Weekly Saver'))
-    assert.ok(!text().includes('Not chosen yet'))
+
+    assert.equal(buttons('Subscription Plan').length, 0)
+    assert.equal(buttons('Payment Model').length, 0)
+    assert.ok(!text().includes('Subscription & Plan'))
+    assert.ok(!text().includes('View Active Subscription'))
+    assert.ok(!text().includes('Weekly Saver'))
+    assert.ok(text().includes('Commission Wallet'))
+    assert.ok(text().includes('Download Profile'))
   })
 
-  it('offers the admin no way to choose a plan for the driver', async () => {
-    await render()
-    // Counts, not elements: a failing diff of a DOM node exhausts memory.
+  it('keeps Commission Wallet & Activity Logs accessible and offers no plan assignment controls', async () => {
+    await render({ paymentModel: 'COMMISSION' })
+    assert.ok(buttons('Commission Wallet').length >= 1)
     assert.equal(buttons('Manage').length, 0)
-    await openTab('Subscription')
     assert.equal(buttons('Change Plan').length, 0)
     assert.ok(!text().includes('Change Monetization Plan'))
-
-    // Nor tucked away in the ⋮ menu.
-    const more = container.querySelector('button svg.lucide-ellipsis-vertical')?.closest('button')
-    assert.ok(more, 'the ⋮ menu button')
-    await act(async () => {
-      more.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    })
-    await settle()
-    assert.ok(text().includes('Add Timeline Note'), 'the menu is open')
-    assert.ok(!/Billing Plan/.test(text()))
   })
 })

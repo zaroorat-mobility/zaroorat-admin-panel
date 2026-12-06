@@ -44,34 +44,47 @@ export interface DashboardOverview {
 // ─── 2. Financials Types ──────────────────────────────────────────────────────
 
 export interface DashboardFinancials {
-  /** Platform revenue today (ledger posting date): Subscriptions + Commission + Platform Fees */
+  /** Total Platform Revenue in period: Ride Commission + GST */
   platformRevenueToday: number
-  /** Platform revenue yesterday up to the same IST time of day */
+  /** Total Platform Revenue in previous comparison period */
   platformRevenueYesterday: number
-  /** % change vs yesterday at the same time; null without a baseline */
+  /** % change vs previous comparison period; null without a baseline */
   platformRevenueChangePct: number | null
 
-  /** Gross ride value today: fares of rides completed today so far */
+  /** Net Ride Commission in period */
+  rideCommissionToday?: number
+  rideCommissionYesterday?: number
+  rideCommissionChangePct?: number | null
+
+  /** Recognized GST in period (from tax configuration & ride/ledger records) */
+  gstAmountToday?: number
+  gstAmountYesterday?: number
+  gstAmountChangePct?: number | null
+  /** Active configured GST % from DB; null when no active enabled config exists */
+  gstRatePct?: number | null
+
+  /** Gross ride value today: fares of completed rides */
   grossRideValueToday: number
-  /** Gross ride value yesterday up to the same IST time of day */
+  /** Gross ride value yesterday / previous period */
   grossRideValueYesterday: number
   /** % change vs yesterday at the same time; null without a baseline */
   grossRideValueChangePct: number | null
 
   /**
-   * Driver ride collections today: Gross Ride Value minus the commission and
-   * platform-fee legs of those rides. Subscriptions are NOT deducted. May be negative.
+   * Driver ride collections: Gross Ride Value minus ride commission deductions.
    */
   driverRideCollectionsToday: number
-  /** Driver ride collections yesterday up to the same IST time of day */
+  /** Driver ride collections in previous comparison period */
   driverRideCollectionsYesterday: number
-  /** % change vs yesterday at the same time; null without a baseline */
+  /** % change vs previous period; null without a baseline */
   driverRideCollectionsChangePct: number | null
 
   /** Currency symbol / ISO code */
   currency: string
   /** Timezone used for daily cutoff */
   reportingTimeZone: string
+  periodStart?: string
+  periodEnd?: string
   /** Timestamp of calculation */
   calculatedAt: string
 }
@@ -80,14 +93,18 @@ export interface DashboardFinancials {
 
 export type AnalyticsRange = '7d' | '30d' | '90d'
 
+export interface DateRangeParams {
+  startDate?: string
+  endDate?: string
+}
+
 export interface PlatformRevenueTrend {
   date: string // e.g. "Sep 23, 2026"
   dayOfWeek: string // e.g. "Wed"
   dateKey: string // e.g. "2026-09-23"
   platformRevenue: number
   rideCommission: number
-  subscriptionRevenue: number
-  platformFees: number
+  gstAmount: number
 }
 export type PlatformRevenueTrendPoint = PlatformRevenueTrend
 
@@ -151,6 +168,7 @@ export interface LiveDriverVehicle {
   model: string | null
   typeCode: string
   typeName: string
+  iconUrl?: string | null
 }
 
 export interface LiveDriverLocation {
@@ -228,14 +246,11 @@ export interface DashboardLiveDriversResponse {
 export type DashboardActivityType =
   | 'DRIVER_REGISTERED'
   | 'KYC_APPROVED'
-  | 'DRIVER_VERIFIED'
   | 'DRIVER_REJECTED'
   | 'RIDE_COMPLETED'
   | 'RIDE_CANCELLED'
   | 'PAYMENT_SETTLED'
   | 'VEHICLE_ADDED'
-  | 'HIGH_CANCELLATION_RATE'
-  | 'SYSTEM_ALERT'
   | 'ADMIN_ACTION'
 
 export type DashboardActivityMetadata = Record<string, unknown>
@@ -257,6 +272,33 @@ export interface DashboardActivityParams {
   limit?: number
   cursor?: string
   type?: DashboardActivityType | string
+  startDate?: string
+  endDate?: string
+}
+
+export interface DashboardHeatmapPoint {
+  lat: number
+  lng: number
+  weight: number
+}
+
+export interface DashboardMapZoneOverlay {
+  id: string
+  kind: 'SERVICE' | 'AIRPORT' | 'RESTRICTED' | 'SURGE'
+  code: string
+  name: string
+  cityCode: string
+  cityName: string
+  allowsPickup: boolean
+  allowsDropoff: boolean
+  surgeMultiplier: number | null
+  paths: Array<Array<{ lat: number; lng: number }>>
+}
+
+export interface DashboardMapOverlays {
+  heatmapPoints: DashboardHeatmapPoint[]
+  zones: DashboardMapZoneOverlay[]
+  calculatedAt: string
 }
 
 export interface DashboardActivityResponse {
@@ -311,8 +353,7 @@ export interface EarningStat {
   platformRevenue: number
   earnings: number // backward-compatibility alias for platformRevenue
   rideCommission: number
-  subscriptionRevenue: number
-  platformFees: number
+  gstAmount: number
   grossRideValue: number
   ridesCount: number
 }

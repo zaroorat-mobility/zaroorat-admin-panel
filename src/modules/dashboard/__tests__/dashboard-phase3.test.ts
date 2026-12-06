@@ -9,8 +9,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { createElement, type ReactElement } from 'react'
+import { act, createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import type { AxiosError } from 'axios'
 import { responseErrorInterceptor } from '@/infrastructure/api/interceptors'
@@ -20,6 +21,11 @@ import { RideStatusDonutChart } from '../components/RideStatusDonutChart'
 import { RidesByHourBarChart } from '../components/RidesByHourBarChart'
 import { LiveDriversTable } from '../components/LiveDriversTable'
 import { LiveOperationsMapSection, driverMarker } from '../components/LiveOperationsMapSection'
+import {
+  createDriverVehicleMarkerDataUri,
+  resolveAbsoluteVehicleIconUrl,
+} from '@/shared/components/maps/vehicle-icons'
+import { api } from '@/infrastructure/api'
 import { DashboardErrorCard, RealtimeStatusBadge } from '../components/DashboardSkeletons'
 import { errorStatus, dashboardRetry } from '../hooks'
 import { valueScale } from '../utils/chartScale'
@@ -29,6 +35,9 @@ import type { RealtimeStatus } from '../realtime'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '../../../..')
+const wrapQuery = (el: ReactElement) =>
+  createElement(QueryClientProvider, { client: new QueryClient() }, el)
+
 const html = (el: ReactElement) => renderToStaticMarkup(el)
 const text = (el: ReactElement) =>
   html(el).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
@@ -50,8 +59,7 @@ const revenue = (values: number[]): PlatformRevenueTrend[] =>
     dateKey: `2026-09-${20 + i}`,
     platformRevenue: v,
     rideCommission: v,
-    subscriptionRevenue: 0,
-    platformFees: 0,
+    gstAmount: 0,
   }))
 const grv = (values: number[]): GrossRideValueTrend[] =>
   values.map((v, i) => ({ date: `Sep ${20 + i}, 2026`, dayOfWeek: 'Mon', dateKey: `2026-09-${20 + i}`, grossRideValue: v, ridesCount: 1 }))
@@ -224,9 +232,37 @@ describe('Phase 3: live drivers under failure and staleness', () => {
 
   it('marker semantics come from backend fields only', () => {
     const live = driverMarker(driver())!
+    assert.equal(live.kind, 'driver')
+    assert.equal(live.vehicleType, 'Car')
     assert.equal(live.stale, false)
     assert.equal(live.color, '#2563EB')
     assert.match(live.label!, /Asha Rao, On trip, GPS live, last fix 4s ago/)
+    const autoMarker = driverMarker(
+      driver({
+        mode: 'Auto',
+        vehicle: {
+          id: 'v-1',
+          licensePlate: 'JK01AB1235',
+          model: 'Bajaj RE',
+          typeCode: 'AUTO',
+          typeName: 'Auto',
+          iconUrl: '/api/v1/vehicle-types/images/01a24702-8000-713d-b135-abc2a2cef55e',
+        },
+      }),
+    )!
+    assert.equal(autoMarker.vehicleType, 'Auto')
+    assert.equal(
+      autoMarker.iconUrl,
+      '/api/v1/vehicle-types/images/01a24702-8000-713d-b135-abc2a2cef55e',
+    )
+    assert.match(
+      resolveAbsoluteVehicleIconUrl(autoMarker.iconUrl) ?? '',
+      /\/api\/v1\/vehicle-types\/images\/01a24702-8000-713d-b135-abc2a2cef55e$/,
+    )
+    assert.notEqual(
+      createDriverVehicleMarkerDataUri('#16A34A', 'Auto', false),
+      createDriverVehicleMarkerDataUri('#16A34A', 'Bike', false),
+    )
     const stale = driverMarker(driver({ gpsFreshness: 'STALE' }))!
     assert.equal(stale.stale, true)
     assert.match(stale.label!, /GPS stale/)
@@ -238,17 +274,73 @@ describe('Phase 3: live drivers under failure and staleness', () => {
     assert.match(offline.label!, /Offline, Off duty/)
   })
 
+  it('LiveDriversTable resolves file-ID avatarUrl via /files/:id/url and shows initial fallback when absent', async () => {
+    const fileId = '01a24aea-a1c6-769d-9f02-5e81ca3221dc'
+    const originalAdapter = api.defaults.adapter
+    let resolvedCalls = 0
+    api.defaults.adapter = async (config) => {
+      if ((config.url ?? '').includes(`/files/${fileId}/url`)) {
+        resolvedCalls++
+        return {
+          data: { url: 'https://cdn.example.test/saqib.jpg', expiresAt: '2026-12-06T14:00:00.000Z', contentType: 'image/jpeg' },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+        }
+      }
+      return { data: {}, status: 404, statusText: 'Not Found', headers: {}, config }
+    }
+
+    const { createRoot } = await import('react-dom/client')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => {
+        root.render(
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(LiveDriversTable, {
+              drivers: [
+                driver({ id: 'd-file', fullName: 'Saqib mir', avatarUrl: fileId }),
+                driver({ id: 'd-null', fullName: 'Ravi Kumar', avatarUrl: null }),
+              ],
+              onlineCount: 2,
+            }),
+          ),
+        )
+      })
+      for (let i = 0; i < 6; i++) {
+        await act(async () => new Promise((r) => setTimeout(r, 0)))
+      }
+      assert.equal(resolvedCalls, 1)
+      const img = host.querySelector('img')
+      assert.ok(img, 'expected resolved avatar img')
+      assert.equal(img.getAttribute('src'), 'https://cdn.example.test/saqib.jpg')
+      assert.equal(host.querySelectorAll('img').length, 1, 'driver without avatar renders initial badge instead of broken img')
+      assert.match(host.textContent ?? '', /R/)
+    } finally {
+      await act(async () => root.unmount())
+      host.remove()
+      api.defaults.adapter = originalAdapter
+    }
+  })
+
   it('a failed map refresh keeps positions and labels them with the time they are from', () => {
     const out = text(
-      createElement(LiveOperationsMapSection, {
-        drivers: [],
-        isError: true,
-        errorStatus: 500,
-        dataUpdatedAt: Date.UTC(2026, 8, 30, 6, 0, 0),
-      }),
+      wrapQuery(
+        createElement(LiveOperationsMapSection, {
+          drivers: [],
+          isError: true,
+          errorStatus: 500,
+          dataUpdatedAt: Date.UTC(2026, 8, 30, 6, 0, 0),
+        }),
+      ),
     )
     assert.match(out, /Could not refresh driver positions \(500\)\. Showing positions from/)
-    const first = html(createElement(LiveOperationsMapSection, { isError: true, errorStatus: 500 }))
+    const first = html(wrapQuery(createElement(LiveOperationsMapSection, { isError: true, errorStatus: 500 })))
     assert.match(first, /Telemetry map unavailable/)
   })
 })
@@ -262,11 +354,12 @@ describe('Phase 3: accessibility', () => {
     assert.doesNotMatch(out, /<span[^>]*onClick/i)
   })
 
-  it('map view modes are buttons with pressed state; unavailable ones are disabled, not silent', () => {
-    const out = html(createElement(LiveOperationsMapSection, { drivers: [] }))
+  it('map view modes are enabled buttons with pressed state for Live Map, Heatmap, and Zones', () => {
+    const out = html(wrapQuery(createElement(LiveOperationsMapSection, { drivers: [] })))
     assert.match(out, /aria-pressed="true"[^>]*>Live Map</)
-    assert.match(out, /aria-pressed="false" disabled="" title="Heatmap is not available yet"/)
-    assert.match(out, /aria-pressed="false" disabled="" title="Zones is not available yet"/)
+    assert.match(out, /<button type="button" aria-pressed="false"[^>]*>Heatmap</)
+    assert.match(out, /<button type="button" aria-pressed="false"[^>]*>Zones</)
+    assert.doesNotMatch(out, /disabled=""[^>]*>(Heatmap|Zones)</)
     assert.match(out, /<ul aria-label="Map legend"/)
     assert.match(out, /Stale GPS/)
     assert.doesNotMatch(out, /Active Ride/)

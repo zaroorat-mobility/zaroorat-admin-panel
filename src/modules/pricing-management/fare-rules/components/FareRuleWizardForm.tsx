@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Layers,
   Car,
+  Clock,
   MapPin,
   Map,
   ChevronDown,
@@ -11,7 +12,7 @@ import {
   SlidersHorizontal,
   AlertTriangle,
 } from 'lucide-react'
-import type { FareRule, ServiceZoneOption, CityOption } from '../types'
+import type { FareRule, RideServiceTypeUi, ServiceZoneOption, CityOption } from '../types'
 import { useVehicleTypes, vehicleTypeLabel } from '@/modules/geographic-management/hooks/useVehicleTypes'
 import { useFareRules } from '../../hooks'
 import { FareRulePreviewCard } from './FareRulePreviewCard'
@@ -59,6 +60,9 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
   const [vehicleType, setVehicleType] = useState<string>(initialValues?.vehicleType ?? '')
   const [cityCode, setCityCode] = useState<string>(
     initialValues?.cityCode ?? presetCityCode ?? '',
+  )
+  const [serviceType, setServiceType] = useState<RideServiceTypeUi>(
+    initialValues?.serviceType?.toLowerCase() === 'scheduled' ? 'scheduled' : 'instant',
   )
   const [serviceZoneId, setServiceZoneId] = useState<string>(
     initialValues?.serviceZoneId ?? presetServiceZoneId ?? '',
@@ -176,22 +180,22 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
         if ((r.cityCode || 'GLOBAL').toUpperCase() !== cityCode.toUpperCase()) return false
         if ((r.serviceZoneId ?? null) !== targetZone) return false
         const rService = (r.serviceType ?? 'instant').toLowerCase()
-        if (rService !== 'instant') return false
+        if (rService !== serviceType) return false
         const rFromMs = new Date(r.effectiveFrom).getTime()
         const rToMs = r.effectiveTo ? new Date(r.effectiveTo).getTime() : Number.POSITIVE_INFINITY
         return rToMs > newFromMs && rFromMs < newToMs
       }) ?? null
     )
-  }, [isEditMode, vehicleType, cityCode, serviceZoneId, effectiveFrom, effectiveTo, existingRulesResp?.data])
+  }, [isEditMode, vehicleType, cityCode, serviceType, serviceZoneId, effectiveFrom, effectiveTo, existingRulesResp?.data])
 
   // Synthesize display rule name preview matching server toDto logic
   const selectedZone = serviceZones.find((z) => z.id === serviceZoneId)
   const syntheticRuleName = useMemo(() => {
     const parts = [vehicleType || 'VEHICLE', cityCode || 'GLOBAL']
-    parts.push('Instant')
+    parts.push(serviceType === 'scheduled' ? 'Scheduled' : 'Instant')
     if (selectedZone) parts.push(selectedZone.name)
     return parts.join(' · ')
-  }, [vehicleType, cityCode, selectedZone])
+  }, [vehicleType, cityCode, serviceType, selectedZone])
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {}
@@ -249,7 +253,7 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
       ruleName: syntheticRuleName,
       vehicleType,
       cityCode,
-      serviceType: 'instant',
+      serviceType,
       serviceZoneId: serviceZoneId || null,
       baseFare: baseFareNum!,
       minimumFare: minimumFareNum!,
@@ -325,8 +329,8 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
               </div>
             </div>
 
-            {/* Inputs: 3 Columns */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-0.5">
+            {/* Inputs: 4 Columns */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-0.5">
               {/* Vehicle Type */}
               <div className="space-y-1">
                 <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
@@ -386,6 +390,30 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
                 {errors.cityCode && (
                   <p className="text-[10.5px] text-rose-500 font-medium">{errors.cityCode}</p>
                 )}
+              </div>
+
+              {/* Service Type */}
+              <div className="space-y-1">
+                <label className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+                  Service Type <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <Clock className="h-4 w-4" />
+                  </div>
+                  <select
+                    aria-label="Service Type"
+                    value={serviceType}
+                    onChange={(e) => setServiceType(e.target.value as RideServiceTypeUi)}
+                    className="w-full pl-9 pr-8 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] appearance-none h-10 shadow-2xs cursor-pointer"
+                  >
+                    <option value="instant">Instant (Book Now)</option>
+                    <option value="scheduled">Scheduled (Book Later)</option>
+                  </select>
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <ChevronDown className="h-4 w-4" />
+                  </div>
+                </div>
               </div>
 
               {/* Service Zone */}

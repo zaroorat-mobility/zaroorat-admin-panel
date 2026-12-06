@@ -1,5 +1,6 @@
 import React from 'react'
 import { Routes, Route, useParams } from 'react-router-dom'
+import { RequirePermission } from '@/app/guards'
 import GeographicDashboardPage from '../pages/GeographicDashboardPage'
 import CitiesListPage from '../pages/CitiesListPage'
 import CityFormPage from '../pages/CityFormPage'
@@ -28,9 +29,30 @@ export const GeographicManagementRoutes: React.FC = () => (
     <Route path="service-zones/new" element={<ServiceZoneFormPage />} />
     <Route path="service-zones/:id/edit" element={<ServiceZoneEditPage />} />
     <Route path="service-zones/:id" element={<ServiceZoneDetailRoute />} />
-    <Route path="surge-zones" element={<SurgeZonesPage />} />
-    <Route path="surge-zones/new" element={<SurgeZoneFormPage />} />
-    <Route path="surge-zones/:id/edit" element={<SurgeZoneEditPage />} />
+    <Route
+      path="surge-zones"
+      element={
+        <RequirePermission requiredPermission="pricing:read">
+          <SurgeZonesPage />
+        </RequirePermission>
+      }
+    />
+    <Route
+      path="surge-zones/new"
+      element={
+        <RequirePermission requiredPermission="pricing:read">
+          <SurgeZoneFormPage />
+        </RequirePermission>
+      }
+    />
+    <Route
+      path="surge-zones/:id/edit"
+      element={
+        <RequirePermission requiredPermission="pricing:read">
+          <SurgeZoneEditPage />
+        </RequirePermission>
+      }
+    />
   </Routes>
 )
 

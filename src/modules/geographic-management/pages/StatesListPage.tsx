@@ -1,16 +1,30 @@
 import React, { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
-import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { Button } from '@/shared/components/ui/Button'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
+import { PageWrapper } from '@/app/layouts/PageWrapper'
+import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { Modal } from '@/shared/components/ui/Modal'
+import { Button } from '@/shared/components/ui/Button'
+import { Input } from '@/shared/components/ui/Input'
+import CustomSelect from '@/shared/components/ui/CustomSelect'
+import SearchableDropdown from '@/shared/components/ui/SearchableDropdown'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useCountries, useCreateState, useStates, useUpdateState } from '../hooks'
 import type { State, StateDivisionType } from '../types'
-import { Plus, X } from 'lucide-react'
+import { Plus, MapPin, Edit2, AlertCircle } from 'lucide-react'
 
-// Canonical Government of India Master Catalog for instant, reliable autofill
 export interface CatalogStateItem {
   code: string
   name: string
@@ -61,9 +75,7 @@ export const INDIAN_STATES_CATALOG: CatalogStateItem[] = [
 type ModalMode = 'create' | 'edit' | null
 
 export const StatesListPage: React.FC = () => {
-  const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
-  // Ensure admins and users with geography:write always have access to add/edit states
   const canWrite =
     !user ||
     user.roles?.includes('system_admin') ||
@@ -71,28 +83,78 @@ export const StatesListPage: React.FC = () => {
     hasPermission(user, 'geography:write')
 
   const { data: countries = [] } = useCountries()
-  const { data: states = [], isLoading } = useStates({ countryCode: 'IN' })
+  const { data: states = [], isLoading, isFetching, refetch } = useStates({ countryCode: 'IN' })
   const createState = useCreateState()
   const updateState = useUpdateState()
 
   const [modalMode, setModalMode] = useState<ModalMode>(null)
   const [editing, setEditing] = useState<State | null>(null)
-
-  // Modal form states
   const [countryCode, setCountryCode] = useState('IN')
   const [selectedCatalogCode, setSelectedCatalogCode] = useState('')
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [formError, setFormError] = useState<string | null>(null)
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
+  const [successInfo, setSuccessInfo] = useState<{ title: string; message: string } | null>(null)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
+  const [divisionTab, setDivisionTab] = useState<'ALL' | StateDivisionType>('ALL')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
 
-  // Codes of states already present in the database table
+  const divisionTabs: ExecutiveTabItem[] = useMemo(
+    () => [
+      { id: 'ALL', label: 'All Divisions', count: states.length },
+      {
+        id: 'STATE',
+        label: 'States',
+        count: states.filter((s) => s.divisionType === 'STATE').length,
+      },
+      {
+        id: 'UNION_TERRITORY',
+        label: 'Union Territories',
+        count: states.filter((s) => s.divisionType === 'UNION_TERRITORY').length,
+      },
+    ],
+    [states],
+  )
+
+  const filteredStates = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return states.filter((s) => {
+      if (divisionTab !== 'ALL' && s.divisionType !== divisionTab) return false
+      if (statusFilter === 'active' && !s.isActive) return false
+      if (statusFilter === 'inactive' && s.isActive) return false
+      if (q) {
+        const hay = `${s.name} ${s.code} ${s.isoCode ?? ''} ${s.lgdCode ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [divisionTab, search, states, statusFilter])
+
+  const hasFilters = Boolean(search.trim() || statusFilter !== 'all' || divisionTab !== 'ALL')
+
   const existingCodes = useMemo(() => new Set(states.map((s) => s.code.toUpperCase())), [states])
 
-  // Catalog items sorted alphabetically
-  const catalogList = useMemo(() => {
-    return [...INDIAN_STATES_CATALOG].sort((a, b) => a.name.localeCompare(b.name))
-  }, [])
+  const catalogList = useMemo(
+    () => [...INDIAN_STATES_CATALOG].sort((a, b) => a.name.localeCompare(b.name)),
+    [],
+  )
+
+  const catalogDropdownItems = useMemo(
+    () =>
+      catalogList.map((item) => ({
+        id: item.code,
+        name: `${item.name} (${item.code})${existingCodes.has(item.code) ? ' • Added' : ''}`,
+      })),
+    [catalogList, existingCodes],
+  )
+
+  const countryOptions = useMemo(() => {
+    if (countries.length === 0) return [{ label: 'India (IN)', value: 'IN' }]
+    return countries.map((c) => ({ label: `${c.name} (${c.code})`, value: c.code }))
+  }, [countries])
 
   const openCreate = () => {
     setModalMode('create')
@@ -103,6 +165,7 @@ export const StatesListPage: React.FC = () => {
     setCountryCode('IN')
     setIsActive(true)
     setFormError(null)
+    setConfirmSaveOpen(false)
   }
 
   const openEdit = (row: State) => {
@@ -114,15 +177,16 @@ export const StatesListPage: React.FC = () => {
     setCountryCode(row.countryCode)
     setIsActive(row.isActive)
     setFormError(null)
+    setConfirmSaveOpen(false)
   }
 
   const closeModal = () => {
+    if (createState.isPending || updateState.isPending || confirmSaveOpen) return
     setModalMode(null)
     setEditing(null)
     setFormError(null)
   }
 
-  // When admin selects a state from the official catalog dropdown, autofill Code and Name!
   const handleCatalogSelect = (catCode: string) => {
     setSelectedCatalogCode(catCode)
     const match = catalogList.find((c) => c.code === catCode)
@@ -133,28 +197,59 @@ export const StatesListPage: React.FC = () => {
     }
   }
 
-  const handleSave = async () => {
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const handleRequestSave = () => {
+    if (!name.trim() || (modalMode === 'create' && !code.trim())) {
+      setFormError('Please provide both State Code and State Name.')
+      return
+    }
     setFormError(null)
+    setConfirmSaveOpen(true)
+  }
+
+  const handleConfirmSave = async () => {
+    setFormError(null)
+    const cleanCode = code.trim().toUpperCase()
+    const cleanName = name.trim()
     try {
       if (modalMode === 'create') {
-        const match = catalogList.find((c) => c.code === code.trim().toUpperCase())
+        const match = catalogList.find((c) => c.code === cleanCode)
         await createState.mutateAsync({
           countryCode,
-          code: code.trim().toUpperCase(),
-          name: name.trim(),
+          code: cleanCode,
+          name: cleanName,
           divisionType: match?.divisionType ?? 'STATE',
           lgdCode: match?.lgdCode ?? null,
           isoCode: match?.isoCode ?? null,
           isActive,
         })
+        setConfirmSaveOpen(false)
+        setModalMode(null)
+        setEditing(null)
+        setSuccessInfo({
+          title: 'State Added Successfully',
+          message: `${cleanName} (${cleanCode}) is now saved for operational cities.`,
+        })
       } else if (editing) {
         await updateState.mutateAsync({
           id: editing.id,
-          payload: { name: name.trim(), isActive },
+          payload: { name: cleanName, isActive },
+        })
+        setConfirmSaveOpen(false)
+        setModalMode(null)
+        setEditing(null)
+        setSuccessInfo({
+          title: 'State Updated Successfully',
+          message: `Updates to ${cleanName} (${cleanCode}) have been saved.`,
         })
       }
-      closeModal()
+      setLastUpdated(formatExecutiveTimestamp())
     } catch (err: unknown) {
+      setConfirmSaveOpen(false)
       const msg = err instanceof Error ? err.message : 'Failed to save state'
       setFormError(msg)
     }
@@ -163,26 +258,31 @@ export const StatesListPage: React.FC = () => {
   const columns: DataTableColumn<State>[] = [
     {
       key: 'code',
-      label: 'CODE',
-      render: (v: string) => <span className="font-bold text-slate-900 text-sm">{v}</span>,
+      label: 'Code',
+      render: (v: string) => (
+        <span className="font-mono font-bold text-xs text-[#1F2B6D] dark:text-blue-400">{v}</span>
+      ),
     },
     {
       key: 'name',
-      label: 'NAME',
-      render: (v: string) => <span className="text-slate-800 text-sm">{v}</span>,
+      label: 'Name',
+      render: (v: string) => (
+        <span className="text-slate-900 dark:text-slate-100 font-semibold text-xs">{v}</span>
+      ),
     },
     {
       key: 'countryCode',
-      label: 'COUNTRY',
-      render: () => <span className="text-slate-600 text-sm">India</span>,
+      label: 'Country',
+      render: () => <span className="text-slate-600 dark:text-slate-300 text-xs">India</span>,
     },
     {
       key: 'isActive',
-      label: 'STATUS',
+      label: 'Status',
+      align: 'center',
       render: (v: boolean) => (
         <span
-          className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-            v ? 'text-emerald-600' : 'text-rose-500'
+          className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+            v ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
           }`}
         >
           <span className={`w-1.5 h-1.5 rounded-full ${v ? 'bg-emerald-500' : 'bg-rose-500'}`} />
@@ -194,14 +294,18 @@ export const StatesListPage: React.FC = () => {
       ? [
           {
             key: 'id',
-            label: 'ACTIONS',
+            label: 'Actions',
+            align: 'right',
             render: (_: string, row: State) => (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => openEdit(row)}
-                className="text-xs px-3 py-1 border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg"
+                icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  openEdit(row)
+                }}
               >
                 Edit
               </Button>
@@ -215,221 +319,206 @@ export const StatesListPage: React.FC = () => {
   const isCreate = modalMode === 'create'
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title="States"
         description="Add and manage states or union territories for operational cities."
-        onBack={() => navigate('/geographic-management')}
+        backTo="/geographic-management"
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetching}
         actions={
           canWrite ? (
             <Button
+              type="button"
+              variant="primary"
+              size="md"
               onClick={openCreate}
-              className="gap-2 bg-[#1F2B6D] hover:bg-[#182258] text-white shadow-xs"
+              icon={<Plus className="h-4 w-4" />}
             >
-              <Plus className="h-4 w-4" /> Add State
+              Add State
             </Button>
           ) : undefined
         }
       />
 
-      <DataTable
-        columns={columns}
-        data={states}
-        isLoading={isLoading}
-        searchPlaceholder="Search states..."
-        pageSizeOptions={[5, 10, 20]}
+      <PillTabs
+        tabs={divisionTabs}
+        activeTab={divisionTab}
+        onChange={(id) => setDivisionTab(id as 'ALL' | StateDivisionType)}
       />
 
-      {/* ── Add / Edit State Modal ── */}
-      {modalMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={closeModal} />
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setDivisionTab('ALL')
+          setSearch('')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search by state name, code, ISO, or LGD code..."
+          className="lg:col-span-5"
+        />
+        <ExecutiveFilterSelect
+          label="Division Type"
+          value={divisionTab}
+          onChange={(v) => setDivisionTab(v as 'ALL' | StateDivisionType)}
+          options={[
+            { value: 'ALL', label: 'All divisions' },
+            { value: 'STATE', label: 'State' },
+            { value: 'UNION_TERRITORY', label: 'Union Territory' },
+          ]}
+          className="lg:col-span-4"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All statuses' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-3"
+        />
+      </ExecutiveFilterBar>
 
-          <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200/80 z-10 overflow-hidden">
-            {/* Header */}
-            <div className="flex items-start justify-between px-6 pt-5 pb-4">
-              <div>
-                <h3 className="text-[17px] font-bold text-slate-900 leading-tight">
-                  {isCreate ? 'Add State' : `Edit ${editing?.name}`}
-                </h3>
-                <p className="text-[13px] text-slate-400 mt-0.5">
-                  {isCreate
-                    ? 'Create a new state or union territory.'
-                    : 'Update state operational details.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeModal}
-                className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition flex-shrink-0 mt-0.5"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <SectionCard
+        title="Operational States & Territories"
+        description="Configured administrative states available when launching new cities"
+        count={filteredStates.length}
+      >
+        <DataTable
+          columns={columns}
+          data={filteredStates}
+          isLoading={isLoading}
+          hideToolbar
+          emptyMessage="No states or union territories match the selected filters."
+          pageSizeOptions={[10, 20, 50]}
+        />
+      </SectionCard>
+
+      <Modal
+        isOpen={Boolean(modalMode)}
+        onClose={closeModal}
+        size="md"
+        icon={<MapPin className="w-5 h-5" />}
+        title={isCreate ? 'Add State' : `Edit ${editing?.name}`}
+        subtitle={
+          isCreate
+            ? 'Create a new state or union territory.'
+            : 'Update state operational details.'
+        }
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={closeModal} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={handleRequestSave}
+              loading={isSaving}
+              disabled={isSaving || !name.trim() || (isCreate && !code.trim())}
+              icon={<Plus className="w-4 h-4" />}
+            >
+              {isCreate ? 'Create State' : 'Save Changes'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-left">
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{formError}</span>
             </div>
+          )}
 
-            {/* Error Message */}
-            {formError && (
-              <div className="mx-6 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                {formError}
-              </div>
-            )}
+          <CustomSelect
+            label="Country *"
+            options={countryOptions}
+            value={countryCode}
+            onChange={setCountryCode}
+            disabled={!isCreate || isSaving}
+          />
 
-            {/* Form Body */}
-            <div className="px-6 pb-2 space-y-4">
-              {/* Country Dropdown */}
-              <div>
-                <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
-                  Country <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <div className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                    <span className="text-base">🇮🇳</span>
-                  </div>
-                  <select
-                    className="w-full border border-slate-200 rounded-lg pl-9 pr-8 py-2.5 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/30 focus:border-[#1F2B6D]/50 appearance-none cursor-pointer"
-                    value={countryCode}
-                    onChange={(e) => setCountryCode(e.target.value)}
-                    disabled={!isCreate}
-                  >
-                    {countries.map((c) => (
-                      <option key={c.id} value={c.code}>
-                        {c.name}
-                      </option>
-                    ))}
-                    {countries.length === 0 && <option value="IN">India</option>}
-                  </select>
-                  <svg
-                    className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4 text-slate-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-              </div>
+          {isCreate && (
+            <SearchableDropdown
+              label="Select State from Official Catalog"
+              items={catalogDropdownItems}
+              selectedId={selectedCatalogCode}
+              onSelect={(val) => handleCatalogSelect(String(val))}
+              placeholder="Search Indian state or union territory..."
+            />
+          )}
 
-              {/* Master Catalog Dropdown for Autofill */}
-              {isCreate && (
-                <div>
-                  <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
-                    Select State from Official Catalog <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    className="w-full border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/30 focus:border-[#1F2B6D]/50 cursor-pointer"
-                    value={selectedCatalogCode}
-                    onChange={(e) => handleCatalogSelect(e.target.value)}
-                  >
-                    <option value="">-- Choose state to autofill --</option>
-                    {catalogList.map((item) => {
-                      const isAdded = existingCodes.has(item.code)
-                      return (
-                        <option key={item.code} value={item.code}>
-                          {item.name} ({item.code}) {isAdded ? '• (Already added)' : ''}
-                        </option>
-                      )
-                    })}
-                  </select>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    Select any Indian state or UT to automatically populate its code and name.
-                  </p>
-                </div>
-              )}
+          {isCreate && (
+            <Input
+              label="State Code *"
+              placeholder="e.g. MH"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              maxLength={10}
+              helperText="Official state code (e.g. MH for Maharashtra)."
+              className="uppercase font-mono"
+              disabled={isSaving}
+            />
+          )}
 
-              {/* State Code Field */}
-              {isCreate && (
-                <div>
-                  <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
-                    State Code <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    className="w-full border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/30 focus:border-[#1F2B6D]/50 uppercase bg-slate-50/50"
-                    placeholder="e.g. MH"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    maxLength={10}
-                    required
-                  />
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    Use official state code (e.g. MH for Maharashtra)
-                  </p>
-                </div>
-              )}
+          <Input
+            label="State Name *"
+            placeholder="e.g. Maharashtra"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={isSaving}
+          />
 
-              {/* State Name Field */}
-              <div>
-                <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">
-                  State Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  className="w-full border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/30 focus:border-[#1F2B6D]/50"
-                  placeholder="e.g. Maharashtra"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-
-              {/* Status Checkbox */}
-              <div>
-                <label className="flex items-start gap-2.5 cursor-pointer select-none group mt-1">
-                  <input
-                    type="checkbox"
-                    checked={isActive}
-                    onChange={(e) => setIsActive(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D]"
-                  />
-                  <div>
-                    <span className="text-sm font-semibold text-slate-800">Active</span>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Inactive states will not be available for operational cities.
-                    </p>
-                  </div>
-                </label>
-              </div>
+          <label className="flex items-start gap-2.5 cursor-pointer select-none p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40">
+            <input
+              type="checkbox"
+              checked={isActive}
+              onChange={(e) => setIsActive(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#1F2B6D]"
+            />
+            <div>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Active</span>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Inactive states will not be available for operational cities.
+              </p>
             </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-end gap-3 px-6 py-4 mt-2 bg-slate-50/50 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="px-5 py-2.5 text-sm font-semibold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={isSaving || !name.trim() || (isCreate && !code.trim())}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#1F2B6D] hover:bg-[#182258] rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed shadow-xs"
-              >
-                {isSaving ? (
-                  <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                    />
-                  </svg>
-                ) : (
-                  <Plus className="w-4 h-4" />
-                )}
-                {isCreate ? 'Create State' : 'Save Changes'}
-              </button>
-            </div>
-          </div>
+          </label>
         </div>
-      )}
+      </Modal>
+
+      <ConfirmationModal
+        isOpen={confirmSaveOpen}
+        title={isCreate ? 'Create Operational State?' : 'Save State Changes?'}
+        description={
+          isCreate
+            ? 'Adds this state to the geographic catalog for operational city launches.'
+            : 'Updates the display name and operational availability of this state.'
+        }
+        itemName={`${name.trim()} (${code.trim().toUpperCase()})`}
+        confirmText={isCreate ? 'Create State' : 'Save Changes'}
+        variant="info"
+        loading={isSaving}
+        onConfirm={() => void handleConfirmSave()}
+        onCancel={() => setConfirmSaveOpen(false)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successInfo)}
+        onClose={() => setSuccessInfo(null)}
+        onPrimaryAction={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        message={successInfo?.message}
+        primaryButtonText="Done"
+      />
     </PageWrapper>
   )
 }

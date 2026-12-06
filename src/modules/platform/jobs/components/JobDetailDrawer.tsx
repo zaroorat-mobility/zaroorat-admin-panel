@@ -1,11 +1,28 @@
-import React from 'react'
-import { RotateCcw, Trash2 } from 'lucide-react'
-import { Drawer } from '@/shared/components/ui/Drawer'
-import { Button } from '@/shared/components/ui/Button'
-import { Badge } from '@/shared/components/ui/Badge'
-import { useJobDetail, useMutateJob } from '../hooks'
-import { useAuthStore } from '@/store/auth.store'
+import React, { useState } from 'react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Layers,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
+import { useToast } from '@/shared/context/toast'
+import {
+  DetailsModal,
+  ExecutiveDetailsKpiCard,
+  SpecList,
+  SpecRow,
+  EXECUTIVE_OUTLINE_BTN_CLASS,
+  EXECUTIVE_PRIMARY_BTN_CLASS,
+} from '@/shared/components/executive'
 import { hasPermission } from '@/infrastructure/permissions'
+import { useAuthStore } from '@/store/auth.store'
+import { formatPlatformTimestamp, JsonPayloadViewer } from '../../components'
+import { useJobDetail, useMutateJob } from '../hooks'
 
 interface Props {
   queue: string
@@ -13,127 +30,205 @@ interface Props {
   onClose: () => void
 }
 
-const statusVariant = (status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' => {
-  if (status === 'completed') return 'success'
-  if (status === 'failed') return 'danger'
-  if (status === 'active') return 'info'
-  if (status === 'delayed') return 'warning'
-  return 'neutral'
+const JOB_BADGE_TONE: Record<string, 'emerald' | 'rose' | 'blue' | 'amber' | 'slate'> = {
+  completed: 'emerald',
+  failed: 'rose',
+  active: 'blue',
+  delayed: 'amber',
+  waiting: 'slate',
 }
 
 export const JobDetailDrawer: React.FC<Props> = ({ queue, jobId, onClose }) => {
+  const { error } = useToast()
   const { user } = useAuthStore()
   const canWrite = hasPermission(user, 'jobs:write')
   const { data: job, isLoading, isError } = useJobDetail(queue, jobId)
   const mutateMutation = useMutateJob()
 
-  const handleAction = (action: 'retry' | 'remove') => {
-    if (!jobId) return
-    const label = action === 'retry' ? 'retry this job' : 'remove this job'
-    if (!window.confirm(`Are you sure you want to ${label}?`)) return
+  const [confirmAction, setConfirmAction] = useState<'retry' | 'remove' | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(
+    null,
+  )
+
+  const handleConfirmAction = () => {
+    if (!jobId || !confirmAction) return
+    const action = confirmAction
     mutateMutation.mutate(
       { queue, jobId, action },
-      { onSuccess: () => action === 'remove' && onClose() },
+      {
+        onSuccess: () => {
+          setConfirmAction(null)
+          if (action === 'remove') {
+            onClose()
+            setSuccessNotice({
+              title: 'Job Removed',
+              message: `Job ${jobId} has been removed from queue "${queue}".`,
+            })
+          } else {
+            setSuccessNotice({
+              title: 'Job Queued for Retry',
+              message: `Job ${jobId} was re-queued on "${queue}".`,
+            })
+          }
+        },
+        onError: (err) => {
+          setConfirmAction(null)
+          error(
+            action === 'remove' ? 'Remove Failed' : 'Retry Failed',
+            err instanceof Error
+              ? err.message
+              : `Unable to ${action} job ${jobId}. Please try again.`,
+          )
+        },
+      },
     )
   }
 
   return (
-    <Drawer
-      isOpen={Boolean(jobId)}
-      onClose={onClose}
-      title={job ? `Job ${job.id}` : 'Job Details'}
-      size="md"
-      footer={
-        canWrite && job ? (
-          <div className="flex gap-2 w-full justify-end">
-            <Button variant="ghost" onClick={onClose} className="text-xs h-8">
-              Close
-            </Button>
-            {job.status === 'failed' && (
-              <Button
-                variant="outline"
-                className="text-xs h-8 gap-1"
+    <>
+      <DetailsModal
+        isOpen={Boolean(jobId) && !confirmAction && !successNotice}
+        onClose={onClose}
+        badge={<Layers className="w-4 h-4" />}
+        title={job ? `Job · ${job.name}` : `Job ${jobId ?? ''}`}
+        subtitle={`Queue: ${queue}${job?.id ? ` · ID ${job.id}` : ''}`}
+        statusBadges={
+          job
+            ? [
+                {
+                  label: job.status.toUpperCase(),
+                  tone: JOB_BADGE_TONE[job.status.toLowerCase()] ?? 'slate',
+                },
+              ]
+            : []
+        }
+        maxWidthClass="max-w-2xl"
+        footerActions={
+          canWrite && job ? (
+            <>
+              {job.status === 'failed' && (
+                <button
+                  type="button"
+                  disabled={mutateMutation.isPending}
+                  onClick={() => setConfirmAction('retry')}
+                  className={EXECUTIVE_PRIMARY_BTN_CLASS}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry Job</span>
+                </button>
+              )}
+              <button
+                type="button"
                 disabled={mutateMutation.isPending}
-                onClick={() => handleAction('retry')}
+                onClick={() => setConfirmAction('remove')}
+                className={`${EXECUTIVE_OUTLINE_BTN_CLASS} text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400`}
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Retry
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              className="text-xs h-8 gap-1 text-red-600 border-red-200"
-              disabled={mutateMutation.isPending}
-              onClick={() => handleAction('remove')}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove
-            </Button>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove Job</span>
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {isLoading && (
+          <div className="py-10 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+            <Loader2 className="w-4 h-4 animate-spin text-[#1F2B6D]" />
+            <span>Loading job telemetry...</span>
           </div>
-        ) : (
-          <Button variant="ghost" onClick={onClose} className="text-xs h-8">
-            Close
-          </Button>
-        )
-      }
-    >
-      {isLoading && <p className="text-sm text-slate-500">Loading job…</p>}
-      {isError && <p className="text-sm text-red-600">Failed to load job details.</p>}
-      {job && (
-        <div className="space-y-5 text-xs text-left">
-          <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/40 p-3 rounded-lg border border-border">
-            <span className="font-bold uppercase text-slate-500">Status</span>
-            <Badge variant={statusVariant(job.status)}>{job.status}</Badge>
+        )}
+        {isError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/20 p-4 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            Failed to load job details from queue backend.
           </div>
-
-          <div className="space-y-2.5">
-            {[
-              { label: 'Queue', value: job.queue },
-              { label: 'Name', value: job.name },
-              { label: 'Attempts', value: String(job.attemptsMade) },
-              {
-                label: 'Created',
-                value: job.timestamp ? new Date(job.timestamp).toLocaleString('en-IN') : '—',
-              },
-              {
-                label: 'Processed',
-                value: job.processedOn ? new Date(job.processedOn).toLocaleString('en-IN') : '—',
-              },
-              {
-                label: 'Finished',
-                value: job.finishedOn ? new Date(job.finishedOn).toLocaleString('en-IN') : '—',
-              },
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between items-center">
-                <span className="text-slate-500">{label}</span>
-                <span className="font-mono text-slate-800 dark:text-white">{value}</span>
-              </div>
-            ))}
-          </div>
-
-          {job.failedReason && (
-            <div className="space-y-1">
-              <p className="font-bold uppercase text-slate-500 text-[10px]">Failure Reason</p>
-              <p className="text-red-600 bg-red-50 dark:bg-red-950/20 p-3 rounded-lg border border-red-100 text-xs break-words">
-                {job.failedReason}
-              </p>
+        )}
+        {job && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <ExecutiveDetailsKpiCard
+                highlighted
+                icon={<Layers className="w-3.5 h-3.5" />}
+                label="Queue"
+                value={job.queue}
+              />
+              <ExecutiveDetailsKpiCard
+                mono={false}
+                icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                label="Job Status"
+                value={job.status.toUpperCase()}
+              />
+              <ExecutiveDetailsKpiCard
+                icon={<Clock className="w-3.5 h-3.5" />}
+                label="Attempts Made"
+                value={job.attemptsMade}
+              />
             </div>
-          )}
 
-          <div className="space-y-1">
-            <p className="font-bold uppercase text-slate-500 text-[10px]">Payload</p>
-            {/* The server returns only allowlisted fields; null means this queue's payload is withheld (auth-otp carries codes). */}
-            {job.data == null ? (
-              <p className="text-xs text-slate-500">Not shown for this queue.</p>
-            ) : (
-              <pre className="bg-slate-950 text-slate-100 p-3 rounded-lg overflow-x-auto text-[10px] font-mono">
-                {JSON.stringify(job.data, null, 2)}
-              </pre>
+            <SpecList>
+              <SpecRow label="Job ID" value={job.id} valueClassName="font-mono text-[11px]" />
+              <SpecRow label="Handler Name" value={job.name} />
+              <SpecRow
+                label="Created"
+                value={formatPlatformTimestamp(job.timestamp)}
+                valueClassName="font-mono text-[11px]"
+              />
+              <SpecRow
+                label="Processed On"
+                value={formatPlatformTimestamp(job.processedOn)}
+                valueClassName="font-mono text-[11px]"
+              />
+              <SpecRow
+                label="Finished On"
+                value={formatPlatformTimestamp(job.finishedOn)}
+                valueClassName="font-mono text-[11px]"
+              />
+            </SpecList>
+
+            {job.failedReason && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-900/50 p-4 space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Failure Reason</span>
+                </div>
+                <p className="text-xs text-rose-700 dark:text-rose-200 font-mono break-words leading-relaxed">
+                  {job.failedReason}
+                </p>
+              </div>
             )}
-          </div>
-        </div>
-      )}
-    </Drawer>
+
+            {/* The server returns only allowlisted fields; null means this queue's payload is withheld (auth-otp carries codes). */}
+            <JsonPayloadViewer
+              title="Allowlisted Job Payload"
+              data={job.data}
+              emptyMessage="Payload is withheld for security reasons on this queue."
+            />
+          </>
+        )}
+      </DetailsModal>
+
+      <ConfirmationModal
+        isOpen={Boolean(confirmAction)}
+        title={confirmAction === 'retry' ? 'Retry Failed Job?' : 'Remove Job from Queue?'}
+        description={
+          confirmAction === 'retry'
+            ? `This moves job ${jobId} back to the waiting queue for immediate worker reprocessing.`
+            : `Removing job ${jobId} permanently deletes its state and payload from BullMQ.`
+        }
+        itemName={job ? `${job.name} (${job.id})` : jobId ?? undefined}
+        confirmText={confirmAction === 'retry' ? 'Retry Job' : 'Remove Job'}
+        variant={confirmAction === 'remove' ? 'danger' : 'info'}
+        loading={mutateMutation.isPending}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+      />
+    </>
   )
 }
 
