@@ -319,21 +319,21 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    assert.ok(container.textContent?.includes('Edit Branding'))
+    assert.ok(document.body.textContent?.includes('Edit Branding'))
     assert.ok(
-      container.textContent?.includes(
+      document.body.textContent?.includes(
         'Select an app below, set its display name, and upload its launcher logo.',
       ),
     )
 
     // Verify Driver App tab is auto-selected from focusApp="driver"
-    const tabs = [...container.querySelectorAll('button[role="tab"]')]
+    const tabs = [...document.body.querySelectorAll('button[role="tab"]')]
     const customerTab = tabs.find((t) => t.textContent?.includes('Customer App')) as HTMLButtonElement
     const driverTab = tabs.find((t) => t.textContent?.includes('Driver App')) as HTMLButtonElement
     assert.ok(customerTab && driverTab)
     assert.equal(driverTab.getAttribute('aria-selected'), 'true')
 
-    const driverNameInput = container.querySelector('input[name="driverAppName"]') as HTMLInputElement
+    const driverNameInput = document.body.querySelector('input[name="driverAppName"]') as HTMLInputElement
     assert.ok(driverNameInput)
     assert.equal(driverNameInput.value, 'Zaroorat Partner')
     await act(async () => {
@@ -348,7 +348,7 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     await settle()
     assert.equal(customerTab.getAttribute('aria-selected'), 'true')
 
-    const customerNameInput = container.querySelector(
+    const customerNameInput = document.body.querySelector(
       'input[name="customerAppName"]',
     ) as HTMLInputElement
     assert.ok(customerNameInput)
@@ -358,12 +358,22 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    const saveBtn = [...container.querySelectorAll('button')].find((b) =>
+    const saveBtn = [...document.body.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Save Changes'),
     ) as HTMLButtonElement | undefined
     assert.ok(saveBtn)
     await act(async () => {
       saveBtn.click()
+    })
+    await settle()
+
+    const confirmSaveBtns = [...document.body.querySelectorAll('button')].filter((b) =>
+      b.textContent?.includes('Save Changes'),
+    ) as HTMLButtonElement[]
+    const confirmSaveBtn = confirmSaveBtns[confirmSaveBtns.length - 1]
+    assert.ok(confirmSaveBtn)
+    await act(async () => {
+      confirmSaveBtn.click()
     })
     await settle()
 
@@ -400,17 +410,17 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    assert.ok(container.textContent?.includes('Edit Contact Info'))
+    assert.ok(document.body.textContent?.includes('Configure Support Channels'))
     assert.ok(
-      container.textContent?.includes(
-        'Set the hotline number and email address shown across mobile Help screens and receipts.',
+      document.body.textContent?.includes(
+        'Set the phone number and email shown on Help screens and ride receipts in both apps.',
       ),
     )
-    assert.ok(container.textContent?.includes('Live Support Center Preview'))
-    assert.ok(container.textContent?.includes('2 of 2 Active'))
+    assert.ok(document.body.textContent?.includes('Hotline'))
+    assert.ok(document.body.textContent?.includes('Email'))
 
-    const phoneInput = container.querySelector('input[name="supportPhone"]') as HTMLInputElement
-    const emailInput = container.querySelector('input[name="supportEmail"]') as HTMLInputElement
+    const phoneInput = document.body.querySelector('input[name="supportPhone"]') as HTMLInputElement
+    const emailInput = document.body.querySelector('input[name="supportEmail"]') as HTMLInputElement
     assert.ok(phoneInput)
     assert.ok(emailInput)
 
@@ -420,12 +430,22 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    const saveBtn = [...container.querySelectorAll('button')].find((b) =>
+    const saveBtn = [...document.body.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Save Changes'),
     ) as HTMLButtonElement | undefined
     assert.ok(saveBtn)
     await act(async () => {
       saveBtn.click()
+    })
+    await settle()
+
+    const confirmSaveBtns = [...document.body.querySelectorAll('button')].filter((b) =>
+      b.textContent?.includes('Save Changes'),
+    ) as HTMLButtonElement[]
+    const confirmSaveBtn = confirmSaveBtns[confirmSaveBtns.length - 1]
+    assert.ok(confirmSaveBtn)
+    await act(async () => {
+      confirmSaveBtn.click()
     })
     await settle()
 
@@ -472,7 +492,7 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    const tabs = [...container.querySelectorAll('button[role="tab"]')]
+    const tabs = [...document.body.querySelectorAll('button[role="tab"]')]
     const driverTab = tabs.find((t) => t.textContent?.includes('Driver App')) as HTMLButtonElement
     const customerTab = tabs.find((t) => t.textContent?.includes('Customer App')) as HTMLButtonElement
     assert.ok(driverTab && customerTab)
@@ -481,7 +501,7 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
       driverTab.click()
     })
     await settle()
-    const driverNameInput = container.querySelector('input[name="driverAppName"]') as HTMLInputElement
+    const driverNameInput = document.body.querySelector('input[name="driverAppName"]') as HTMLInputElement
     await act(async () => {
       setInputValue(driverNameInput, 'Zaroorat Partner')
     })
@@ -491,7 +511,7 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
       customerTab.click()
     })
     await settle()
-    const customerNameInput = container.querySelector(
+    const customerNameInput = document.body.querySelector(
       'input[name="customerAppName"]',
     ) as HTMLInputElement
     await act(async () => {
@@ -499,12 +519,22 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    const saveBrandBtn = [...container.querySelectorAll('button')].find((b) =>
+    const saveBrandBtn = [...document.body.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Save Changes'),
     ) as HTMLButtonElement | undefined
     assert.ok(saveBrandBtn)
     await act(async () => {
       saveBrandBtn.click()
+    })
+    await settle()
+
+    const confirmBrandBtns = [...document.body.querySelectorAll('button')].filter((b) =>
+      b.textContent?.includes('Save Changes'),
+    ) as HTMLButtonElement[]
+    const confirmBrandBtn = confirmBrandBtns[confirmBrandBtns.length - 1]
+    assert.ok(confirmBrandBtn)
+    await act(async () => {
+      confirmBrandBtn.click()
     })
     await settle()
 
@@ -539,7 +569,7 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    const supportEmailInput = container.querySelector(
+    const supportEmailInput = document.body.querySelector(
       'input[name="supportEmail"]',
     ) as HTMLInputElement
     await act(async () => {
@@ -547,12 +577,22 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     })
     await settle()
 
-    const saveSupportBtn = [...container.querySelectorAll('button')].find((b) =>
+    const saveSupportBtn = [...document.body.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Save Changes'),
     ) as HTMLButtonElement | undefined
     assert.ok(saveSupportBtn)
     await act(async () => {
       saveSupportBtn.click()
+    })
+    await settle()
+
+    const confirmSupportBtns = [...document.body.querySelectorAll('button')].filter((b) =>
+      b.textContent?.includes('Save Changes'),
+    ) as HTMLButtonElement[]
+    const confirmSupportBtn = confirmSupportBtns[confirmSupportBtns.length - 1]
+    assert.ok(confirmSupportBtn)
+    await act(async () => {
+      confirmSupportBtn.click()
     })
     await settle()
 
