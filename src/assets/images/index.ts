@@ -7,5 +7,4 @@ export const IMAGES = {
   logo: logoPng,
   noData: noDataPng,
   somethingWentWrong: somethingWentWrongPng,
-  avatarPlaceholder: '/assets/images/avatar-placeholder.png',
 } as const

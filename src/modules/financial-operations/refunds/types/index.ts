@@ -1,6 +1,10 @@
 import type { BaseEntity } from '@/shared/types'
 
 export type RefundType =
+  | 'WALLET_RECHARGE_REFUND'
+  | 'SUBSCRIPTION_PLAN_REFUND'
+  | 'DUPLICATE_RECHARGE'
+  | 'PLAN_CANCELLATION'
   | 'RIDE_CANCELLED'
   | 'FARE_OVERCHARGED'
   | 'DOUBLE_PAYMENT'
@@ -15,6 +19,7 @@ export type RefundStatus =
   | 'under_review'
   | 'approved'
   | 'processing'
+  | 'failed'
   | 'completed'
   | 'rejected'
 
@@ -31,8 +36,16 @@ export interface RefundTimelineEvent {
 
 export interface RefundRequest extends BaseEntity {
   refundId: string
+  transactionId?: string
+  gateway?: string
+  gatewayTxnId?: string
+  amountCaptured?: number
   rideId?: string
   disputeId?: string
+  payerUserId?: string
+  accountHolderName?: string
+  driverId?: string
+  driverCode?: string
   riderId: string
   riderName: string
   refundType: RefundType
@@ -43,10 +56,19 @@ export interface RefundRequest extends BaseEntity {
   requestedAt: string
   reviewedBy?: string
   reviewedAt?: string
+  approvedBy?: string
+  approvedAt?: string
   processedBy?: string
   processedAt?: string
+  gatewayStatus?: string
+  gatewayRefundId?: string
+  failureReason?: string
+  dispatchAttempts?: number
   notes?: string
   approvalLevel: RefundApprovalLevel
   refundSource: RefundSource
+  purpose?: string
+  isGatewayRefundable?: boolean
+  remainingRefundable?: number
   timeline: RefundTimelineEvent[]
 }

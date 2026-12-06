@@ -95,4 +95,36 @@ describe('Admin Users Modal & Form Validation', () => {
     const result = userEditFormSchema.safeParse(editWithWeakPassword)
     assert.equal(result.success, false)
   })
+
+  it('9. allows empty password when sendSetupLink is enabled, and rejects when sendSetupLink is false', () => {
+    const inviteMode = userFormSchema.safeParse({
+      name: 'Saqib Ali Mir',
+      email: 'saqib@zaroorat.com',
+      phone: '+919876543210',
+      role: 'support',
+      sendSetupLink: true,
+      password: '',
+    })
+    assert.equal(inviteMode.success, true)
+
+    const manualMissingPassword = userFormSchema.safeParse({
+      name: 'Saqib Ali Mir',
+      email: 'saqib@zaroorat.com',
+      phone: '+919876543210',
+      role: 'support',
+      sendSetupLink: false,
+      password: '',
+    })
+    assert.equal(manualMissingPassword.success, false)
+
+    const missingCountryPrefix = userFormSchema.safeParse({
+      name: 'Saqib Ali Mir',
+      email: 'saqib@zaroorat.com',
+      phone: '9876543210',
+      role: 'support',
+      sendSetupLink: true,
+      password: '',
+    })
+    assert.equal(missingCountryPrefix.success, false)
+  })
 })

@@ -9,6 +9,7 @@ export const SettlementsRoutes: React.FC = () => (
   <Routes>
     <Route index element={<SettlementsListPage />} />
     <Route path="run" element={<SettlementRunPage />} />
+    <Route path="drivers" element={<DriverLedgerPage />} />
     <Route path="drivers/:driverId" element={<DriverLedgerPage />} />
     <Route path=":id" element={<SettlementDetailsPage />} />
   </Routes>

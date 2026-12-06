@@ -8,13 +8,14 @@
  * on the dashboard is still re-read from the permission-checked REST API, so a lost or
  * duplicated hint can delay a refresh but never put a wrong number on screen.
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { z } from 'zod'
 import { APP_CONFIG } from '@/app/config'
-import { refreshSession } from '@/infrastructure/auth/session-refresh'
-import { useAuthStore } from '@/store/auth.store'
+import { refreshSession, syncAuthenticatedUser } from '@/infrastructure/auth/session-refresh'
+import { hasPermission } from '@/infrastructure/permissions'
+import { useAuthStore, type User } from '@/store/auth.store'
 import { dashboardKeys } from './hooks'
 
 /** Server → client hint events (backend `SOCKET_EVENT.DASHBOARD_*`). */
@@ -46,12 +47,12 @@ export type InvalidationTarget =
 
 /** The query prefix each target invalidates, and the minimum spacing between two refetches. */
 export const INVALIDATION_TARGETS: Record<InvalidationTarget, { queryKey: QueryKey; minIntervalMs: number }> = {
-  overview: { queryKey: dashboardKeys.overview(), minIntervalMs: 2_000 },
-  analytics: { queryKey: dashboardKeys.analytics(), minIntervalMs: 2_000 },
+  overview: { queryKey: [...dashboardKeys.all, 'overview'], minIntervalMs: 2_000 },
+  analytics: { queryKey: [...dashboardKeys.all, 'analytics'], minIntervalMs: 2_000 },
   liveDrivers: { queryKey: [...dashboardKeys.all, 'live-drivers'], minIntervalMs: 2_000 },
   activity: { queryKey: [...dashboardKeys.all, 'activity'], minIntervalMs: 2_000 },
   // ~0.2 s of SQL at 200k rides (Phase 2 §11): a burst of completions refetches at most every 10 s
-  financials: { queryKey: dashboardKeys.financials(), minIntervalMs: 10_000 },
+  financials: { queryKey: [...dashboardKeys.all, 'financials'], minIntervalMs: 10_000 },
   // the 90-day series costs ~0.4–0.6 s and only today's bucket can move
   financialAnalytics: { queryKey: [...dashboardKeys.all, 'financial-analytics'], minIntervalMs: 60_000 },
 }
@@ -106,6 +107,20 @@ export const socketFactory: { connect: SocketFactory } = { connect: io }
 
 type SubscribeAck = { ok: boolean; rooms?: string[]; error?: { code?: string } }
 
+const authAccessChanged = envelope({
+  reason: z.enum(['role_changed', 'permissions_changed', 'role_deleted', 'account_removed']).optional(),
+  roleSlug: z.string().optional(),
+})
+
+function userHasDashboardRoomAccess(user: User | null): boolean {
+  return (
+    hasPermission(user, 'operations:read') ||
+    hasPermission(user, 'drivers:read') ||
+    hasPermission(user, 'drivers:write') ||
+    hasPermission(user, 'finance:read')
+  )
+}
+
 export interface DashboardRealtimeOptions {
   queryClient: QueryClient
   url: string
@@ -113,6 +128,12 @@ export interface DashboardRealtimeOptions {
   getToken: () => string | null
   refreshToken: () => Promise<string | null>
   onStatus: (status: RealtimeStatus, rooms: string[]) => void
+  shouldSubscribeDashboard?: () => boolean
+  onAccessChanged?: (
+    payload: unknown,
+    helpers: { syncRooms: () => void; forceReconnect: () => void },
+  ) => Promise<void> | void
+  onServerDisconnect?: (helpers: { reconnect: () => void }) => Promise<void> | void
   /** Defaults to `socketFactory.connect`. */
   connect?: SocketFactory
 }
@@ -130,6 +151,31 @@ export function startDashboardRealtime(o: DashboardRealtimeOptions): () => void 
   let triedRefresh = false
   const lastRun = new Map<InvalidationTarget, number>()
   const pending = new Map<InvalidationTarget, ReturnType<typeof setTimeout>>()
+
+  const subscribeDashboard = () => {
+    if (o.shouldSubscribeDashboard && !o.shouldSubscribeDashboard()) {
+      socket.emit('dashboard.unsubscribe', {}, () => {
+        o.onStatus('live', [])
+      })
+      return
+    }
+    socket.emit('dashboard.subscribe', {}, (res: SubscribeAck | undefined) => {
+      if (res?.ok) {
+        // Hints sent while disconnected are lost: re-read every section once, as the
+        if (subscribedBefore) {
+          for (const t of Object.keys(INVALIDATION_TARGETS)) schedule(t as InvalidationTarget)
+          void o.queryClient.invalidateQueries({ queryKey: ['driver-management'] })
+        }
+        subscribedBefore = true
+        o.onStatus('live', res.rooms ?? [])
+      } else if (res?.error?.code === 'ROOM_ACCESS_DENIED') {
+        o.onStatus('forbidden', [])
+        socket.disconnect()
+      } else {
+        o.onStatus('offline', [])
+      }
+    })
+  }
 
   const run = (target: InvalidationTarget) => {
     lastRun.set(target, Date.now())
@@ -153,6 +199,10 @@ export function startDashboardRealtime(o: DashboardRealtimeOptions): () => void 
   const handlers: Record<string, (...args: never[]) => void> = {
     connect: () => {
       triedRefresh = false
+      if (o.shouldSubscribeDashboard && !o.shouldSubscribeDashboard()) {
+        o.onStatus('live', [])
+        return
+      }
       socket.emit('dashboard.subscribe', {}, (res: SubscribeAck | undefined) => {
         if (res?.ok) {
           // Hints sent while disconnected are lost: re-read every section once, as the
@@ -175,6 +225,13 @@ export function startDashboardRealtime(o: DashboardRealtimeOptions): () => void 
       if (reason === 'io client disconnect') return
       // socket.io retries every loss except a server-initiated disconnect.
       o.onStatus(reason === 'io server disconnect' ? 'offline' : 'reconnecting', [])
+      if (reason === 'io server disconnect' && o.onServerDisconnect) {
+        void o.onServerDisconnect({
+          reconnect: () => {
+            if (!socket.connected) socket.connect()
+          },
+        })
+      }
     },
     connect_error: (err: Error & { data?: { code?: string } }) => {
       // Transport failure: socket.io keeps retrying with backoff.
@@ -185,6 +242,23 @@ export function startDashboardRealtime(o: DashboardRealtimeOptions): () => void 
       if (!unauthenticated || triedRefresh) return o.onStatus(unauthenticated ? 'unauthorized' : 'offline', [])
       triedRefresh = true
       void o.refreshToken().then((token) => (token ? socket.connect() : o.onStatus('unauthorized', [])))
+    },
+    'auth.access.changed': (payload: unknown) => {
+      void o.onAccessChanged?.(payload, {
+        syncRooms: () => {
+          if (socket.connected) {
+            subscribeDashboard()
+          } else {
+            socket.connect()
+          }
+        },
+        forceReconnect: () => {
+          if (socket.connected) {
+            socket.disconnect()
+          }
+          socket.connect()
+        },
+      })
     },
   }
   for (const event of DASHBOARD_SOCKET_EVENTS) {
@@ -294,11 +368,49 @@ export function acquireDashboardRealtime(
   }
 }
 
-/** Connection state for the dashboard; null when the user holds no dashboard permission. */
-export function useDashboardRealtime(enabled: boolean): RealtimeState | null {
+/** Connection state for the admin socket; subscribes to dashboard rooms when permitted. */
+export function useDashboardRealtime(
+  enabled: boolean,
+  options?: { subscribeDashboard?: boolean },
+): RealtimeState | null {
   const queryClient = useQueryClient()
+  const subscribeDashboardRef = useRef(options?.subscribeDashboard !== false)
+  subscribeDashboardRef.current = options?.subscribeDashboard !== false
+  const accessResyncPromiseRef = useRef<Promise<{ ok: boolean; needsReconnect: boolean }> | null>(null)
+
   useEffect(() => {
     if (!enabled) return
+    const runAccessResync = (payload?: unknown): Promise<{ ok: boolean; needsReconnect: boolean }> => {
+      if (accessResyncPromiseRef.current) return accessResyncPromiseRef.current
+      accessResyncPromiseRef.current = (async () => {
+        try {
+          const parsed = authAccessChanged.safeParse(payload)
+          const reason = parsed.success ? parsed.data.data.reason : undefined
+          if (reason === 'account_removed') {
+            useAuthStore.getState().clearCredentials()
+            return { ok: false, needsReconnect: false }
+          }
+          if (reason === 'permissions_changed') {
+            const fresh = await syncAuthenticatedUser()
+            if (!fresh) return { ok: false, needsReconnect: false }
+          } else {
+            const rotated = await refreshSession({ force: true })
+            if (!rotated) return { ok: false, needsReconnect: false }
+          }
+          const updatedUser = useAuthStore.getState().user
+          subscribeDashboardRef.current = userHasDashboardRoomAccess(updatedUser)
+          void queryClient.invalidateQueries()
+          return {
+            ok: true,
+            needsReconnect: reason !== 'permissions_changed',
+          }
+        } finally {
+          accessResyncPromiseRef.current = null
+        }
+      })()
+      return accessResyncPromiseRef.current
+    }
+
     return acquireDashboardRealtime((onStatus) =>
       startDashboardRealtime({
         queryClient,
@@ -307,6 +419,21 @@ export function useDashboardRealtime(enabled: boolean): RealtimeState | null {
         getToken: () => useAuthStore.getState().token,
         refreshToken: () => refreshSession({ force: true }),
         onStatus,
+        shouldSubscribeDashboard: () => subscribeDashboardRef.current,
+        onAccessChanged: async (payload, { syncRooms, forceReconnect }) => {
+          const res = await runAccessResync(payload)
+          if (!res.ok) return
+          if (res.needsReconnect) {
+            forceReconnect()
+          } else {
+            syncRooms()
+          }
+        },
+        onServerDisconnect: async ({ reconnect }) => {
+          if (!useAuthStore.getState().isAuthenticated) return
+          const res = await runAccessResync()
+          if (res.ok) reconnect()
+        },
       }),
     )
   }, [enabled, queryClient])

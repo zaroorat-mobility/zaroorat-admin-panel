@@ -7,10 +7,14 @@ import type {
   Coupon,
   CouponBatch,
   CouponBatchInput,
+  CouponUpdateInput,
+  ManualCouponInput,
   PromoBanner,
   Promotion,
   PromotionInput,
+  PromotionPerformance,
   ReportOverview,
+  ReportOverviewParams,
   SegmentInput,
 } from '../types'
 import * as promoApi from '../api'
@@ -46,8 +50,11 @@ export const PromotionsManagementService = {
   createCouponBatch: (data: CouponBatchInput) => promoApi.createCouponBatch(data),
   activateCouponBatch: (id: string) => promoApi.activateCouponBatch(id),
   deactivateCouponBatch: (id: string) => promoApi.deactivateCouponBatch(id),
+  generateCouponBatch: (id: string, count?: number) => promoApi.generateCouponBatch(id, count),
   getCoupons: (params?: QueryParams): Promise<PaginatedResponse<Coupon>> =>
     promoApi.getCoupons(params),
+  createManualCoupon: (data: ManualCouponInput) => promoApi.createManualCoupon(data),
+  updateCoupon: (id: string, data: CouponUpdateInput) => promoApi.updateCoupon(id, data),
 
   getBanners: (params?: QueryParams): Promise<PaginatedResponse<PromoBanner>> =>
     promoApi.getBanners(params),
@@ -58,5 +65,10 @@ export const PromotionsManagementService = {
   deleteBanner: (id: string) => promoApi.deleteBanner(id),
 
   getCities: () => promoApi.getCities(),
-  getReportOverview: (): Promise<ReportOverview> => promoApi.getReportOverview(),
+  getReportOverview: (params?: ReportOverviewParams): Promise<ReportOverview> =>
+    promoApi.getReportOverview(params),
+  getPromotionPerformance: (
+    id: string,
+    params?: ReportOverviewParams,
+  ): Promise<PromotionPerformance> => promoApi.getPromotionPerformance(id, params),
 }

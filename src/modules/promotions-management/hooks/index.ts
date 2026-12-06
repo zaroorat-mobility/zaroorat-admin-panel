@@ -4,7 +4,10 @@ import type {
   BannerInput,
   CampaignInput,
   CouponBatchInput,
+  CouponUpdateInput,
+  ManualCouponInput,
   PromotionInput,
+  ReportOverviewParams,
   SegmentInput,
 } from '../types'
 import { PromotionsManagementService } from '../services'
@@ -17,7 +20,13 @@ const QK = {
   batches: (params?: QueryParams) => ['promotions-management', 'batches', params],
   coupons: (params?: QueryParams) => ['promotions-management', 'coupons', params],
   banners: (params?: QueryParams) => ['promotions-management', 'banners', params],
-  reports: () => ['promotions-management', 'reports'],
+  reports: (params?: ReportOverviewParams) => ['promotions-management', 'reports', params],
+  performance: (id: string, params?: ReportOverviewParams) => [
+    'promotions-management',
+    'performance',
+    id,
+    params,
+  ],
 }
 
 export const usePromotions = (params?: QueryParams) =>
@@ -57,7 +66,10 @@ export const useActivatePromotion = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => PromotionsManagementService.activatePromotion(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['promotions-management', 'promotions'] }),
+    onSuccess: (_, id) => {
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'promotions'] })
+      qc.invalidateQueries({ queryKey: QK.promotion(id) })
+    },
   })
 }
 
@@ -65,7 +77,10 @@ export const useDeactivatePromotion = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => PromotionsManagementService.deactivatePromotion(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['promotions-management', 'promotions'] }),
+    onSuccess: (_, id) => {
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'promotions'] })
+      qc.invalidateQueries({ queryKey: QK.promotion(id) })
+    },
   })
 }
 
@@ -167,12 +182,46 @@ export const useDeactivateCouponBatch = () => {
   })
 }
 
+export const useGenerateCouponBatch = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, count }: { id: string; count?: number }) =>
+      PromotionsManagementService.generateCouponBatch(id, count),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'coupons'] })
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'batches'] })
+    },
+  })
+}
+
 export const useCoupons = (params?: QueryParams) =>
   useQuery({
     queryKey: QK.coupons(params),
     queryFn: () => PromotionsManagementService.getCoupons(params),
     enabled: Boolean(params?.batchId),
   })
+
+export const useCreateManualCoupon = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: ManualCouponInput) => PromotionsManagementService.createManualCoupon(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'coupons'] })
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'batches'] })
+    },
+  })
+}
+
+export const useUpdateCoupon = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: CouponUpdateInput }) =>
+      PromotionsManagementService.updateCoupon(id, updates),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['promotions-management', 'coupons'] })
+    },
+  })
+}
 
 export const useBanners = (params?: QueryParams) =>
   useQuery({
@@ -227,8 +276,15 @@ export const useCities = () =>
     queryFn: () => PromotionsManagementService.getCities(),
   })
 
-export const usePromoReportOverview = () =>
+export const usePromoReportOverview = (params?: ReportOverviewParams) =>
   useQuery({
-    queryKey: QK.reports(),
-    queryFn: () => PromotionsManagementService.getReportOverview(),
+    queryKey: QK.reports(params),
+    queryFn: () => PromotionsManagementService.getReportOverview(params),
+  })
+
+export const usePromotionPerformance = (id: string | null, params?: ReportOverviewParams) =>
+  useQuery({
+    queryKey: QK.performance(id ?? '', params),
+    queryFn: () => PromotionsManagementService.getPromotionPerformance(id!, params),
+    enabled: Boolean(id),
   })

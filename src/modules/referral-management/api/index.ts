@@ -2,7 +2,10 @@ import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import type { QueryParams, PaginatedResponse } from '@/shared/types'
 import type {
   MilestoneInput,
+  ReferralCodeInput,
+  ReferralCodeOwnerOption,
   ReferralCodeRow,
+  ReferralCodeUpdateInput,
   ReferralHistoryRow,
   ReferralProgram,
   ReferralProgramInput,
@@ -103,6 +106,44 @@ export const getCodes = async (
     { params },
   )
   return response.data
+}
+
+export const getCodeOwners = async (params: {
+  audience: 'RIDER' | 'DRIVER'
+  search?: string
+  limit?: number
+}): Promise<ReferralCodeOwnerOption[]> => {
+  const response = await api.get<{ data: ReferralCodeOwnerOption[] }>(
+    API_ENDPOINTS.referralCodes.owners,
+    { params },
+  )
+  return response.data.data
+}
+
+export const getCodeById = async (id: string): Promise<ReferralCodeRow> => {
+  const response = await api.get<{ data: ReferralCodeRow }>(
+    API_ENDPOINTS.referralCodes.detail(id),
+  )
+  return response.data.data
+}
+
+export const createCode = async (data: ReferralCodeInput): Promise<ReferralCodeRow> => {
+  const response = await api.post<{ data: ReferralCodeRow }>(
+    API_ENDPOINTS.referralCodes.create,
+    data,
+  )
+  return response.data.data
+}
+
+export const updateCode = async (
+  id: string,
+  data: ReferralCodeUpdateInput,
+): Promise<ReferralCodeRow> => {
+  const response = await api.patch<{ data: ReferralCodeRow }>(
+    API_ENDPOINTS.referralCodes.update(id),
+    data,
+  )
+  return response.data.data
 }
 
 export const activateCode = async (id: string): Promise<ReferralCodeRow> => {

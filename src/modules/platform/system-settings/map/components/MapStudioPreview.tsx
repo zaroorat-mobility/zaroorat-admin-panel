@@ -1,14 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react'
-import { Navigation, RefreshCw, Zap, Loader2 } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Compass, Info, Loader2, MapPin, Navigation, RefreshCw, Zap } from 'lucide-react'
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
+import { SpecList, SpecRow, StatusPill } from '@/shared/components/executive'
 import { GoogleLiveMap } from '@/shared/components/maps/google/GoogleLiveMap'
-import { MapplsLiveMap } from '@/shared/components/maps/mappls/MapplsLiveMap'
 import { useMapClientConfig } from '@/shared/hooks/useMapClientConfig'
 import { useCities, useCity } from '@/modules/geographic-management/hooks'
-
-export interface MapStudioPreviewProps {
-  providerName: string
-}
 
 type ProviderSdkState = 'loading' | 'ok' | 'unavailable'
 type RouteState = 'loading' | 'ok' | 'unavailable'
@@ -20,13 +16,19 @@ interface RouteResponse {
   path?: Array<{ latitude: number; longitude: number }>
 }
 
-export const MapStudioPreview: React.FC<MapStudioPreviewProps> = ({ providerName }) => {
+/**
+ * Sticky right-hand Google Maps tile, route ETA, and SDK status preview card.
+ */
+export const MapStudioPreview: React.FC = () => {
   const { data: clientConfig, isLoading: isLoadingConfig } = useMapClientConfig()
   const { data: cities = [] } = useCities(true)
 
   const activeCity = useMemo(
-    () => cities.find((c) => c.code !== 'GLOBAL' && c.isActive) || cities[0],
-    [cities]
+    () =>
+      Array.isArray(cities)
+        ? cities.find((c) => c.code !== 'GLOBAL' && c.isActive) || cities[0]
+        : undefined,
+    [cities],
   )
   const { data: cityDetail } = useCity(activeCity?.id || '')
 
@@ -39,8 +41,6 @@ export const MapStudioPreview: React.FC<MapStudioPreviewProps> = ({ providerName
 
   const [center, setCenter] = useState<[number, number] | null>(null)
   const [zoom, setZoom] = useState<number>(13)
-
-  // Interactive markers state dynamically initialized from active operational region
   const [pickupPos, setPickupPos] = useState<[number, number] | null>(null)
   const [dropoffPos, setDropoffPos] = useState<[number, number] | null>(null)
   const [testPinPos, setTestPinPos] = useState<[number, number] | null>(null)
@@ -56,22 +56,19 @@ export const MapStudioPreview: React.FC<MapStudioPreviewProps> = ({ providerName
     }
   }, [resolvedCenter, center])
 
-  const providerSdkKey =
-    providerName === 'mappls'
-      ? clientConfig?.providers.mappls?.clientSdkKey ||
-        (typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_MAPPLS_MAP_KEY : '') ||
-        ''
-      : clientConfig?.providers.google?.clientSdkKey ||
-        (typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_GOOGLE_MAPS_API_KEY : '') ||
-        ''
+  const googleSdkKey =
+    clientConfig?.providers.google?.clientSdkKey ||
+    (typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+      : '') ||
+    ''
 
   const providerSdkState: ProviderSdkState = isLoadingConfig
     ? 'loading'
-    : providerSdkKey
+    : googleSdkKey
       ? 'ok'
       : 'unavailable'
 
-  // Routing comes from the configured provider via the backend, never a third party.
   const [routePath, setRoutePath] = useState<[number, number][]>([])
   const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null)
   const [roadEtaMins, setRoadEtaMins] = useState<number | null>(null)
@@ -79,7 +76,6 @@ export const MapStudioPreview: React.FC<MapStudioPreviewProps> = ({ providerName
   const [routeState, setRouteState] = useState<RouteState>('loading')
   const [routeMessage, setRouteMessage] = useState<string | null>(null)
 
-  // Straight-line distance, shown only where it is labelled as such.
   const calculateDistance = (p1: [number, number], p2: [number, number]): number => {
     const R = 6371
     const dLat = ((p2[0] - p1[0]) * Math.PI) / 180
@@ -146,183 +142,171 @@ export const MapStudioPreview: React.FC<MapStudioPreviewProps> = ({ providerName
     }
   }
 
-  const providerStatus: Record<ProviderSdkState, { text: string; dot: string; tone: string }> = {
-    loading: {
-      text: 'Checking provider SDK configuration...',
-      dot: 'bg-slate-400',
-      tone: 'text-slate-300',
-    },
-    ok: {
-      text: `SUCCESS - ${providerName.toUpperCase()} Web SDK loaded with configured client SDK key`,
-      dot: 'bg-emerald-400',
-      tone: 'text-emerald-300',
-    },
-    unavailable: {
-      text: `NOT AVAILABLE - no browser SDK key configured for ${providerName}`,
-      dot: 'bg-amber-400',
-      tone: 'text-amber-300',
-    },
-  }
-
-  const status = providerStatus[providerSdkState]
+  const sdkPill =
+    providerSdkState === 'loading'
+      ? { label: 'Checking SDK', tone: 'slate' as const }
+      : providerSdkState === 'ok'
+        ? { label: 'SDK Ready', tone: 'emerald' as const }
+        : { label: 'No SDK Key', tone: 'amber' as const }
 
   return (
-    <div className="flex flex-col h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
-      {/* Studio Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-2">
-          <div className="p-2 rounded-lg bg-primary/10 text-primary">
-            <Navigation className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-              Interactive Map Studio
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Native Web SDK rendered by{' '}
-              <span className="font-semibold capitalize text-primary">{providerName}</span> using
-              configured client key
-            </p>
-          </div>
+    <div className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4 space-y-3.5 select-none text-left">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-xs sm:text-sm font-bold text-[#1F2B6D] dark:text-white">
+            Interactive Preview
+          </h3>
+          <span
+            title="Live Google Maps Web SDK tile viewport and routing ETA probe"
+            className="text-slate-400 hover:text-[#1F2B6D] cursor-help"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </span>
         </div>
 
-        {/* Map controls */}
-        <div className="flex items-center gap-2">
-          <div className="px-3 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold capitalize text-slate-800 dark:text-slate-200">
-            {providerName} Web SDK
-          </div>
-
+        <div className="flex items-center gap-1.5">
+          <StatusPill
+            label={sdkPill.label}
+            tone={sdkPill.tone}
+            pulse={providerSdkState === 'ok'}
+          />
           <button
             type="button"
             onClick={handleResetView}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-all cursor-pointer"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 transition cursor-pointer"
             title="Reset Map Bounds"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Map Display Container */}
-      <div className="relative flex-1 min-h-[380px] w-full bg-slate-900">
+      {/* Light Studio Map Viewport */}
+      <div className="relative h-[380px] w-full rounded-2xl overflow-hidden border border-slate-200/90 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800">
         {!center || !pickupPos || !dropoffPos ? (
-          <div className="flex flex-col items-center justify-center h-full text-slate-400 text-xs gap-2 min-h-[380px]">
-            <Loader2 className="w-5 h-5 animate-spin text-primary" />
-            <span>Connecting to active operational region...</span>
+          <div className="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400 text-xs gap-2">
+            <Loader2 className="w-5 h-5 animate-spin text-[#1F2B6D] dark:text-blue-400" />
+            <span>Connecting to active operational city...</span>
           </div>
-        ) : providerName === 'mappls' ? (
-          <MapplsLiveMap
-            center={center}
-            zoom={zoom}
-            markers={[
-              { id: 'pickup', lat: pickupPos[0], lng: pickupPos[1], kind: 'pickup', label: 'Pickup Location' },
-              { id: 'dropoff', lat: dropoffPos[0], lng: dropoffPos[1], kind: 'drop', label: 'Dropoff Destination' },
-              ...(testPinPos ? [{ id: 'test-pin', lat: testPinPos[0], lng: testPinPos[1], kind: 'driver' as const, label: 'Static Test Pin' }] : []),
-            ]}
-            routes={[
-              {
-                id: 'studio-route',
-                pickup: { lat: pickupPos[0], lng: pickupPos[1], label: 'Pickup' },
-                drop: { lat: dropoffPos[0], lng: dropoffPos[1], label: 'Dropoff' },
-                path: showRoute && routePath.length > 0 ? routePath.map(([lat, lng]) => ({ lat, lng })) : null,
-              },
-            ]}
-            height="100%"
-            apiKey={providerSdkKey}
-          />
         ) : (
           <GoogleLiveMap
             center={center}
             zoom={zoom}
             markers={[
-              { id: 'pickup', lat: pickupPos[0], lng: pickupPos[1], kind: 'pickup', label: 'Pickup Location' },
-              { id: 'dropoff', lat: dropoffPos[0], lng: dropoffPos[1], kind: 'drop', label: 'Dropoff Destination' },
-              ...(testPinPos ? [{ id: 'test-pin', lat: testPinPos[0], lng: testPinPos[1], kind: 'driver' as const, label: 'Static Test Pin' }] : []),
+              {
+                id: 'pickup',
+                lat: pickupPos[0],
+                lng: pickupPos[1],
+                kind: 'pickup',
+                label: 'Pickup Location',
+              },
+              {
+                id: 'dropoff',
+                lat: dropoffPos[0],
+                lng: dropoffPos[1],
+                kind: 'drop',
+                label: 'Dropoff Destination',
+              },
+              ...(testPinPos
+                ? [
+                    {
+                      id: 'test-pin',
+                      lat: testPinPos[0],
+                      lng: testPinPos[1],
+                      kind: 'driver' as const,
+                      label: 'Captain Telemetry Pin',
+                    },
+                  ]
+                : []),
             ]}
             routes={[
               {
                 id: 'studio-route',
                 pickup: { lat: pickupPos[0], lng: pickupPos[1], label: 'Pickup' },
                 drop: { lat: dropoffPos[0], lng: dropoffPos[1], label: 'Dropoff' },
-                path: showRoute && routePath.length > 0 ? routePath.map(([lat, lng]) => ({ lat, lng })) : null,
+                path:
+                  showRoute && routePath.length > 0
+                    ? routePath.map(([lat, lng]) => ({ lat, lng }))
+                    : null,
               },
             ]}
             height="100%"
           />
         )}
 
-        {/* Floating route overlay */}
-        <div className="absolute top-4 left-4 z-[500] p-3 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-lg text-xs space-y-2 max-w-xs select-none">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-1.5">
-            <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              {routeState === 'loading'
-                ? 'Requesting route...'
-                : routeState === 'ok'
-                  ? `Road route — ${routeProvider}`
-                  : 'Routing not available'}
+        {/* Light Floating Route Readout Overlay */}
+        <div className="absolute top-3 left-3 z-[500] p-2.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700 shadow-md text-xs space-y-2 max-w-[235px]">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+            <span className="font-bold text-[#1F2B6D] dark:text-white flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="truncate">
+                {routeState === 'loading'
+                  ? 'Requesting route...'
+                  : routeState === 'ok'
+                    ? `Route (${routeProvider ?? 'google'})`
+                    : 'Route unavailable'}
+              </span>
             </span>
             <button
               type="button"
               onClick={() => setShowRoute(!showRoute)}
-              className="text-[10px] font-semibold text-primary hover:underline"
+              className="text-[10px] font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
             >
-              {showRoute ? 'Hide Line' : 'Show Line'}
+              {showRoute ? 'Hide' : 'Show'}
             </button>
           </div>
 
           {routeState === 'ok' ? (
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
               <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60">
                 <span className="text-slate-400 block text-[9px] uppercase font-bold">
-                  Road distance
+                  Distance
                 </span>
-                <span className="font-extrabold text-slate-900 dark:text-white text-sm">
+                <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">
                   {roadDistanceKm} km
                 </span>
               </div>
               <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60">
-                <span className="text-slate-400 block text-[9px] uppercase font-bold">
-                  Provider ETA
+                <span className="text-slate-400 block text-[9px] uppercase font-bold">ETA</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                  ~{roadEtaMins} min
                 </span>
-                <span className="font-extrabold text-primary text-sm">~{roadEtaMins} mins</span>
               </div>
+            </div>
+          ) : routeState === 'loading' ? (
+            <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400">
+              Probing live route API ({straightDistanceKm} km crow-flies)…
             </div>
           ) : (
-            <div className="space-y-1.5">
-              <div className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-[11px]">
-                <span className="text-slate-400 block text-[9px] uppercase font-bold">
-                  Straight-line distance (not a road route)
-                </span>
-                <span className="font-extrabold text-slate-900 dark:text-white text-sm">
-                  {straightDistanceKm} km
-                </span>
-              </div>
-              {routeState === 'unavailable' && routeMessage ? (
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
-                  {routeMessage}
-                </p>
-              ) : null}
+            <div className="p-2 rounded-lg bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-[10.5px] text-rose-700 dark:text-rose-300 leading-snug">
+              Live route API unavailable{routeMessage ? `: ${routeMessage}` : ''}
             </div>
           )}
-
-          <p className="text-[10px] text-slate-400 pt-0.5">
-            Test route calculation and interactive marker display from the configured provider.
-          </p>
         </div>
-
-        {/* Truthful tile status pill */}
-        {dropoffPos && (
-          <div className="absolute bottom-4 left-4 z-[500] px-3 py-1.5 rounded-full bg-slate-900/80 backdrop-blur-md border border-slate-800 text-white text-[11px] font-medium flex items-center gap-2 max-w-[calc(100%-2rem)]">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${status.dot}`}></span>
-            <span className={status.tone}>{status.text}</span>
-            <span className="text-slate-400">|</span>
-            <span className="text-slate-300 font-mono shrink-0">
-              {dropoffPos[0].toFixed(4)}, {dropoffPos[1].toFixed(4)}
-            </span>
-          </div>
-        )}
       </div>
+
+      <SpecList>
+        <SpecRow
+          icon={<Navigation className="w-3.5 h-3.5" />}
+          label="Active Engine"
+          value="Google Maps Platform"
+          valueClassName="font-semibold text-[#1F2B6D] dark:text-blue-400"
+          highlight
+        />
+        <SpecRow
+          icon={<Compass className="w-3.5 h-3.5" />}
+          label="Active City Center"
+          value={activeCity?.name ?? 'Default Region'}
+        />
+        <SpecRow
+          icon={<MapPin className="w-3.5 h-3.5" />}
+          label="Dropoff Coord"
+          value={
+            dropoffPos ? `${dropoffPos[0].toFixed(4)}, ${dropoffPos[1].toFixed(4)}` : 'Resolving...'
+          }
+          valueClassName="font-mono"
+        />
+      </SpecList>
     </div>
   )
 }

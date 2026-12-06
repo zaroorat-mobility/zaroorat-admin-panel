@@ -1,29 +1,41 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Compass,
-  User,
-  Phone,
-  MapPin,
-  RefreshCw,
-  Search,
   CheckCircle,
-  ExternalLink,
-  ChevronRight,
+  Clock,
+  Compass,
+  MapPin,
+  Phone,
+  Search,
+  User,
+  XCircle,
 } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
-import { Badge } from '@/shared/components/ui/Badge'
-import { Button } from '@/shared/components/ui/Button'
-import { Drawer } from '@/shared/components/ui/Drawer'
 import {
-  useDispatchRequests,
-  useDispatchRequest,
-} from '../../hooks'
-import type { BackendDispatchRequestListItem, BackendDispatchCandidate } from '../../api'
+  ExecutiveFilterBar,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  StatusPill,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  formatStatusLabel,
+  type ExecutiveTabItem,
+  type StatusPillTone,
+} from '@/shared/components/executive'
+import { useDispatchRequest, useDispatchRequests } from '../../hooks'
+import { DispatchDetailsModal } from '../components/DispatchDetailsModal'
+import type { BackendDispatchRequestListItem } from '../../api'
+
+const getDispatchTone = (status: string): StatusPillTone => {
+  if (status === 'MATCHED') return 'emerald'
+  if (status === 'SEARCHING' || status === 'CREATED') return 'amber'
+  if (status === 'EXPIRED' || status === 'ABANDONED') return 'rose'
+  return 'slate'
+}
 
 export const DispatchConsolePage: React.FC = () => {
   const navigate = useNavigate()
@@ -31,10 +43,12 @@ export const DispatchConsolePage: React.FC = () => {
   const [search, setSearch] = useState('')
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null)
   const [refreshInterval, setRefreshInterval] = useState<number>(15000)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
   const {
     data: requestsData,
     isLoading: isLoadingRequests,
+    isError,
     refetch: refetchRequests,
     isFetching: isFetchingRequests,
   } = useDispatchRequests(
@@ -43,14 +57,36 @@ export const DispatchConsolePage: React.FC = () => {
       search: search.trim() || undefined,
       limit: 50,
     },
-    { refetchInterval: (refreshInterval > 0 ? refreshInterval : false) as number | false }
+    { refetchInterval: (refreshInterval > 0 ? refreshInterval : false) as number | false },
   )
 
   const { data: requestDetail, isLoading: isLoadingDetail } = useDispatchRequest(
-    selectedRequestId || ''
+    selectedRequestId || '',
   )
 
   const requests = requestsData?.data || []
+
+  const handleRefresh = async () => {
+    await refetchRequests()
+    setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const searchingCount = useMemo(
+    () => requests.filter((r) => r.status === 'SEARCHING' || r.status === 'CREATED').length,
+    [requests],
+  )
+  const matchedCount = useMemo(
+    () => requests.filter((r) => r.status === 'MATCHED').length,
+    [requests],
+  )
+  const missedCount = useMemo(
+    () => requests.filter((r) => r.status === 'EXPIRED' || r.status === 'ABANDONED').length,
+    [requests],
+  )
+  const totalOffers = useMemo(
+    () => requests.reduce((sum, r) => sum + r.totalOffersCount, 0),
+    [requests],
+  )
 
   const columns: DataTableColumn<BackendDispatchRequestListItem>[] = [
     {
@@ -59,9 +95,11 @@ export const DispatchConsolePage: React.FC = () => {
       align: 'left',
       render: (val: string, row) => (
         <div>
-          <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{val.slice(0, 8)}</span>
-          <div className="text-[10px] text-muted-foreground font-mono">
-            {new Date(row.createdAt).toLocaleTimeString()}
+          <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
+            {val.slice(0, 8)}
+          </span>
+          <div className="text-[11px] text-slate-500 font-mono">
+            {new Date(row.createdAt).toLocaleTimeString('en-IN')}
           </div>
         </div>
       ),
@@ -70,13 +108,13 @@ export const DispatchConsolePage: React.FC = () => {
       key: 'status',
       label: 'Status',
       align: 'center',
-      render: (val: string) => {
-        let variant: 'primary' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral' = 'secondary'
-        if (val === 'MATCHED') variant = 'success'
-        else if (val === 'SEARCHING' || val === 'CREATED') variant = 'warning'
-        else if (val === 'EXPIRED' || val === 'ABANDONED') variant = 'danger'
-        return <Badge variant={variant}>{val}</Badge>
-      },
+      render: (val: string) => (
+        <StatusPill
+          label={formatStatusLabel(val)}
+          tone={getDispatchTone(val)}
+          pulse={val === 'SEARCHING'}
+        />
+      ),
     },
     {
       key: 'customerName',
@@ -84,13 +122,13 @@ export const DispatchConsolePage: React.FC = () => {
       align: 'left',
       render: (val: string, row) => (
         <div className="space-y-0.5 text-xs text-left">
-          <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1">
-            <User className="h-3.5 w-3.5 text-slate-400" />
-            {val}
+          <div className="font-bold text-[#1F2B6D] dark:text-white flex items-center gap-1.5">
+            <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <span>{val}</span>
           </div>
-          <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-1">
-            <Phone className="h-3 w-3 text-slate-400" />
-            {row.customerPhone}
+          <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
+            <Phone className="h-3 w-3 text-slate-400 shrink-0" />
+            <span>{row.customerPhone}</span>
           </div>
         </div>
       ),
@@ -108,13 +146,13 @@ export const DispatchConsolePage: React.FC = () => {
       label: 'Pickup / Drop',
       align: 'left',
       render: (val: string, row) => (
-        <div className="space-y-1 text-xs max-w-[200px]">
-          <div className="flex items-start gap-1 text-slate-700 dark:text-slate-200 truncate">
-            <MapPin className="h-3 w-3 text-emerald-500 shrink-0 mt-0.5" />
+        <div className="space-y-1 text-[11px] max-w-[200px]">
+          <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+            <MapPin className="h-3 w-3 text-emerald-500 shrink-0" />
             <span className="truncate">{val}</span>
           </div>
-          <div className="flex items-start gap-1 text-slate-500 truncate">
-            <MapPin className="h-3 w-3 text-rose-500 shrink-0 mt-0.5" />
+          <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+            <MapPin className="h-3 w-3 text-rose-500 shrink-0" />
             <span className="truncate">{row.dropAddress || 'Not specified'}</span>
           </div>
         </div>
@@ -127,7 +165,7 @@ export const DispatchConsolePage: React.FC = () => {
       render: (val: number, row) => (
         <div className="text-xs text-center font-mono">
           <span className="font-bold text-slate-800 dark:text-slate-200">{val} rounds</span>
-          <div className="text-[10px] text-muted-foreground">{row.totalOffersCount} drivers notified</div>
+          <div className="text-[11px] text-slate-500">{row.totalOffersCount} notified</div>
         </div>
       ),
     },
@@ -135,15 +173,15 @@ export const DispatchConsolePage: React.FC = () => {
       key: 'acceptedDriver',
       label: 'Assigned Driver / Ride',
       align: 'left',
-      render: (_: any, row) =>
+      render: (_: unknown, row) =>
         row.acceptedDriver ? (
           <div className="text-xs space-y-0.5">
             <div className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-              <CheckCircle className="h-3.5 w-3.5" />
-              {row.acceptedDriver.fullName}
+              <CheckCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{row.acceptedDriver.fullName}</span>
             </div>
             {row.rideCode && (
-              <div className="font-mono text-[10px] text-primary font-bold">
+              <div className="font-mono text-[11px] text-[#1F2B6D] dark:text-blue-400 font-bold">
                 Ride: {row.rideCode}
               </div>
             )}
@@ -154,261 +192,146 @@ export const DispatchConsolePage: React.FC = () => {
     },
     {
       key: 'actions',
-      label: 'Inspect',
+      label: 'Actions',
       align: 'center',
-      render: (_: any, row) => (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setSelectedRequestId(row.id)}
-          className="h-7 text-xs flex items-center gap-1"
+      render: (_: unknown, row) => (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            setSelectedRequestId(row.id)
+          }}
+          className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
         >
-          Details
-          <ChevronRight className="h-3 w-3" />
-        </Button>
+          View
+        </button>
       ),
     },
   ]
 
-  const candidateColumns: DataTableColumn<BackendDispatchCandidate>[] = [
-    {
-      key: 'dispatchRound',
-      label: 'Round',
-      align: 'center',
-      render: (val: number) => <span className="font-mono font-bold">R{val}</span>,
-    },
-    {
-      key: 'driver',
-      label: 'Driver',
-      align: 'left',
-      render: (_: any, row) => (
-        <div className="text-xs space-y-0.5">
-          <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1">
-            <User className="h-3.5 w-3.5 text-slate-400" />
-            {row.driver.fullName}
-          </div>
-          <div className="text-[10px] text-muted-foreground font-mono">{row.driver.phone}</div>
-        </div>
-      ),
-    },
-    {
-      key: 'vehicle',
-      label: 'Vehicle',
-      align: 'left',
-      render: (_: any, row) => (
-        <div className="text-xs font-mono">
-          {row.vehicle?.licensePlate || 'N/A'}
-          <div className="text-[10px] text-muted-foreground">{row.vehicle?.model || ''}</div>
-        </div>
-      ),
-    },
-    {
-      key: 'response',
-      label: 'Response',
-      align: 'center',
-      render: (val: string) => {
-        let variant: 'primary' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral' = 'secondary'
-        if (val === 'ACCEPTED') variant = 'success'
-        else if (val === 'PENDING') variant = 'warning'
-        else if (val === 'REJECTED' || val === 'TIMEOUT') variant = 'danger'
-        return <Badge variant={variant}>{val}</Badge>
-      },
-    },
-    {
-      key: 'driverEtaSeconds',
-      label: 'Distance / ETA',
-      align: 'center',
-      render: (val: number | null, row) => (
-        <div className="text-xs text-center font-mono">
-          <div>{row.driverDistanceM ? `${(row.driverDistanceM / 1000).toFixed(1)} km` : '-'}</div>
-          <div className="text-[10px] text-muted-foreground">{val ? `${Math.round(val / 60)} min ETA` : '-'}</div>
-        </div>
-      ),
-    },
-    {
-      key: 'rejectReason',
-      label: 'Notes / Reason',
-      align: 'left',
-      render: (val: string | null) => (
-        <span className="text-xs text-muted-foreground italic">{val || '-'}</span>
-      ),
-    },
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Requests' },
+    { id: 'SEARCHING', label: 'Searching' },
+    { id: 'MATCHED', label: 'Matched / Assigned' },
+    { id: 'EXPIRED', label: 'Expired (No Drivers)' },
+    { id: 'ABANDONED', label: 'Abandoned' },
   ]
+
+  const hasFilters = Boolean(search.trim() || statusFilter !== 'all')
 
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
         title="Dispatch & Matching Console"
-        description="Visibility into algorithmic ride matching, driver notification rounds, candidate telemetry, and dispatch lifecycle."
+        description="Monitor algorithmic ride matching rounds, driver offer telemetry, and dispatch conversion outcomes."
+        liveIndicator={refreshInterval > 0}
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetchingRequests}
         actions={
-          <div className="flex items-center gap-2">
-            <select
-              value={refreshInterval}
-              onChange={(e) => setRefreshInterval(Number(e.target.value))}
-              className="bg-card border border-border text-foreground text-xs rounded-md px-2.5 py-1.5 focus:outline-none"
-            >
-              <option value={5000}>Refresh: 5s</option>
-              <option value={15000}>Refresh: 15s</option>
-              <option value={30000}>Refresh: 30s</option>
-              <option value={0}>Pause auto-refresh</option>
-            </select>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => refetchRequests()}
-              disabled={isFetchingRequests}
-              className="flex items-center gap-1.5 text-xs"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isFetchingRequests ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          </div>
+          <select
+            value={refreshInterval}
+            onChange={(e) => setRefreshInterval(Number(e.target.value))}
+            aria-label="Polling interval"
+            className="h-9 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 shadow-2xs cursor-pointer"
+          >
+            <option value={5000}>Poll: 5s</option>
+            <option value={15000}>Poll: 15s</option>
+            <option value={30000}>Poll: 30s</option>
+            <option value={0}>Pause Auto-Refresh</option>
+          </select>
         }
       />
 
-      {/* Tabs / Filter */}
-      <FormTabs
-        tabs={[
-          { id: 'all', label: 'All Requests' },
-          { id: 'SEARCHING', label: 'Searching' },
-          { id: 'MATCHED', label: 'Matched / Assigned' },
-          { id: 'EXPIRED', label: 'Expired (No Drivers)' },
-          { id: 'ABANDONED', label: 'Abandoned / Cancelled' },
-        ]}
-        activeTab={statusFilter}
-        onChange={(tab) => setStatusFilter(tab)}
-      />
+      <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Dispatch Requests"
+          value={requests.length}
+          icon={Compass}
+          variant="blue"
+          loading={isLoadingRequests}
+          subtitle="Active window records"
+        />
+        <InfoCard
+          label="Searching"
+          value={searchingCount}
+          icon={Search}
+          variant="blue"
+          loading={isLoadingRequests}
+          subtitle="Awaiting driver response"
+        />
+        <InfoCard
+          label="Matched"
+          value={matchedCount}
+          icon={CheckCircle}
+          variant="blue"
+          loading={isLoadingRequests}
+          subtitle="Assigned to driver"
+        />
+        <InfoCard
+          label="Expired / Abandoned"
+          value={missedCount}
+          icon={XCircle}
+          variant="blue"
+          loading={isLoadingRequests}
+          subtitle="Unfulfilled searches"
+        />
+        <InfoCard
+          label="Driver Offers Sent"
+          value={totalOffers}
+          icon={Clock}
+          variant="blue"
+          loading={isLoadingRequests}
+          subtitle="Total round dispatches"
+        />
+      </InfoCardGrid>
 
-      <div className="mt-4 space-y-4">
-        <div className="flex items-center justify-between gap-4">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search by customer phone, name, vehicle type..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-card border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-        </div>
+      <PillTabs tabs={tabs} activeTab={statusFilter} onChange={setStatusFilter} />
 
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch('')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveSearchInput
+          label="Search Dispatch Requests"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search customer phone, name, vehicle type, or request ID..."
+          className="lg:col-span-12"
+        />
+      </ExecutiveFilterBar>
+
+      <SectionCard
+        title={`DISPATCH REQUESTS (${requests.length})`}
+        subtitle="Click any request row to inspect notification rounds and candidate offers."
+        icon={<Compass className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           data={requests}
           columns={columns}
+          compact={true}
           isLoading={isLoadingRequests}
+          isError={isError}
+          onRetry={() => void refetchRequests()}
+          hideToolbar={true}
+          selectable={false}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setSelectedRequestId(row.id)}
+          resultLabel="dispatch requests"
         />
-      </div>
+      </SectionCard>
 
-      {/* Request Details Drawer */}
-      <Drawer
-        isOpen={!!selectedRequestId}
+      <DispatchDetailsModal
+        isOpen={Boolean(selectedRequestId)}
+        isLoading={isLoadingDetail}
+        requestDetail={requestDetail}
+        requestId={selectedRequestId}
         onClose={() => setSelectedRequestId(null)}
-        title={`Dispatch Inspection: ${selectedRequestId?.slice(0, 8)}`}
-        size="lg"
-      >
-        {isLoadingDetail ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">Loading dispatch rounds...</div>
-        ) : requestDetail ? (
-          <div className="p-5 space-y-6">
-            {/* Header Info */}
-            <div className="flex items-start justify-between border-b border-border pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Request {requestDetail.id.slice(0, 8)}
-                  </h3>
-                  <Badge variant={requestDetail.status === 'MATCHED' ? 'success' : requestDetail.status === 'SEARCHING' ? 'warning' : 'secondary'}>
-                    {requestDetail.status}
-                  </Badge>
-                </div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  Created at {new Date(requestDetail.createdAt).toLocaleString()}
-                </div>
-              </div>
-
-              {requestDetail.ride && (
-                <Button
-                  size="sm"
-                  onClick={() => navigate(`/operations/ride-monitor/${requestDetail.ride?.id}`)}
-                  className="text-xs flex items-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  View Assigned Ride ({requestDetail.ride.rideCode})
-                </Button>
-              )}
-            </div>
-
-            {/* Matching Round KPI Summary */}
-            <InfoCardGrid cols={4}>
-              <InfoCard
-                label="Total Rounds"
-                value={requestDetail.summary.totalRounds}
-                icon={<Compass className="w-5 h-5" />}
-                variant="blue"
-                subtitle="Dispatch cycle passes"
-              />
-              <InfoCard
-                label="Drivers Offered"
-                value={requestDetail.summary.totalDispatches}
-                icon={<User className="w-5 h-5" />}
-                variant="blue"
-                subtitle="Nearby drivers pinged"
-              />
-              <InfoCard
-                label="Rejected / Timeout"
-                value={requestDetail.summary.rejectedCount + requestDetail.summary.timeoutCount}
-                icon={<Phone className="w-5 h-5" />}
-                variant="red"
-                subtitle="Declined dispatch offers"
-              />
-              <InfoCard
-                label="Accepted"
-                value={requestDetail.summary.acceptedCount}
-                icon={<CheckCircle className="w-5 h-5" />}
-                variant="blue"
-                subtitle="Driver confirmed"
-              />
-            </InfoCardGrid>
-
-            {/* Customer & Route Details */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="border border-border rounded-lg p-3 space-y-2">
-                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">Customer & Vehicle</h4>
-                <div className="text-xs space-y-1">
-                  <div><span className="text-muted-foreground">Customer:</span> <span className="font-semibold">{requestDetail.customer.fullName}</span> ({requestDetail.customer.phone})</div>
-                  <div><span className="text-muted-foreground">Vehicle Category:</span> <span className="font-semibold">{requestDetail.vehicleType.name}</span></div>
-                  <div><span className="text-muted-foreground">Quoted Fare:</span> <span className="font-mono font-semibold">₹{requestDetail.quotedFare?.toFixed(2) || 'N/A'}</span></div>
-                  {requestDetail.surgeMultiplier > 1 && (
-                    <div><span className="text-muted-foreground">Surge Multiplier:</span> <span className="text-amber-500 font-bold">{requestDetail.surgeMultiplier}x</span></div>
-                  )}
-                </div>
-              </div>
-
-              <div className="border border-border rounded-lg p-3 space-y-2">
-                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">Route & Distance</h4>
-                <div className="text-xs space-y-1">
-                  <div><span className="text-muted-foreground">Pickup:</span> {requestDetail.pickup.address}</div>
-                  <div><span className="text-muted-foreground">Drop:</span> {requestDetail.drop.address || 'N/A'}</div>
-                  <div><span className="text-muted-foreground">Est. Distance:</span> {requestDetail.estimatedDistanceKm ? `${requestDetail.estimatedDistanceKm} km` : 'N/A'}</div>
-                  <div><span className="text-muted-foreground">Est. Duration:</span> {requestDetail.estimatedDurationMin ? `${requestDetail.estimatedDurationMin} min` : 'N/A'}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Candidates and Dispatch Rounds */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
-                <Compass className="h-4 w-4 text-primary" /> Dispatch Notification Rounds & Candidates ({requestDetail.candidates.length})
-              </h4>
-              <DataTable
-                data={requestDetail.candidates}
-                columns={candidateColumns}
-              />
-            </div>
-          </div>
-        ) : null}
-      </Drawer>
+        onViewRide={(rideId) => navigate(`/operations/ride-monitor/${rideId}`)}
+      />
     </PageWrapper>
   )
 }

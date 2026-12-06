@@ -1,17 +1,41 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSettlements } from '../hooks'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
+import { useSettlements, useUpdateSettlementStatus } from '../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { Button } from '@/shared/components/ui/Button'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
-import { SettlementStatusBadge } from '../components'
 import {
-  Plus, Eye, Play, TrendingUp,
-  DollarSign, Clock, CheckCircle2, Users, Landmark
+  GenerateSettlementModal,
+  SettlementDetailsModal,
+  SettlementStatusBadge,
+} from '../components'
+import {
+  FinanceFilterBar,
+  FinancePageHeader,
+  FinancePillTabs,
+  FinanceSearchInput,
+  FinanceSectionCard,
+  FinanceServerPagination,
+  FINANCE_PAGE_WRAPPER_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatFinanceTimestamp,
+  type FinanceTabItem,
+} from '../../components'
+import {
+  CheckCircle2,
+  Clock,
+  DollarSign,
+  Eye,
+  Landmark,
+  Play,
+  Plus,
+  TrendingUp,
+  Users,
 } from 'lucide-react'
 import type { SettlementBatch, SettlementStatus } from '../types'
 
@@ -19,129 +43,180 @@ type TabKey = SettlementStatus | 'all'
 
 export const SettlementsListPage: React.FC = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((s) => s.user)
+  const canExecuteSettlements = hasPermission(user, 'finance:execute')
+
   const [activeTab, setActiveTab] = useState<TabKey>('all')
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [limit] = useState(20)
+  const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
+  const [actionError, setActionError] = useState('')
 
-  const { data, isLoading, isError } = useSettlements()
+  const [isGenerateOpen, setIsGenerateOpen] = useState(false)
+  const [detailBatch, setDetailBatch] = useState<SettlementBatch | null>(null)
+  const [statusTarget, setStatusTarget] = useState<{
+    batch: SettlementBatch
+    nextStatus: 'pending' | 'processing' | 'completed'
+  } | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+    targetId?: string
+  } | null>(null)
+
+  const { data, isLoading, isFetching, isError, refetch } = useSettlements({
+    page,
+    limit,
+    ...(activeTab !== 'all' ? { status: activeTab } : {}),
+  })
+  const updateStatus = useUpdateSettlementStatus()
   const batches = data?.data ?? []
 
-  const filtered = batches.filter(b => {
-    const matchTab = activeTab === 'all' || b.status === activeTab
-    const matchSearch = !search ||
-      b.batchNumber.toLowerCase().includes(search.toLowerCase()) ||
-      b.generatedBy.toLowerCase().includes(search.toLowerCase())
-    return matchTab && matchSearch
-  })
+  const handleRefresh = async () => {
+    await refetch()
+    setLastUpdated(formatFinanceTimestamp())
+  }
 
-  // KPI calculations
-  const pendingCount     = batches.filter(b => b.status === 'pending').length
-  const processingCount  = batches.filter(b => b.status === 'processing').length
-  const completedCount   = batches.filter(b => b.status === 'completed').length
-  const totalDrivers     = batches.reduce((s, b) => s + b.totalDrivers, 0)
-  const totalPayable     = batches.filter(b => b.status !== 'completed').reduce((s, b) => s + b.totalNetPayable, 0)
-  const totalSettled     = batches.filter(b => b.status === 'completed').reduce((s, b) => s + b.totalNetPayable, 0)
+  const filtered = useMemo(
+    () =>
+      batches.filter((b) => {
+        const matchTab = activeTab === 'all' || b.status === activeTab
+        const matchSearch =
+          !search.trim() ||
+          b.batchNumber.toLowerCase().includes(search.toLowerCase()) ||
+          b.generatedBy.toLowerCase().includes(search.toLowerCase())
+        return matchTab && matchSearch
+      }),
+    [batches, activeTab, search],
+  )
 
-  const kpis = [
-    { label: 'Pending Approval', value: pendingCount, icon: <Clock className="w-5 h-5" />, variant: 'red' as const, sub: 'Awaiting operator review' },
-    { label: 'Processing', value: processingCount, icon: <Play className="w-5 h-5" />, variant: 'blue' as const, sub: 'Currently executing' },
-    { label: 'Completed', value: completedCount, icon: <CheckCircle2 className="w-5 h-5" />, variant: 'blue' as const, sub: 'Successfully settled' },
-    { label: 'Total Drivers', value: totalDrivers, icon: <Users className="w-5 h-5" />, variant: 'blue' as const, sub: 'Across active batches' },
-    { label: 'Outstanding Payable', value: `₹${totalPayable.toLocaleString('en-IN')}`, icon: <DollarSign className="w-5 h-5" />, variant: 'red' as const, sub: 'Pending batch payouts' },
-    { label: 'Total Settled', value: `₹${totalSettled.toLocaleString('en-IN')}`, icon: <Landmark className="w-5 h-5" />, variant: 'blue' as const, sub: 'Disbursed to drivers' },
-  ]
+  const draftCount = batches.filter((b) => b.status === 'draft').length
+  const pendingCount = batches.filter((b) => b.status === 'pending').length
+  const processingCount = batches.filter((b) => b.status === 'processing').length
+  const completedCount = batches.filter((b) => b.status === 'completed').length
+  const failedCount = batches.filter((b) => b.status === 'failed').length
+  const totalDrivers = batches.reduce((s, b) => s + b.totalDrivers, 0)
+  const totalPayable = batches
+    .filter((b) => b.status !== 'completed')
+    .reduce((s, b) => s + b.totalNetPayable, 0)
+  const totalSettled = batches
+    .filter((b) => b.status === 'completed')
+    .reduce((s, b) => s + b.totalNetPayable, 0)
 
-  const tabs = [
-    { id: 'all', label: 'All Batches' },
-    { id: 'draft', label: 'Draft' },
-    { id: 'pending', label: `Pending (${pendingCount})` },
-    { id: 'processing', label: `Processing (${processingCount})` },
-    { id: 'completed', label: `Completed (${completedCount})` },
-    { id: 'failed', label: 'Failed' },
+  const tabs: FinanceTabItem[] = [
+    { id: 'all', label: 'All Batches', count: batches.length },
+    { id: 'draft', label: 'Draft', count: draftCount },
+    { id: 'pending', label: 'Pending', count: pendingCount },
+    { id: 'processing', label: 'Processing', count: processingCount },
+    { id: 'completed', label: 'Completed', count: completedCount },
+    { id: 'failed', label: 'Failed', count: failedCount },
   ]
 
   const columns: DataTableColumn<SettlementBatch>[] = [
     {
       key: 'batchNumber',
       label: 'Batch Reference',
+      sortable: true,
       align: 'left',
       render: (val: string, row) => (
         <button
-          onClick={() => navigate(`/financial-operations/settlements/${row.id}`)}
-          className="font-mono font-black text-primary hover:underline"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            navigate(`/financial-operations/settlements/${row.id}`)
+          }}
+          className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline text-xs cursor-pointer"
         >
           {val}
         </button>
-      )
+      ),
     },
     {
       key: 'periodStart',
       label: 'Period',
       align: 'left',
       render: (val: string, row) => (
-        <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+        <span className="font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
           {val} → {row.periodEnd}
         </span>
-      )
+      ),
     },
     {
       key: 'totalDrivers',
       label: 'Drivers',
+      sortable: true,
       align: 'center',
       render: (val: number) => (
-        <span className="font-bold text-slate-700 dark:text-white flex items-center justify-center gap-1">
-          <Users className="h-3.5 w-3.5 text-slate-400" />{val}
+        <span className="font-bold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 text-xs">
+          <Users className="h-3.5 w-3.5 text-slate-400" />
+          {val}
         </span>
-      )
+      ),
     },
     {
       key: 'totalGrossAmount',
       label: 'Gross Earnings',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <span className="font-mono text-xs text-slate-500 font-semibold">₹{val.toLocaleString('en-IN')}</span>
-      )
+        <span className="font-mono text-xs text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
+          ₹{val.toLocaleString('en-IN')}
+        </span>
+      ),
     },
     {
       key: 'totalCommission',
       label: 'Commission',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <span className="font-mono text-xs text-rose-600 font-semibold">-₹{val.toLocaleString('en-IN')}</span>
-      )
+        <span className="font-mono text-xs text-rose-600 dark:text-rose-400 font-semibold whitespace-nowrap">
+          -₹{val.toLocaleString('en-IN')}
+        </span>
+      ),
     },
     {
       key: 'totalNetPayable',
       label: 'Net Payable',
+      sortable: true,
       align: 'right',
       render: (val: number) => (
-        <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400">₹{val.toLocaleString('en-IN')}</strong>
-      )
+        <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+          ₹{val.toLocaleString('en-IN')}
+        </span>
+      ),
     },
     {
       key: 'status',
       label: 'Status',
       align: 'center',
-      render: (val: any) => <SettlementStatusBadge status={val} />
+      render: (val) => <SettlementStatusBadge status={val} />,
     },
     {
       key: 'generatedBy',
       label: 'Generated By',
       align: 'center',
       render: (val: string) => (
-        <span className="font-semibold text-slate-650 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 text-[10px]">
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] whitespace-nowrap">
           {val}
         </span>
-      )
+      ),
     },
     {
       key: 'createdAt',
       label: 'Created',
+      sortable: true,
       align: 'center',
       render: (val: string) => (
-        <span className="font-mono text-[10px] text-slate-500">
-          {new Date(val).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          {new Date(val).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}
         </span>
-      )
+      ),
     },
     {
       key: 'actions',
@@ -152,86 +227,277 @@ export const SettlementsListPage: React.FC = () => {
           {
             label: 'View Settlement Details',
             icon: <Eye className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/settlements/${row.id}`)
-          }
+            onClick: () => navigate(`/financial-operations/settlements/${row.id}`),
+          },
         ]
-        if (row.status === 'pending') {
+        if (canExecuteSettlements && row.status === 'pending') {
           actions.push({
             label: 'Start Processing',
             icon: <Play className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/settlements/${row.id}`)
+            onClick: () => setStatusTarget({ batch: row, nextStatus: 'processing' }),
           })
         }
         if (row.status === 'completed') {
           actions.push({
             label: 'View Analytics',
             icon: <TrendingUp className="h-3.5 w-3.5" />,
-            onClick: () => navigate(`/financial-operations/settlements/${row.id}`)
+            onClick: () => navigate(`/financial-operations/settlements/${row.id}`),
           })
         }
-        return <ActionDropdown actions={actions} />
-      }
-    }
+        return (
+          <div
+            className="flex items-center justify-center gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setDetailBatch(row)}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition shadow-2xs cursor-pointer"
+            >
+              View
+            </button>
+            <ActionDropdown actions={actions} />
+          </div>
+        )
+      },
+    },
   ]
 
+  const handleConfirmStatusChange = () => {
+    if (!statusTarget || !canExecuteSettlements) return
+    setActionError('')
+    const { batch, nextStatus } = statusTarget
+    updateStatus.mutate(
+      { id: batch.id, status: nextStatus },
+      {
+        onSuccess: () => {
+          setStatusTarget(null)
+          setSuccessNotice({
+            title: 'Settlement Batch Updated',
+            message: `Batch ${batch.batchNumber} has been transitioned to ${nextStatus.toUpperCase()}.`,
+            targetId: batch.id,
+          })
+          void refetch()
+        },
+        onError: (err) => {
+          setStatusTarget(null)
+          const maybe = err as {
+            response?: { data?: { error?: { message?: string }; message?: string } }
+            message?: string
+          }
+          setActionError(
+            maybe?.response?.data?.error?.message ||
+              maybe?.response?.data?.message ||
+              (err instanceof Error ? err.message : 'Failed to update settlement status.'),
+          )
+        },
+      },
+    )
+  }
+
   return (
-    <PageWrapper>
-      <PageHeader
+    <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
+      <FinancePageHeader
         title="Settlement Management"
-        description="Manage driver settlement batches, earnings reconciliation, and payout processing for the platform."
+        description="Manage driver settlement batches, earnings reconciliation, and payout processing across the fleet."
+        lastUpdated={lastUpdated}
+        onRefresh={handleRefresh}
+        isRefreshing={isFetching}
         actions={
-          <Button
-            onClick={() => navigate('/financial-operations/settlements/run')}
-            className="gap-2 text-xs font-semibold h-9 rounded-lg bg-primary hover:bg-primary/95 text-white"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Generate Settlement</span>
-          </Button>
+          canExecuteSettlements ? (
+            <button
+              type="button"
+              onClick={() => setIsGenerateOpen(true)}
+              className={FINANCE_PRIMARY_BTN_CLASS}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Generate Settlement</span>
+            </button>
+          ) : undefined
         }
       />
 
-      <div className="space-y-6">
-        {/* KPI Summaries */}
-        <InfoCardGrid cols={3} className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 mb-6">
-          {kpis.map((k, idx) => (
-            <InfoCard
-              key={idx}
-              label={k.label}
-              value={k.value}
-              icon={k.icon}
-              variant={k.variant}
-              subtitle={k.sub}
-            />
-          ))}
-        </InfoCardGrid>
-
-        {/* Tab Filters and Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-3">
-          <FormTabs
-            tabs={tabs}
-            activeTab={activeTab}
-            onChange={(id: any) => setActiveTab(id)}
-          />
-          <div className="relative w-full sm:w-72">
-            <input
-              type="text"
-              placeholder="Search batch, generator..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-border rounded-lg bg-slate-50 dark:bg-slate-950 focus:ring-1 focus:ring-primary focus:outline-none h-[34px]"
-            />
-          </div>
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            className="text-[11px] underline cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
+      )}
 
-        {/* Data Table */}
+      <InfoCardGrid cols={6} className="gap-3.5 w-full min-w-0">
+        <InfoCard
+          label="Pending Approval"
+          value={pendingCount}
+          icon={Clock}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Awaiting operator review"
+        />
+        <InfoCard
+          label="Processing"
+          value={processingCount}
+          icon={Play}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Currently executing"
+        />
+        <InfoCard
+          label="Completed"
+          value={completedCount}
+          icon={CheckCircle2}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Successfully settled"
+        />
+        <InfoCard
+          label="Total Drivers"
+          value={totalDrivers}
+          icon={Users}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Across active batches"
+        />
+        <InfoCard
+          label="Outstanding Payable"
+          value={`₹${totalPayable.toLocaleString('en-IN')}`}
+          icon={DollarSign}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Pending batch payouts"
+        />
+        <InfoCard
+          label="Total Settled"
+          value={`₹${totalSettled.toLocaleString('en-IN')}`}
+          icon={Landmark}
+          variant="blue"
+          loading={isLoading}
+          subtitle="Disbursed to drivers"
+        />
+      </InfoCardGrid>
+
+      <FinancePillTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={(id) => setActiveTab(id as TabKey)}
+      />
+
+      <FinanceFilterBar hasActiveFilters={Boolean(search.trim())} onReset={() => setSearch('')}>
+        <FinanceSearchInput
+          label="Search Settlements"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search batch reference or generated by..."
+          className="lg:col-span-12"
+        />
+      </FinanceFilterBar>
+
+      <FinanceSectionCard
+        title={`SETTLEMENT BATCHES (${data?.meta?.totalCount ?? filtered.length})`}
+        subtitle="Click any settlement batch to inspect driver payouts, deductions, and timeline history."
+        icon={<Landmark className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
           columns={columns}
           data={filtered}
+          compact={true}
           isLoading={isLoading}
           isError={isError}
+          onRetry={() => void refetch()}
           selectable={false}
+          hideToolbar={true}
+          hidePagination={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setDetailBatch(row)}
+          resultLabel="settlement batches"
         />
-      </div>
+        {data?.meta && (
+          <FinanceServerPagination
+            currentPage={data.meta.currentPage}
+            totalPages={data.meta.totalPages}
+            totalCount={data.meta.totalCount}
+            pageSize={data.meta.pageSize}
+            label="settlement batches"
+            onPageChange={setPage}
+          />
+        )}
+      </FinanceSectionCard>
+
+      {canExecuteSettlements && (
+        <GenerateSettlementModal
+          isOpen={isGenerateOpen}
+          onClose={() => setIsGenerateOpen(false)}
+          onCreated={(batch, count) => {
+            setSuccessNotice({
+              title: 'Settlement Run Successful',
+              message: `Settlement batch${batch?.batchNumber ? ` ${batch.batchNumber}` : ''} with ${count} drivers has been created in Draft status.`,
+              targetId: batch?.id,
+            })
+            void refetch()
+          }}
+        />
+      )}
+
+      <SettlementDetailsModal
+        batch={detailBatch}
+        onClose={() => setDetailBatch(null)}
+        onViewDetails={(id) => navigate(`/financial-operations/settlements/${id}`)}
+        onRequestStatusChange={
+          canExecuteSettlements
+            ? (batch, nextStatus) => setStatusTarget({ batch, nextStatus })
+            : undefined
+        }
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(statusTarget)}
+        onCancel={() => setStatusTarget(null)}
+        onConfirm={handleConfirmStatusChange}
+        loading={updateStatus.isPending}
+        title={
+          statusTarget?.nextStatus === 'completed'
+            ? 'Complete Settlement Batch'
+            : statusTarget?.nextStatus === 'processing'
+              ? 'Start Batch Processing'
+              : 'Submit Batch for Approval'
+        }
+        itemName={statusTarget?.batch.batchNumber}
+        description={
+          <span>
+            Confirm transitioning this settlement batch to{' '}
+            <strong className="uppercase">{statusTarget?.nextStatus}</strong> status.
+          </span>
+        }
+        confirmText="Confirm Transition"
+        variant={statusTarget?.nextStatus === 'completed' ? 'warning' : 'info'}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Settlements"
+        onPrimaryAction={() => setSuccessNotice(null)}
+        secondaryButtonText={successNotice?.targetId ? 'Inspect Batch' : undefined}
+        onSecondaryAction={
+          successNotice?.targetId
+            ? () => {
+                const targetId = successNotice.targetId!
+                setSuccessNotice(null)
+                navigate(`/financial-operations/settlements/${targetId}`)
+              }
+            : undefined
+        }
+      />
     </PageWrapper>
   )
 }

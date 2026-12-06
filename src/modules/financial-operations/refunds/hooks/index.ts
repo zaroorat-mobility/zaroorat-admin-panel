@@ -90,3 +90,14 @@ export const useMarkRefundCompleted = () => {
     }
   })
 }
+
+export const useRetryRefund = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, notes }: { id: string; notes?: string }) =>
+      RefundService.retryRefund(id, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['financial'] })
+    },
+  })
+}

@@ -54,7 +54,10 @@ export const useUpdateGeneralSettings = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: UpdateGeneralSettingsBody) => updateGeneralSettings(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [...settingsKey, 'general'] }),
+    onSuccess: (updated) => {
+      qc.setQueryData([...settingsKey, 'general'], updated)
+      return qc.invalidateQueries({ queryKey: [...settingsKey, 'general'] })
+    },
   })
 }
 

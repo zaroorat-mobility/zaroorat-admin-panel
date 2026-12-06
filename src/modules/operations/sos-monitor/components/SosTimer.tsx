@@ -35,12 +35,12 @@ export const SosTimer: React.FC<SosTimerProps> = ({ timeRaised, status }) => {
   const isOverTime = elapsed > 60 && (status === 'open' || status === 'escalated')
 
   return (
-    <span className={`font-mono text-xs font-black px-2 py-0.5 rounded ${
+    <span className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full ${
       status === 'resolved'
-        ? 'text-slate-400 bg-slate-50 border border-slate-100 dark:bg-slate-900'
+        ? 'text-slate-500 bg-slate-100 border border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
         : isOverTime
-        ? 'text-rose-600 bg-rose-50 border border-rose-100 animate-pulse dark:bg-rose-950/20 dark:border-rose-900'
-        : 'text-amber-600 bg-amber-50 border border-amber-100 dark:bg-amber-950/20 dark:border-amber-900'
+        ? 'text-rose-700 bg-rose-50 border border-rose-200 animate-pulse dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-400'
+        : 'text-amber-700 bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-900 dark:text-amber-400'
     }`}>
       {formatTime(elapsed)}
     </span>

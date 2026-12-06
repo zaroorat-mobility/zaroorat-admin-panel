@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { GrossRideValueTrend, AnalyticsRange, DashboardErrorStatus } from '../types'
 import { formatCount, formatInr } from '../utils/formatters'
-import { valueScale } from '../utils/chartScale'
+import { toFiniteChartValue, valueScale } from '../utils/chartScale'
 import {
   ChartSkeleton,
   DashboardErrorCard,
@@ -97,7 +97,7 @@ export const GrossRideValueAreaChart: React.FC<GrossRideValueAreaChartProps> = (
   // Real backend series only (the backend zero-fills every day in the range).
   const displayData = useMemo(() => data ?? [], [data])
 
-  const values = useMemo(() => displayData.map((d) => Number(d.grossRideValue) || 0), [displayData])
+  const values = useMemo(() => displayData.map((d) => toFiniteChartValue(d.grossRideValue)), [displayData])
   const totalValue = useMemo(() => values.reduce((sum, v) => sum + v, 0), [values])
 
   // Chart dimensions & layout matching PlatformRevenueAreaChart
@@ -118,7 +118,7 @@ export const GrossRideValueAreaChart: React.FC<GrossRideValueAreaChartProps> = (
   const points = useMemo(() => {
     return displayData.map((d, i) => {
       const x = paddingLeft + (i / Math.max(displayData.length - 1, 1)) * chartW
-      const val = Number(d.grossRideValue) || 0
+      const val = toFiniteChartValue(d.grossRideValue)
       return { x, y: scale.y(val), data: d }
     })
   }, [displayData, scale, chartW, paddingLeft])

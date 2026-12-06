@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import {
   useDriver,
   useUpdateDriver,
@@ -10,7 +10,6 @@ import {
   useAddDriverTimelineNote,
   useFlagVehicleForRenewal,
 } from '../../hooks'
-import type { DriverDetails } from '../../types'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import {
   DriverProfileHeaderCard,
@@ -27,20 +26,15 @@ import {
   SuspendDriverModal,
 } from '../../components'
 import { getFileReadUrl } from '@/shared/services/file-upload.service'
+import { FileImage } from '@/shared/components/FileImage'
 import { isFileId, resolveFileRef } from '@/shared/utils/file-ref'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
-import carMainShowcase from '@/assets/images/vehicle-showcase/car-main.png'
-import photoFrontShowcase from '@/assets/images/vehicle-showcase/photo-front.png'
-import photoRearShowcase from '@/assets/images/vehicle-showcase/photo-rear.png'
-import photoSideShowcase from '@/assets/images/vehicle-showcase/photo-side.png'
-import photoInteriorShowcase from '@/assets/images/vehicle-showcase/photo-interior.png'
-import docRcShowcase from '@/assets/images/vehicle-showcase/doc-rc.png'
-import docInsShowcase from '@/assets/images/vehicle-showcase/doc-insurance.png'
-import docPucShowcase from '@/assets/images/vehicle-showcase/doc-puc.png'
-import docPermitShowcase from '@/assets/images/vehicle-showcase/doc-permit.png'
+import { formatRemainingValidity, resolveVehicleGallery } from '../../utils/vehicle-media'
+import { exportDriverProfilePdf } from '../../utils/driverProfilePdf'
 import {
   Car,
   FileText,
@@ -50,7 +44,6 @@ import {
   AlertTriangle,
   Edit,
   Edit2,
-  Calendar,
   Clock,
   Ban,
   ShieldCheck,
@@ -65,7 +58,6 @@ import {
   MoreVertical,
   Download,
   Smartphone,
-  Key,
   MessageSquare,
   Power,
   Pause,
@@ -74,10 +66,6 @@ import {
   Upload,
   Eye,
   RefreshCw,
-  Crown,
-  Send,
-  PauseCircle,
-  X,
   Zap,
   Receipt,
 } from 'lucide-react'
@@ -96,25 +84,14 @@ type DriverTab =
   | 'overview'
   | 'documents'
   | 'vehicle'
-  | 'subscription'
   | 'wallet'
   | 'rides'
   | 'ratings'
   | 'activity'
 
-/// Commission or Subscription is the driver's own choice, made in the driver app after
-/// approval. Shown as chosen; never assumed, and never set from here.
-function paymentPlan(driver: Pick<DriverDetails, 'paymentModel' | 'subscription'>) {
-  if (driver.paymentModel === 'COMMISSION') return { name: 'Commission', detail: 'Commission per ride' }
-  if (driver.subscription?.planName) {
-    return { name: driver.subscription.planName, detail: `${driver.subscription.status} plan` }
-  }
-  if (driver.paymentModel === 'SUBSCRIPTION') return { name: 'Subscription', detail: 'No active plan yet' }
-  return { name: 'Not chosen yet', detail: 'The driver picks it in the driver app' }
-}
-
 export const DriverDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
+  const location = useLocation()
   const navigate = useNavigate()
   const { success: showSuccess, error: showError } = useToast()
   const user = useAuthStore((state) => state.user)
@@ -144,9 +121,17 @@ export const DriverDetailsPage: React.FC = () => {
   const [editInitialTab, setEditInitialTab] = useState<'personal' | 'vehicle' | 'status'>('personal')
   const [isCustomSuspendModalOpen, setIsCustomSuspendModalOpen] = useState(false)
   const [isUpdatingDriver, setIsUpdatingDriver] = useState(false)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   // Hooks queries & mutations
   const { data: driver, isLoading, isError, refetch } = useDriver(id || '')
+
+  useEffect(() => {
+    if (location.pathname.endsWith('/edit') && driver) {
+      setIsEditModalOpen(true)
+      navigate(`/driver-management/drivers/${driver.id}`, { replace: true })
+    }
+  }, [location.pathname, driver, navigate])
 
   const { mutateAsync: updateDriverMutation, isPending: isUpdatingMutation } = useUpdateDriver()
   const { mutate: suspendDriver, isPending: isSuspending } = useSuspendDriver()
@@ -167,9 +152,12 @@ export const DriverDetailsPage: React.FC = () => {
       { id: driver.id, amount },
       {
         onSuccess: () => {
-          showSuccess('Wallet Top Up', `Successfully credited ₹${amount} to driver wallet`)
           setIsTopUpModalOpen(false)
           void refetch()
+          setSuccessNotice({
+            title: 'Wallet Top-Up Completed',
+            message: `Successfully credited ₹${amount} to ${driver.driverName || 'the driver'}'s commission wallet.`,
+          })
         },
         onError: (err: unknown) => {
           showError('Top up failed', err instanceof Error ? err.message : 'Request failed')
@@ -183,12 +171,12 @@ export const DriverDetailsPage: React.FC = () => {
     setIsUpdatingDriver(true)
     try {
       await updateDriverMutation({ id: driver.id, data: updatedData })
-      showSuccess(
-        'Driver details saved',
-        `${updatedData.driverName || driver?.driverName || 'Driver'} profile updated successfully.`,
-      )
       setIsEditModalOpen(false)
       void refetch()
+      setSuccessNotice({
+        title: 'Driver Profile Updated',
+        message: `${updatedData.driverName || driver?.driverName || 'Driver'} profile details have been saved successfully.`,
+      })
     } catch (err: unknown) {
       showError('Failed to update driver', err instanceof Error ? err.message : 'Request failed')
     } finally {
@@ -203,12 +191,12 @@ export const DriverDetailsPage: React.FC = () => {
       { id: driver.id, notes: formattedNotes },
       {
         onSuccess: () => {
-          showSuccess(
-            'Driver suspended',
-            `Account for ${driver.driverName} has been temporarily placed on duty hold.`,
-          )
           setIsCustomSuspendModalOpen(false)
           void refetch()
+          setSuccessNotice({
+            title: 'Driver Suspended',
+            message: `Account for ${driver.driverName} has been temporarily placed on duty hold.`,
+          })
         },
         onError: (err: unknown) => {
           showError('Could not suspend driver', err instanceof Error ? err.message : 'Request failed')
@@ -291,7 +279,10 @@ export const DriverDetailsPage: React.FC = () => {
       ? new Date(driver.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
       : '—'
   const driverCode = driver.driverCode || '—'
-  const driverRating = driver.ratingAvg != null ? Number(driver.ratingAvg).toFixed(1) : '5.0'
+  const driverRating =
+    driver.ratingAvg != null && Number(driver.ratingAvg) > 0
+      ? Number(driver.ratingAvg).toFixed(1)
+      : '—'
   const driverRides = driver.totalTrips != null ? driver.totalTrips : 0
   const commissionWalletBalance =
     driver.commissionWallet?.balance != null
@@ -302,6 +293,17 @@ export const DriverDetailsPage: React.FC = () => {
           ? Number(driver.walletBalance)
           : 0
   const driverWallet = commissionWalletBalance
+  const walletLedgerEntries =
+    driver.commissionLedger && driver.commissionLedger.length > 0
+      ? driver.commissionLedger
+      : driver.ledger || []
+  const totalAddedBalance = walletLedgerEntries
+    .filter((entry) => Number(entry.amount) > 0)
+    .reduce((sum, entry) => sum + Number(entry.amount), 0)
+  const totalDeductedBalance = walletLedgerEntries
+    .filter((entry) => Number(entry.amount) < 0)
+    .reduce((sum, entry) => sum + Math.abs(Number(entry.amount)), 0)
+  const pendingDeductionsBalance = Number(driver.outstandingDues ?? 0)
   const driverVehicleType = driver.vehicle?.vehicleType || driver.vehicleType || '—'
   const driverMakeModel = driver.vehicle?.brand
     ? `${driver.vehicle.brand} ${driver.vehicle.model || ''}`.trim()
@@ -310,16 +312,9 @@ export const DriverDetailsPage: React.FC = () => {
   const driverColor = driver.vehicle?.color || '—'
   const driverYear = driver.vehicle?.manufacturingYear || '—'
 
-  // Resolve vehicle front photo: uploaded document -> vehicle images -> showcase fallback
-  const vehiclePhotoDoc = (driver.documents ?? []).find((d) =>
-    /vehicle_photo/i.test(d.docType),
-  )
-  const driverVehiclePhoto =
-    driver.vehicle?.photoUrl ||
-    (driver.vehicle as any)?.images?.find((img: any) => img.imageType === 'FRONT')?.imageUrl ||
-    (driver.vehicle as any)?.images?.[0]?.imageUrl ||
-    (vehiclePhotoDoc ? resolveFileRef(vehiclePhotoDoc.fileUrl, vehiclePhotoDoc.fileId) : undefined) ||
-    photoFrontShowcase
+  // Resolve uploaded vehicle photos without placeholder image fallbacks
+  const vehicleGallery = resolveVehicleGallery(driver.vehicle, driver.documents)
+  const driverVehiclePhoto = vehicleGallery.primaryPhoto
   const driverAddress = [
     driver.addressLine1,
     (driver as any).addressLine2,
@@ -422,38 +417,6 @@ export const DriverDetailsPage: React.FC = () => {
 
     return (
       <div className="space-y-5 text-left font-sans">
-        {/* Subscription Active Banner (When viewing preserved wallet for a subscription driver) */}
-        {driver.paymentModel === 'SUBSCRIPTION' && (
-          <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <Crown className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-sm font-bold text-emerald-950 dark:text-white">
-                    Driver is Currently on Subscription Model ({driver.subscription?.planName || 'Active Plan'})
-                  </h4>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
-                    0% Ride Commission
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  All rides are currently covered by the active subscription plan. This wallet balance (₹{commissionWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) is preserved and will resume upon subscription completion.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('subscription')}
-              className="px-3.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-bold text-emerald-800 dark:text-emerald-300 transition shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5"
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span>View Active Subscription</span>
-            </button>
-          </div>
-        )}
-
         {/* ─── 1. TOP 3-COLUMN METRICS GRID ───────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* 1. Current Commission Wallet Card (Col 5) */}
@@ -585,38 +548,6 @@ export const DriverDetailsPage: React.FC = () => {
                   <Plus className="w-4 h-4" />
                   <span>Top Up Wallet</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Wallet Statement Export', `Exporting statement for ${driver.driverName || 'driver'}`)}
-                  className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                >
-                  <FileText className="w-4 h-4" />
-                  <span>View Full Statement</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Reminder Sent', 'Low balance top-up notification sent to driver')}
-                  className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Send Balance Reminder</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Deductions Paused', 'Commission per-ride deductions placed on hold')}
-                  className="w-full bg-amber-50 hover:bg-amber-100/70 dark:bg-amber-950/20 dark:hover:bg-amber-950/40 active:scale-[0.98] text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                >
-                  <PauseCircle className="w-4 h-4" />
-                  <span>Pause Deductions</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showSuccess('Ledger Reconciled', 'Wallet ledger verified with payment gateway')}
-                  className="w-full bg-rose-50 hover:bg-rose-100/70 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 active:scale-[0.98] text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4 stroke-[2.5]" />
-                  <span>Reconcile Ledger</span>
-                </button>
               </div>
             </div>
           </div>
@@ -724,14 +655,7 @@ export const DriverDetailsPage: React.FC = () => {
                           {txId ? (txId.length > 14 ? `${txId.slice(0, 12)}…` : txId) : '—'}
                         </TableCell>
                         <TableCell className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => showSuccess(`Downloading receipt for ${txId}`)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-[#1F2B6D] dark:text-blue-300 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-800 transition cursor-pointer shadow-2xs"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>View</span>
-                          </button>
+                          <span className="text-slate-400 text-xs">—</span>
                         </TableCell>
                       </TableRow>
                     )
@@ -812,48 +736,11 @@ export const DriverDetailsPage: React.FC = () => {
   const isSuspendedOrBlocked =
     driver.driverStatus === 'suspended' || driver.driverStatus === 'blocked'
 
-  const hasCommissionData = Boolean(
-    driver.commissionWallet ||
-    (driver.commissionLedger && driver.commissionLedger.length > 0) ||
-    driver.paymentModel === 'COMMISSION'
-  )
-  const hasSubscriptionData = Boolean(
-    driver.subscription ||
-    (driver.subscriptionPayments && driver.subscriptionPayments.length > 0) ||
-    driver.paymentModel === 'SUBSCRIPTION'
-  )
-
-  const isCommissionDriver =
-    driver.paymentModel === 'COMMISSION' ||
-    (!driver.subscription?.planName && Boolean(driver.commissionWallet))
-  const isSubscriptionDriver =
-    driver.paymentModel === 'SUBSCRIPTION' || Boolean(driver.subscription?.planName)
-
   const tabs: Array<{ id: DriverTab; label: string; icon: any; count?: number }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'documents', label: 'Documents', icon: FileText, count: driver.documents?.length || 8 },
+    { id: 'documents', label: 'Documents', icon: FileText, count: driver.documents?.length ?? 0 },
     { id: 'vehicle', label: 'Vehicle', icon: Car },
-    ...(hasSubscriptionData
-      ? [
-          {
-            id: 'subscription' as const,
-            label: driver.paymentModel === 'SUBSCRIPTION' ? 'Subscription Plan' : 'Subscription Plan',
-            icon: Crown,
-          },
-        ]
-      : []),
-    ...(hasCommissionData
-      ? [
-          {
-            id: 'wallet' as const,
-            label: 'Commission Wallet',
-            icon: Wallet,
-          },
-        ]
-      : []),
-    ...(!hasSubscriptionData && !hasCommissionData
-      ? [{ id: 'subscription' as const, label: 'Payment Model', icon: CreditCard }]
-      : []),
+    { id: 'wallet', label: 'Commission Wallet', icon: Wallet },
     { id: 'rides', label: 'Rides & Performance', icon: TrendingUp },
     { id: 'ratings', label: 'Ratings & Reviews', icon: Star },
     { id: 'activity', label: 'Activity Logs', icon: Zap },
@@ -878,7 +765,7 @@ export const DriverDetailsPage: React.FC = () => {
               Driver Profile
             </h1>
             <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1">
-              View and manage driver details, documents, subscription, and status.
+              View and manage driver details, documents, wallet, and status.
             </p>
           </div>
         </div>
@@ -1058,56 +945,28 @@ export const DriverDetailsPage: React.FC = () => {
           onClick={() => setActiveTab('overview')}
         />
 
-        {/* 2. Billing: Commission Wallet OR Subscription Plan */}
-        {isCommissionDriver ? (
-          <ReviewSummaryCard
-            icon={<Wallet className="w-5 h-5 text-white" />}
-            iconBgColor="bg-[#1F2B6D]"
-            title="Commission Wallet"
-            value={`₹ ${Number(driverWallet).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-            subtitle="Prepaid commission balance"
-            valueColor="text-[#1F2B6D] dark:text-white"
-            badge={
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setIsTopUpModalOpen(true)
-                }}
-                className="px-2.5 py-1 rounded-lg bg-[#1F2B6D] hover:bg-[#182258] text-white text-[11px] font-bold transition flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
-              >
-                <Plus className="w-3 h-3" /> Top Up
-              </button>
-            }
-            onClick={() => setActiveTab('wallet')}
-          />
-        ) : isSubscriptionDriver ? (
-          <ReviewSummaryCard
-            icon={<Crown className="w-5 h-5 text-white" />}
-            iconBgColor="bg-[#1F2B6D]"
-            title="Subscription Plan"
-            value={driver.subscription?.planName || 'Active Plan'}
-            subtitle={
-              commissionWalletBalance > 0
-                ? `${driver.subscription?.remainingDays ?? 0}d left · ₹${commissionWalletBalance.toFixed(0)} preserved`
-                : `${driver.subscription?.remainingDays ?? 0} days remaining`
-            }
-            valueColor="text-[#1F2B6D] dark:text-white"
-            badge={<ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-            onClick={() => setActiveTab('subscription')}
-          />
-        ) : (
-          <ReviewSummaryCard
-            icon={<CreditCard className="w-5 h-5 text-white" />}
-            iconBgColor="bg-[#1F2B6D]"
-            title="Payment Model"
-            value="Not Chosen Yet"
-            subtitle="Driver picks in mobile app"
-            valueColor="text-[#1F2B6D] dark:text-white"
-            badge={<ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-            onClick={() => setActiveTab('subscription')}
-          />
-        )}
+        {/* 2. Commission Wallet */}
+        <ReviewSummaryCard
+          icon={<Wallet className="w-5 h-5 text-white" />}
+          iconBgColor="bg-[#1F2B6D]"
+          title="Commission Wallet"
+          value={`₹ ${Number(driverWallet).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          subtitle="Prepaid commission balance"
+          valueColor="text-[#1F2B6D] dark:text-white"
+          badge={
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setIsTopUpModalOpen(true)
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#1F2B6D] hover:bg-[#182258] text-white text-[11px] font-bold transition flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
+            >
+              <Plus className="w-3 h-3" /> Top Up
+            </button>
+          }
+          onClick={() => setActiveTab('wallet')}
+        />
 
         {/* 3. Payout Earnings */}
         <ReviewSummaryCard
@@ -1118,7 +977,7 @@ export const DriverDetailsPage: React.FC = () => {
           subtitle="Net fare payable to driver"
           valueColor="text-[#1F2B6D] dark:text-white"
           badge={<ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-          onClick={() => setActiveTab(isCommissionDriver ? 'wallet' : 'rides')}
+          onClick={() => setActiveTab('rides')}
         />
 
         {/* 4. Total Rides */}
@@ -1293,70 +1152,17 @@ export const DriverDetailsPage: React.FC = () => {
                 fuelType={driver.vehicle?.fuelType}
                 permitType={driver.vehicle?.permitNo ? 'Commercial' : undefined}
                 photoUrl={driverVehiclePhoto}
-                onPreviewPhoto={() => openPreview(driverVehiclePhoto, `${driverMakeModel} - ${driverRegPlate}`)}
+                onPreviewPhoto={
+                  driverVehiclePhoto
+                    ? () => openPreview(driverVehiclePhoto, `${driverMakeModel} - ${driverRegPlate}`)
+                    : undefined
+                }
                 editLabel="Edit"
                 onEdit={() => {
                   setEditInitialTab('vehicle')
                   setIsEditModalOpen(true)
                 }}
               />
-
-              {/* Subscription Details */}
-              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3.5">
-                <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs">
-                      <CreditCard className="w-3.5 h-3.5 text-white" />
-                    </div>
-                    <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px]">
-                      Subscription & Plan
-                    </h3>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500 font-medium">Model / Plan</span>
-                    <span className="font-bold text-[#1F2B6D] dark:text-white">
-                      {paymentPlan(driver).name}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500 font-medium">Status</span>
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${(driver as any).subscription?.status === 'ACTIVE'
-                        ? 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
-                        : 'text-slate-600 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                      }`}>
-                      {(driver as any).subscription?.status === 'ACTIVE' && <Check className="w-3 h-3 stroke-[3]" />}
-                      {(driver as any).subscription?.status || paymentPlan(driver).detail}
-                    </span>
-                  </div>
-                  {(driver as any).subscription?.startDate && (
-                    <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-500 font-medium">Start Date</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {new Date((driver as any).subscription.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </span>
-                    </div>
-                  )}
-                  {(driver as any).subscription?.endDate && (
-                    <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-500 font-medium">End Date</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {new Date((driver as any).subscription.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </span>
-                    </div>
-                  )}
-                  {(driver as any).subscription?.amount != null && (
-                    <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-500 font-medium">Amount</span>
-                      <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">
-                        ₹ {Number((driver as any).subscription.amount).toLocaleString('en-IN')}.00
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
 
             {/* COLUMN 3: Commission Wallet & Quick Actions */}
@@ -1407,15 +1213,21 @@ export const DriverDetailsPage: React.FC = () => {
                 <div className="space-y-2 pt-1 text-xs">
                   <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 font-medium">Total Added</span>
-                    <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">₹ 5,000.00</span>
+                    <span className="font-bold text-[#1F2B6D] dark:text-white font-mono">
+                      ₹ {totalAddedBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                     <span className="text-slate-500 font-medium">Total Deducted</span>
-                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">₹ 3,750.00</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">
+                      ₹ {totalDeductedBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between py-1">
                     <span className="text-slate-500 font-medium">Pending Deductions</span>
-                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">₹ 0.00</span>
+                    <span className="font-bold text-slate-700 dark:text-slate-300 font-mono">
+                      ₹ {pendingDeductionsBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1446,26 +1258,7 @@ export const DriverDetailsPage: React.FC = () => {
                     </div>
                   </button>
 
-                  {/* 2. Reset Password */}
-                  <button
-                    type="button"
-                    onClick={() => showSuccess('Password Reset', 'Password reset instructions sent to driver')}
-                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
-                      <Key className="w-[18px] h-[18px]" strokeWidth={2} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
-                        Reset Password
-                      </p>
-                      <p className="text-[11px] text-slate-400 leading-tight truncate">
-                        Send reset code
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 3. Suspend Driver */}
+                  {/* 2. Suspend Driver */}
                   <button
                     type="button"
                     disabled={!canSuspend}
@@ -1532,7 +1325,7 @@ export const DriverDetailsPage: React.FC = () => {
                   {/* 6. Download Profile */}
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={() => exportDriverProfilePdf(driver)}
                     className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left shadow-2xs"
                   >
                     <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0 text-[#1F2B6D] dark:text-[#8B93D9]">
@@ -1579,13 +1372,15 @@ export const DriverDetailsPage: React.FC = () => {
               {(driver.documents ?? [])
                 .filter((d) => activeDocCategory === 'all' || (activeDocCategory === 'vehicle' ? d.category === 'vehicle' : d.category !== 'vehicle'))
                 .map((doc) => (
-                  <ReviewDocumentCard
+                    <ReviewDocumentCard
                     key={doc.id}
                     id={doc.id}
                     name={doc.docType.replace(/_/g, ' ').toUpperCase()}
                     number={doc.docNumber || '—'}
                     status={doc.verifyStatus === 'approved' ? 'Verified' : doc.verifyStatus}
                     image={resolveFileRef(doc.fileUrl, doc.fileId)}
+                    isPdf={Boolean(doc.isPdf || doc.contentType === 'application/pdf')}
+                    hasBack={Boolean(doc.backFileId)}
                     expiryDate={doc.expiryDate}
                     uploaded={doc.createdAt ? new Date(doc.createdAt).toLocaleDateString('en-IN') : undefined}
                     variant="standard"
@@ -1618,7 +1413,10 @@ export const DriverDetailsPage: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => navigate(`/driver-management/drivers/${driver.id}/edit`)}
+                          onClick={() => {
+                            setEditInitialTab('vehicle')
+                            setIsEditModalOpen(true)
+                          }}
                           className="px-3 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer shrink-0"
                         >
                           Edit Vehicle
@@ -1628,80 +1426,123 @@ export const DriverDetailsPage: React.FC = () => {
                       {/* Content: Left Car Image + Right 2-Column Key-Value List */}
                       <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start pt-1">
                         {/* Car Preview Image */}
-                        <div className="w-40 sm:w-44 h-32 sm:h-36 shrink-0 flex items-center justify-center p-1 self-center sm:self-start">
-                          <img
-                            src={carMainShowcase}
+                        <div
+                          className={cn(
+                            'w-40 sm:w-44 h-32 sm:h-36 shrink-0 flex items-center justify-center rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-center sm:self-start',
+                            driverVehiclePhoto && 'cursor-pointer group',
+                          )}
+                          onClick={
+                            driverVehiclePhoto
+                              ? () => openPreview(driverVehiclePhoto, `${driverMakeModel} - ${driverRegPlate}`)
+                              : undefined
+                          }
+                        >
+                          <FileImage
+                            src={driverVehiclePhoto}
                             alt="Vehicle"
-                            className="w-full h-full object-contain cursor-pointer transition-transform hover:scale-105"
-                            onClick={() => openPreview(carMainShowcase, `${driverMakeModel} - ${driverRegPlate}`)}
+                            className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                            fallback={
+                              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1.5 p-2 text-center">
+                                <Car className="w-7 h-7 opacity-60" />
+                                <span className="text-[11px] font-medium">No photo uploaded</span>
+                              </div>
+                            }
                           />
                         </div>
 
-                        {/* Specifications 2-Column List matching Image 1 */}
+                        {/* Specifications 2-Column List */}
                         <div className="flex-1 grid grid-cols-[115px_1fr] sm:grid-cols-[120px_1fr] gap-x-2 gap-y-1.5 text-xs min-w-0 w-full">
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Vehicle Type</span>
                           <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 capitalize">
                             <Car className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
-                            {driverVehicleType || 'N/A'}
+                            {driverVehicleType || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Make & Model</span>
                           <span className="font-bold text-slate-900 dark:text-white truncate">
-                            {driverMakeModel || 'N/A'}
+                            {driverMakeModel || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Registration No.</span>
                           <div className="flex items-center gap-1.5 font-bold font-mono text-slate-900 dark:text-white">
-                            <span>{driverRegPlate || 'N/A'}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(driverRegPlate || '')
-                                showSuccess('Copied', 'Registration number copied to clipboard')
-                              }}
-                              title="Copy Registration Number"
-                              className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors p-0.5 rounded cursor-pointer"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
+                            <span>{driverRegPlate || '—'}</span>
+                            {driverRegPlate && driverRegPlate !== '—' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(driverRegPlate)
+                                  showSuccess('Copied', 'Registration number copied to clipboard')
+                                }}
+                                title="Copy Registration Number"
+                                className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors p-0.5 rounded cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Year</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driverYear || '2021'}
+                            {driverYear || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Color</span>
                           <span className="font-bold text-slate-900 dark:text-white capitalize">
-                            {driverColor || 'White'}
+                            {driverColor || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Fuel Type</span>
                           <span className="font-bold text-slate-900 dark:text-white capitalize">
-                            {(driver.vehicle as any)?.fuelType || 'Petrol'}
+                            {driver.vehicle?.fuelType || '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Seating Capacity</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driver.vehicle?.seatsCapacity != null ? driver.vehicle.seatsCapacity : '4'}
+                            {driver.vehicle?.seatsCapacity != null ? driver.vehicle.seatsCapacity : '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Permit Type</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driver.vehicle?.permitNo ? 'Commercial' : 'Commercial'}
+                            {driver.vehicle?.permitNo ? `Commercial (${driver.vehicle.permitNo})` : '—'}
                           </span>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Vehicle Status</span>
                           <div>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                              Active
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+                                driver.isBlocked || driver.verificationStatus === 'REJECTED'
+                                  ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200/50'
+                                  : driver.isSuspended || driver.verificationStatus === 'PENDING'
+                                    ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/50'
+                                    : 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/50',
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  'w-1.5 h-1.5 rounded-full',
+                                  driver.isBlocked || driver.verificationStatus === 'REJECTED'
+                                    ? 'bg-rose-500'
+                                    : driver.isSuspended || driver.verificationStatus === 'PENDING'
+                                      ? 'bg-amber-500'
+                                      : 'bg-[#10B981]',
+                                )}
+                              />
+                              {driver.isBlocked
+                                ? 'Blocked'
+                                : driver.isSuspended
+                                  ? 'Suspended'
+                                  : driver.verificationStatus === 'PENDING'
+                                    ? 'Pending Review'
+                                    : driver.verificationStatus === 'REJECTED'
+                                      ? 'Rejected'
+                                      : 'Active'}
                             </span>
                           </div>
 
                           <span className="text-slate-500 dark:text-slate-400 font-medium">Added On</span>
                           <span className="font-bold text-slate-900 dark:text-white">
-                            {driverJoined || '12 Jan 2026'}
+                            {driverJoined || '—'}
                           </span>
                         </div>
                       </div>
@@ -1723,7 +1564,10 @@ export const DriverDetailsPage: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => navigate(`/driver-management/drivers/${driver.id}/edit`)}
+                          onClick={() => {
+                            setEditInitialTab('vehicle')
+                            setIsEditModalOpen(true)
+                          }}
                           className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-3.5 py-1.5 rounded-[10px] text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                         >
                           <Upload className="w-3.5 h-3.5" />
@@ -1731,70 +1575,128 @@ export const DriverDetailsPage: React.FC = () => {
                         </button>
                       </div>
 
-                      {/* Photo Gallery Grid matching Image 1 */}
+                      {/* Photo Gallery Grid */}
                       <div className="grid grid-cols-12 gap-2 h-[200px] pt-1">
                         {/* Main Front Photo (Left 7 cols) */}
                         <div
-                          className="col-span-7 h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                          onClick={() => openPreview(photoFrontShowcase, 'Vehicle Front View - ' + driverRegPlate)}
+                          className={cn(
+                            'col-span-7 h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                            vehicleGallery.frontPhoto && 'group cursor-pointer',
+                          )}
+                          onClick={
+                            vehicleGallery.frontPhoto
+                              ? () => openPreview(vehicleGallery.frontPhoto!, `Vehicle Front View - ${driverRegPlate}`)
+                              : undefined
+                          }
                         >
-                          <img
-                            src={photoFrontShowcase}
+                          <FileImage
+                            src={vehicleGallery.frontPhoto}
                             alt="Vehicle Front"
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            fallback={
+                              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1 p-2 text-center">
+                                <Car className="w-5 h-5 opacity-60" />
+                                <span className="text-[10.5px] font-medium">Front not uploaded</span>
+                              </div>
+                            }
                           />
-                          <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold">
-                            <Eye className="w-4 h-4 mr-1.5" /> View Front Photo
-                          </div>
+                          {vehicleGallery.frontPhoto && (
+                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold">
+                              <Eye className="w-4 h-4 mr-1.5" /> View Front Photo
+                            </div>
+                          )}
                         </div>
 
                         {/* Right 5 cols: Rear (top) + Side / Interior (bottom) */}
                         <div className="col-span-5 flex flex-col gap-2 h-full">
                           {/* Rear Photo */}
                           <div
-                            className="h-[96px] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                            onClick={() => openPreview(photoRearShowcase, 'Vehicle Rear View - ' + driverRegPlate)}
+                            className={cn(
+                              'h-[96px] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                              vehicleGallery.rearPhoto && 'group cursor-pointer',
+                            )}
+                            onClick={
+                              vehicleGallery.rearPhoto
+                                ? () => openPreview(vehicleGallery.rearPhoto!, `Vehicle Rear View - ${driverRegPlate}`)
+                                : undefined
+                            }
                           >
-                            <img
-                              src={photoRearShowcase}
+                            <FileImage
+                              src={vehicleGallery.rearPhoto}
                               alt="Vehicle Rear"
                               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              fallback={
+                                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-0.5 p-1 text-center">
+                                  <Car className="w-4 h-4 opacity-60" />
+                                  <span className="text-[10px] font-medium">Rear not uploaded</span>
+                                </div>
+                              }
                             />
-                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-semibold">
-                              <Eye className="w-3.5 h-3.5 mr-1" /> View Rear
-                            </div>
+                            {vehicleGallery.rearPhoto && (
+                              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-semibold">
+                                <Eye className="w-3.5 h-3.5 mr-1" /> View Rear
+                              </div>
+                            )}
                           </div>
 
                           {/* Side + Interior Thumbnails */}
                           <div className="grid grid-cols-2 gap-2 flex-1">
                             {/* Side Angle */}
                             <div
-                              className="h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                              onClick={() => openPreview(photoSideShowcase, 'Vehicle Side View - ' + driverRegPlate)}
+                              className={cn(
+                                'h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                                vehicleGallery.sidePhoto && 'group cursor-pointer',
+                              )}
+                              onClick={
+                                vehicleGallery.sidePhoto
+                                  ? () => openPreview(vehicleGallery.sidePhoto!, `Vehicle Side View - ${driverRegPlate}`)
+                                  : undefined
+                              }
                             >
-                              <img
-                                src={photoSideShowcase}
+                              <FileImage
+                                src={vehicleGallery.sidePhoto}
                                 alt="Vehicle Side"
                                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                fallback={
+                                  <div className="w-full h-full flex items-center justify-center text-slate-400 p-1 text-center">
+                                    <span className="text-[9.5px] font-medium">Side N/A</span>
+                                  </div>
+                                }
                               />
-                              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
-                                Side
-                              </div>
+                              {vehicleGallery.sidePhoto && (
+                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
+                                  Side
+                                </div>
+                              )}
                             </div>
 
                             {/* Interior Angle */}
                             <div
-                              className="h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative group cursor-pointer shadow-2xs"
-                              onClick={() => openPreview(photoInteriorShowcase, 'Vehicle Interior - ' + driverRegPlate)}
+                              className={cn(
+                                'h-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 relative border border-slate-200/80 dark:border-slate-700/80 shadow-2xs',
+                                vehicleGallery.interiorPhoto && 'group cursor-pointer',
+                              )}
+                              onClick={
+                                vehicleGallery.interiorPhoto
+                                  ? () => openPreview(vehicleGallery.interiorPhoto!, `Vehicle Interior - ${driverRegPlate}`)
+                                  : undefined
+                              }
                             >
-                              <img
-                                src={photoInteriorShowcase}
+                              <FileImage
+                                src={vehicleGallery.interiorPhoto}
                                 alt="Vehicle Interior"
                                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                fallback={
+                                  <div className="w-full h-full flex items-center justify-center text-slate-400 p-1 text-center">
+                                    <span className="text-[9.5px] font-medium">Interior N/A</span>
+                                  </div>
+                                }
                               />
-                              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
-                                Interior
-                              </div>
+                              {vehicleGallery.interiorPhoto && (
+                                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-semibold">
+                                  Interior
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1845,10 +1747,10 @@ export const DriverDetailsPage: React.FC = () => {
                               },
                               {
                                 onSuccess: () => {
-                                  showSuccess(
-                                    'Update Requested',
-                                    'Vehicle flagged for document updates and renewal.',
-                                  )
+                                  setSuccessNotice({
+                                    title: 'Vehicle Renewal Requested',
+                                    message: 'Vehicle has been flagged for document updates and renewal.',
+                                  })
                                 },
                                 onError: (err: unknown) => {
                                   showError(
@@ -1961,7 +1863,10 @@ export const DriverDetailsPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate(`/driver-management/drivers/${driver.id}/edit`)}
+                      onClick={() => {
+                        setEditInitialTab('vehicle')
+                        setIsEditModalOpen(true)
+                      }}
                       className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-4 py-2 rounded-[10px] text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer self-start sm:self-auto"
                     >
                       <Plus className="w-4 h-4" />
@@ -1973,45 +1878,45 @@ export const DriverDetailsPage: React.FC = () => {
                     {[
                       {
                         id: 'rc',
+                        pattern: /^rc$/i,
                         title: 'RC Certificate',
-                        thumb: docRcShowcase,
-                        expiry: '15 Mar 2028',
-                        duration: '2 years left',
-                        durationTone: 'emerald' as const,
+                        vehicleExpiry: undefined as string | undefined,
                       },
                       {
                         id: 'insurance',
+                        pattern: /insurance/i,
                         title: 'Vehicle Insurance',
-                        thumb: docInsShowcase,
-                        expiry: '20 Apr 2027',
-                        duration: '1 year left',
-                        durationTone: 'amber' as const,
+                        vehicleExpiry: driver.vehicle?.insuranceExpiry,
                       },
                       {
                         id: 'puc',
+                        pattern: /puc|pollution/i,
                         title: 'PUC Certificate',
-                        thumb: docPucShowcase,
-                        expiry: '18 Feb 2027',
-                        duration: '1 year left',
-                        durationTone: 'amber' as const,
+                        vehicleExpiry: driver.vehicle?.pollutionExpiry,
                       },
                       {
                         id: 'permit',
+                        pattern: /permit/i,
                         title: 'Commercial Permit',
-                        thumb: docPermitShowcase,
-                        expiry: '10 Nov 2028',
-                        duration: '2 years left',
-                        durationTone: 'emerald' as const,
+                        vehicleExpiry: driver.vehicle?.permitExpiry,
                       },
                     ].map((doc) => {
-                      const matchedDoc = (driver.documents ?? []).find((d) =>
-                        new RegExp(doc.id, 'i').test(d.docType),
-                      )
-                      const fileRef = resolveFileRef(matchedDoc?.fileUrl, matchedDoc?.fileId)
-                      const displayThumb = fileRef || doc.thumb
-                      const displayExpiry = matchedDoc?.expiryDate
-                        ? new Date(matchedDoc.expiryDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-                        : doc.expiry
+                      const matchedDoc = (driver.documents ?? []).find((d) => doc.pattern.test(d.docType))
+                      const fileRef = resolveFileRef(matchedDoc?.fileUrl, matchedDoc?.fileId) || undefined
+                      const rawExpiry = matchedDoc?.expiryDate || doc.vehicleExpiry
+                      const displayExpiry = rawExpiry
+                        ? new Date(rawExpiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+                        : '—'
+                      const validity = formatRemainingValidity(rawExpiry)
+                      const rawStatus = matchedDoc?.verifyStatus
+                      const statusMeta =
+                        rawStatus === 'approved'
+                          ? { label: 'Verified', cls: 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/50', dot: 'bg-[#10B981]' }
+                          : rawStatus === 'rejected' || rawStatus === 'reupload_requested'
+                            ? { label: 'Rejected', cls: 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200/50', dot: 'bg-rose-500' }
+                            : matchedDoc
+                              ? { label: 'Pending Review', cls: 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/50', dot: 'bg-amber-500' }
+                              : { label: 'Not Uploaded', cls: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700', dot: 'bg-slate-400' }
 
                       return (
                         <div
@@ -2021,13 +1926,17 @@ export const DriverDetailsPage: React.FC = () => {
                           {/* Card Top: Thumbnail + Title & Status */}
                           <div className="flex items-start gap-3">
                             <div
-                              className="w-16 h-11 rounded border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800 shrink-0 flex items-center justify-center cursor-pointer group"
-                              onClick={() => openPreview(displayThumb, doc.title)}
+                              className={cn(
+                                'w-16 h-11 rounded border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800 shrink-0 flex items-center justify-center',
+                                fileRef && 'cursor-pointer group',
+                              )}
+                              onClick={fileRef ? () => openPreview(fileRef, doc.title) : undefined}
                             >
-                              <img
-                                src={displayThumb}
+                              <FileImage
+                                src={fileRef}
                                 alt={doc.title}
                                 className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                                fallback={<FileText className="w-5 h-5 text-slate-400" />}
                               />
                             </div>
                             <div className="flex-1 min-w-0">
@@ -2038,16 +1947,16 @@ export const DriverDetailsPage: React.FC = () => {
                                 {doc.title}
                               </h4>
                               <div className="mt-1">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                                  Verified
+                                <span className={cn('inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border', statusMeta.cls)}>
+                                  <span className={cn('w-1.5 h-1.5 rounded-full', statusMeta.dot)} />
+                                  {statusMeta.label}
                                 </span>
                               </div>
                             </div>
                           </div>
 
                           {/* Card Middle: Expiry Date + Duration Badge */}
-                          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                             <div>
                               <span className="text-[10.5px] text-slate-400 dark:text-slate-500 block font-medium">
                                 Expiry Date
@@ -2058,13 +1967,17 @@ export const DriverDetailsPage: React.FC = () => {
                             </div>
                             <span
                               className={cn(
-                                'text-[10.5px] font-bold px-2 py-0.5 rounded',
-                                doc.durationTone === 'emerald'
-                                  ? 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/40'
-                                  : 'bg-[#FFF4E5] text-[#F59E0B] dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/40',
+                                'text-[10.5px] font-bold px-2 py-0.5 rounded border',
+                                validity.tone === 'emerald'
+                                  ? 'bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/40'
+                                  : validity.tone === 'amber'
+                                    ? 'bg-[#FFF4E5] text-[#F59E0B] dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/40'
+                                    : validity.tone === 'rose'
+                                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200/40'
+                                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200/60 dark:border-slate-700',
                               )}
                             >
-                              {doc.duration}
+                              {validity.label}
                             </span>
                           </div>
 
@@ -2072,19 +1985,29 @@ export const DriverDetailsPage: React.FC = () => {
                           <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => openPreview(displayThumb, doc.title)}
-                              className="flex-1 py-1.5 px-3 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              disabled={!fileRef}
+                              onClick={() => fileRef && openPreview(fileRef, doc.title)}
+                              className="flex-1 py-1.5 px-3 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <Eye className="w-3.5 h-3.5" />
                               View
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (displayThumb) window.open(displayThumb, '_blank')
+                              disabled={!fileRef}
+                              onClick={async () => {
+                                if (!fileRef) return
+                                try {
+                                  const resolved = isFileId(fileRef)
+                                    ? await getFileReadUrl(fileRef)
+                                    : fileRef
+                                  window.open(resolved, '_blank', 'noopener,noreferrer')
+                                } catch {
+                                  showError('Preview unavailable', 'Could not open the document.')
+                                }
                               }}
                               title="Open Document"
-                              className="p-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md text-slate-500 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer"
+                              className="p-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md text-slate-500 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <MoreVertical className="w-3.5 h-3.5" />
                             </button>
@@ -2103,444 +2026,7 @@ export const DriverDetailsPage: React.FC = () => {
           </div>
         )}
 
-        {/* ─── 4. SUBSCRIPTION TAB ─────────────────────────────────────────── */}
-        {activeTab === 'subscription' && (() => {
-          const planInfo = paymentPlan(driver)
-          const isUnchosen = planInfo.name === 'Not chosen yet'
-
-          if (isUnchosen) {
-            return (
-              <div className="space-y-4 text-left">
-                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Payment Model</span>
-                    <h4 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                      Not chosen yet
-                    </h4>
-                    <p className="text-xs text-slate-400">
-                      The driver picks it in the driver app. Commission or Subscription is chosen by the driver in
-                      the driver app.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )
-          }
-
-          if (isCommissionDriver && !driver.subscription) {
-            return (
-              <div className="space-y-4 text-left">
-                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Payment Model</span>
-                    <h4 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                      Commission Model (Active)
-                    </h4>
-                    <p className="text-xs text-slate-400">
-                      This driver is currently operating under the Commission per-ride model. No active subscription plan is in effect.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('wallet')}
-                    className="px-4 py-2 bg-[#1F2B6D] hover:bg-[#182258] text-white rounded-lg text-xs font-semibold cursor-pointer shadow-sm transition shrink-0"
-                  >
-                    View Commission Wallet
-                  </button>
-                </div>
-              </div>
-            )
-          }
-
-          if (!driver.subscription) {
-            return (
-              <div className="space-y-4 text-left">
-                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Subscription Status</span>
-                    <h4 className="text-base font-bold text-[#1F2B6D] dark:text-white">
-                      No Active Subscription Plan
-                    </h4>
-                    <p className="text-xs text-slate-400">
-                      This driver has selected the Subscription model in the driver app, but has not purchased an active plan yet.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )
-          }
-
-          const sub = driver.subscription
-          const subscriptionData = {
-            planName: sub.planName || 'Subscription Plan',
-            subtitle: driver.vehicleType
-              ? `For ${driver.vehicleType.charAt(0).toUpperCase() + driver.vehicleType.slice(1)} Drivers`
-              : 'Driver Plan',
-            price: sub.amount != null ? Number(sub.amount).toFixed(2) : '—',
-            status: sub.status || 'Active',
-            startDate: sub.startDate
-              ? new Date(sub.startDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-              : '—',
-            endDate: sub.endDate
-              ? new Date(sub.endDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-              : '—',
-            remainingDays: sub.remainingDays != null ? sub.remainingDays : 0,
-            autoRenew: sub.autoRenew !== false,
-            paymentMethod: 'Razorpay (UPI/Card)',
-          }
-
-          const planFeatures = [
-            'Access to ride requests',
-            'Priority during high demand',
-            'In-app navigation',
-            'Customer support',
-            'Earnings analytics',
-            'Standard commission rates',
-            'Access to promotions and incentives',
-          ]
-
-          const paymentHistoryRows = driver.subscriptionPayments || []
-
-          const subscriptionTimelineNodes =
-            driver.subscriptionTimeline && driver.subscriptionTimeline.length > 0
-              ? driver.subscriptionTimeline.map((item) => ({
-                  icon:
-                    item.iconType === 'check' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 stroke-[3]" />
-                    ) : item.iconType === 'shield' ? (
-                      <ShieldCheck className="w-3.5 h-3.5 text-white" />
-                    ) : item.iconType === 'refresh' ? (
-                      <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
-                    ) : (
-                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                    ),
-                  nodeBg:
-                    item.iconType === 'shield'
-                      ? 'bg-[#1F2B6D] text-white'
-                      : item.iconType === 'check'
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                        : 'bg-blue-100 dark:bg-blue-900/40 text-blue-600',
-                  title: item.title,
-                  subtitle: item.subtitle,
-                  date: item.date,
-                }))
-              : []
-
-          return (
-            <div className="space-y-5 text-left font-sans">
-              {/* Preserved Commission Wallet Banner (For drivers who switched from Commission to Subscription) */}
-              {hasCommissionData && commissionWalletBalance > 0 && (
-                <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/70 dark:bg-blue-950/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                      <Wallet className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-[#1F2B6D] dark:text-white">
-                          Preserved Commission Wallet Balance: ₹{commissionWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </h4>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                          Preserved from Commission Period
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Driver previously operated under the Commission Model. This prepaid balance is safely preserved and will become active again if the driver reverts to the Commission Model.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('wallet')}
-                    className="px-3.5 py-1.5 rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-bold text-[#1F2B6D] dark:text-blue-300 transition shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5"
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    <span>View Commission History</span>
-                  </button>
-                </div>
-              )}
-
-              {/* ─── 1. TOP 3-COLUMN METRICS GRID ───────────────────────────── */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                {/* 1. Current Subscription Card (Col 5) */}
-                <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                          <Crown className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] truncate">
-                          Current Subscription
-                        </h3>
-                        <Badge variant="success" className="gap-1.5 font-sans ml-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          {subscriptionData.status}
-                        </Badge>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Manage Subscription Modal')}
-                        className="px-3 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-slate-700 dark:text-slate-300 hover:border-[#1F2B6D] hover:text-[#1F2B6D] dark:hover:border-[#8B93D9] dark:hover:text-[#8B93D9] hover:bg-[#1F2B6D]/5 transition shadow-2xs cursor-pointer shrink-0 flex items-center gap-1"
-                      >
-                        Manage Plan
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-3.5 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 my-3.5">
-                      <div className="w-12 h-12 rounded-lg bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0 shadow-2xs">
-                        <Crown className="w-6 h-6" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-[15px] font-bold text-[#1F2B6D] dark:text-white tracking-tight truncate">
-                          {subscriptionData.planName}
-                        </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium truncate">
-                          {subscriptionData.subtitle}
-                        </p>
-                        <p className="text-sm font-bold text-[#1F2B6D] dark:text-slate-200 mt-1">
-                          ₹ {subscriptionData.price} <span className="text-xs font-normal text-slate-400">/ month</span>
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-left">
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Start Date</span>
-                      <span className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 mt-1 block">{subscriptionData.startDate}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">End Date</span>
-                      <span className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 mt-1 block">{subscriptionData.endDate}</span>
-                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#E8FAF0] text-[#10B981] dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50">
-                        {subscriptionData.remainingDays} days remaining
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Auto Renew</span>
-                      <div className="flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
-                        <CheckCircle2 className="w-3.5 h-3.5 fill-emerald-500 text-white" />
-                        <span>{subscriptionData.autoRenew ? 'Enabled' : 'Disabled'}</span>
-                      </div>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Payment Method</span>
-                      <span className="text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 mt-1 block">{subscriptionData.paymentMethod}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Plan Features Card (Col 4) */}
-                <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] truncate">
-                          Plan Features
-                        </h3>
-                      </div>
-                    </div>
-                    <div className="space-y-2.5 pt-3.5">
-                      {planFeatures.map((feat, idx) => (
-                        <div key={idx} className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300">
-                          <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                            <Check className="w-2.5 h-2.5 stroke-[3]" />
-                          </div>
-                          <span>{feat}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Quick Actions Card (Col 3) */}
-                <div className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between pb-3 mb-0 border-b border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                          <Zap className="w-3.5 h-3.5 text-white" />
-                        </div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] truncate">
-                          Quick Actions
-                        </h3>
-                      </div>
-                    </div>
-                    <div className="space-y-2.5 pt-3.5">
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Plan change request queued')}
-                        className="w-full bg-[#1F2B6D] hover:bg-[#162052] active:scale-[0.98] text-white py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                      >
-                        <Calendar className="w-4 h-4" />
-                        <span>Change Plan</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Viewing payment history')}
-                        className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                      >
-                        <FileText className="w-4 h-4" />
-                        <span>View Payment History</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Plan renewal reminder notification sent to driver')}
-                        className="w-full bg-white dark:bg-slate-800 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-700/80 active:scale-[0.98] text-slate-700 dark:text-slate-200 hover:text-[#1F2B6D] dark:hover:text-[#8B93D9] border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D] py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 shadow-2xs transition cursor-pointer"
-                      >
-                        <Send className="w-4 h-4" />
-                        <span>Send Plan Reminder</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Subscription paused for driver')}
-                        className="w-full bg-amber-50 hover:bg-amber-100/70 dark:bg-amber-950/20 dark:hover:bg-amber-950/40 active:scale-[0.98] text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                      >
-                        <PauseCircle className="w-4 h-4" />
-                        <span>Pause Subscription</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => showSuccess('Subscription cancellation initiated')}
-                        className="w-full bg-rose-50 hover:bg-rose-100/70 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 active:scale-[0.98] text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-start gap-2.5 transition cursor-pointer"
-                      >
-                        <X className="w-4 h-4 stroke-[2.5]" />
-                        <span>Cancel Subscription</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* ─── 2. BOTTOM 2-COLUMN GRID: PAYMENT & SUBSCRIPTION HISTORY ─ */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* 4. Payment History Table (Col 8) */}
-                <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-                  <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                        <Receipt className="w-3.5 h-3.5 text-white" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] leading-tight">
-                          Payment History
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-0.5">List of all subscription payments.</p>
-                      </div>
-                    </div>
-                  </div>
-                  <Table containerClassName="overflow-x-auto" className="w-full text-xs">
-                    <TableHeader className="bg-slate-50/70 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
-                      <TableRow>
-                        <TableHead className="py-2.5 px-3 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal w-10">#</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Payment Date</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Plan</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Amount</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Status</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Payment Method</TableHead>
-                        <TableHead className="py-2.5 px-3 text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Transaction ID</TableHead>
-                        <TableHead className="py-2.5 px-3 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 normal-case tracking-normal">Invoice</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {paymentHistoryRows.length > 0 ? (
-                        paymentHistoryRows.map((row, idx) => (
-                          <TableRow key={row.id || idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
-                            <TableCell className="py-3 px-3 text-center text-slate-400 font-medium">{idx + 1}</TableCell>
-                            <TableCell className="py-3 px-3 text-slate-700 dark:text-slate-200 font-medium">{row.date}</TableCell>
-                            <TableCell className="py-3 px-3 text-slate-800 dark:text-slate-100 font-semibold">{row.plan}</TableCell>
-                            <TableCell className="py-3 px-3 text-[#1F2B6D] dark:text-white font-bold">{row.amount}</TableCell>
-                            <TableCell className="py-3 px-3">
-                              <Badge variant="success" className="gap-1 font-sans">
-                                <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                {row.status}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="py-3 px-3 text-slate-600 dark:text-slate-300">{row.method}</TableCell>
-                            <TableCell className="py-3 px-3 font-mono text-xs text-slate-600 dark:text-slate-400">{row.txId}</TableCell>
-                            <TableCell className="py-3 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => showSuccess(`Downloading invoice for ${row.txId}`)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-md font-semibold text-[#1F2B6D] dark:text-blue-300 hover:bg-[#1F2B6D]/5 dark:hover:bg-slate-800 transition cursor-pointer shadow-2xs"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                                <span>View</span>
-                              </button>
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      ) : (
-                        <TableRow>
-                          <TableCell colSpan={8} className="py-8 text-center text-slate-400 text-xs">
-                            No subscription payments recorded yet.
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                {/* 5. Subscription History Timeline (Col 4) */}
-                <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-                  <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded bg-[#1F2B6D] text-white flex items-center justify-center shadow-2xs shrink-0">
-                        <History className="w-3.5 h-3.5 text-white" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-[#1F2B6D] dark:text-white text-[14px] leading-tight">
-                          Subscription History
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-0.5">History of plan changes, renewals and status updates.</p>
-                      </div>
-                    </div>
-                    <Badge variant="success">Active</Badge>
-                  </div>
-                  <div className="p-5">
-                    <div className="relative space-y-5 before:absolute before:left-4 before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800">
-                      {subscriptionTimelineNodes.length > 0 ? (
-                        subscriptionTimelineNodes.map((item, idx) => (
-                          <div key={idx} className="relative flex items-start gap-3.5">
-                            <div className={cn(
-                              "w-8 h-8 rounded-full flex items-center justify-center shrink-0 z-10 ring-4 ring-white dark:ring-slate-900 shadow-2xs",
-                              item.nodeBg
-                            )}>
-                              {item.icon}
-                            </div>
-                            <div className="text-left space-y-0.5 flex-1 min-w-0 pt-0.5">
-                              <p className="text-[13px] font-bold text-[#1F2B6D] dark:text-white leading-tight">
-                                {item.title}
-                              </p>
-                              {item.subtitle && (
-                                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                                  {item.subtitle}
-                                </p>
-                              )}
-                              <p className="text-[11px] text-slate-400 mt-0.5">
-                                {item.date}
-                              </p>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-center py-6 text-slate-400 text-xs">
-                          No subscription events recorded yet.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
-        })()}
-
-        {/* ─── 5. COMMISSION WALLET TAB ─────────────────────────────────────── */}
+        {/* ─── 4. COMMISSION WALLET TAB ─────────────────────────────────────── */}
         {activeTab === 'wallet' && renderCommissionWalletSection()}
 
         {/* ─── 6. RIDES & PERFORMANCE TAB ──────────────────────────────────── */}
@@ -2590,13 +2076,19 @@ export const DriverDetailsPage: React.FC = () => {
             { id: driver.id, notes: statusNotes || undefined },
             {
               onSuccess: () => {
-                showSuccess(
-                  'Driver updated',
-                  `Account marked as ${statusAction === 'activate' ? 'active' : statusAction}.`,
-                )
+                const verb =
+                  statusAction === 'activate'
+                    ? 'Activated'
+                    : statusAction === 'block'
+                      ? 'Blocked'
+                      : 'Suspended'
                 setIsStatusModalOpen(false)
                 setStatusNotes('')
                 setStatusAction(null)
+                setSuccessNotice({
+                  title: `Driver ${verb}`,
+                  message: `Account status for ${driver.driverName || 'the driver'} is now ${statusAction === 'activate' ? 'active' : statusAction}.`,
+                })
               },
               onError: (err: unknown) => {
                 showError(
@@ -2639,9 +2131,12 @@ export const DriverDetailsPage: React.FC = () => {
             { id: driver.id, notes: timelineNote },
             {
               onSuccess: () => {
-                showSuccess('Note added', 'Support note recorded on driver timeline.')
                 setIsNoteModalOpen(false)
                 setTimelineNote('')
+                setSuccessNotice({
+                  title: 'Timeline Note Saved',
+                  message: 'Support note has been recorded on the driver chronological timeline.',
+                })
               },
               onError: (err: unknown) => {
                 showError(
@@ -2725,9 +2220,12 @@ export const DriverDetailsPage: React.FC = () => {
         }}
         onConfirm={() => {
           if (!messageText.trim()) return
-          showSuccess('Message Sent', `Notification dispatched to driver ${driverName}`)
           setIsMessageModalOpen(false)
           setMessageText('')
+          setSuccessNotice({
+            title: 'Notification Sent',
+            message: `In-app notification was dispatched to ${driverName}.`,
+          })
         }}
         title={`Send In-App Notification to ${driverName}`}
         description={
@@ -2765,6 +2263,14 @@ export const DriverDetailsPage: React.FC = () => {
         driver={driver}
         onConfirm={handleCustomSuspendConfirm}
         loading={isSuspending}
+      />
+
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Driver Profile"
       />
     </PageWrapper>
   )

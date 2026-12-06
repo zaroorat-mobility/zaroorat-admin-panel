@@ -1,9 +1,6 @@
 import React from 'react'
-import {
-  Coins,
-  Wallet,
-  HandCoins,
-} from 'lucide-react'
+import { Coins, Wallet, HandCoins } from 'lucide-react'
+import { useTranslation } from '@/store/i18n.store'
 import type { DashboardFinancials, DashboardErrorStatus } from '../types'
 import {
   KpiSkeletonGrid,
@@ -23,7 +20,12 @@ interface FinancialKpisProps {
 }
 
 function formatFinancialDisplay(amount: number): string {
-  return `₹ ${new Intl.NumberFormat('en-IN').format(amount)}`
+  const num = Number(amount)
+  if (!Number.isFinite(num)) return '—'
+  const formatted = new Intl.NumberFormat('en-IN', {
+    maximumFractionDigits: 2,
+  }).format(Math.abs(num))
+  return num < 0 ? `-₹ ${formatted}` : `₹ ${formatted}`
 }
 
 export const FinancialKpis: React.FC<FinancialKpisProps> = ({
@@ -34,6 +36,8 @@ export const FinancialKpis: React.FC<FinancialKpisProps> = ({
   errorStatus,
   onRetry,
 }) => {
+  const { t } = useTranslation()
+
   if (isForbidden) {
     return <DashboardForbiddenCard title="Financial data unavailable" permission="finance:read" />
   }
@@ -57,20 +61,37 @@ export const FinancialKpis: React.FC<FinancialKpisProps> = ({
     return <DashboardUnavailableCard title="Financial metrics unavailable" />
   }
 
-  // Every value below comes from GET /dashboard/financials; zero stays zero.
+  const rideCommission = financials.rideCommissionToday ?? financials.platformRevenueToday
+  const gstAmount = typeof financials.gstAmountToday === 'number' ? financials.gstAmountToday : undefined
+  const totalWithGst =
+    gstAmount !== undefined
+      ? Math.round((rideCommission + gstAmount) * 100) / 100
+      : financials.platformRevenueToday
+  const gstLabel =
+    financials.gstRatePct != null ? `${t('dashboard.gst')} (${financials.gstRatePct}%)` : t('dashboard.gst')
+
   const cards = [
     {
       id: 'platform-revenue',
-      label: 'Platform Revenue (Today)',
+      label: t('dashboard.platformRevenue'),
       displayValue: formatFinancialDisplay(financials.platformRevenueToday),
       deltaPct: financials.platformRevenueChangePct,
-      subtext: 'Subscriptions + Commission + Platform Fees',
+      subtext:
+        gstAmount !== undefined
+          ? `${t('dashboard.rideCommission')}: ${formatFinancialDisplay(rideCommission)} + ${gstLabel}: ${formatFinancialDisplay(gstAmount)} = ${formatFinancialDisplay(totalWithGst)}`
+          : `${t('dashboard.rideCommission')}: ${formatFinancialDisplay(rideCommission)}`,
+      breakdown: {
+        rideCommission,
+        gstAmount,
+        gstLabel,
+        totalWithGst,
+      },
       icon: Coins,
       badgeBg: 'bg-[#1F2B6D]',
     },
     {
       id: 'gross-ride-value',
-      label: 'Gross Ride Value (Today)',
+      label: t('dashboard.grossRideValue'),
       displayValue: formatFinancialDisplay(financials.grossRideValueToday),
       deltaPct: financials.grossRideValueChangePct,
       subtext: 'Total ride value (paid directly to drivers)',
@@ -79,10 +100,10 @@ export const FinancialKpis: React.FC<FinancialKpisProps> = ({
     },
     {
       id: 'driver-ride-collections',
-      label: 'Driver Ride Collections (Today)',
+      label: t('dashboard.driverCollections'),
       displayValue: formatFinancialDisplay(financials.driverRideCollectionsToday),
       deltaPct: financials.driverRideCollectionsChangePct,
-      subtext: 'After ride commission/fees (excl. subscriptions)',
+      subtext: t('dashboard.driverCollectionsSub'),
       icon: HandCoins,
       badgeBg: 'bg-[#1F2B6D]',
     },
@@ -100,7 +121,9 @@ export const FinancialKpis: React.FC<FinancialKpisProps> = ({
           >
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-4">
-                <div className={`w-[42px] h-[42px] rounded-full ${c.badgeBg} flex items-center justify-center text-white shadow-sm flex-shrink-0 [&_svg]:w-5 [&_svg]:h-5 [&_svg]:!text-white [&_svg]:!stroke-white`}>
+                <div
+                  className={`w-[42px] h-[42px] rounded-full ${c.badgeBg} flex items-center justify-center text-white shadow-sm flex-shrink-0 [&_svg]:w-5 [&_svg]:h-5 [&_svg]:!text-white [&_svg]:!stroke-white`}
+                >
                   <Icon className="w-5 h-5 text-white stroke-white" />
                 </div>
                 <div>
@@ -117,9 +140,32 @@ export const FinancialKpis: React.FC<FinancialKpisProps> = ({
               </div>
             </div>
 
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <span className="truncate">{c.subtext}</span>
-            </div>
+            {c.breakdown ? (
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <span>
+                  {t('dashboard.rideCommission')}:{' '}
+                  <strong className="font-bold text-slate-900 dark:text-white">
+                    {formatFinancialDisplay(c.breakdown.rideCommission)}
+                  </strong>
+                </span>
+                <span>
+                  {c.breakdown.gstLabel}:{' '}
+                  <strong className="font-bold text-slate-900 dark:text-white">
+                    {formatFinancialDisplay(c.breakdown.gstAmount)}
+                  </strong>
+                </span>
+                <span>
+                  Total:{' '}
+                  <strong className="font-bold text-[#1F2B6D] dark:text-indigo-300">
+                    {formatFinancialDisplay(c.breakdown.totalWithGst)}
+                  </strong>
+                </span>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <span className="truncate">{c.subtext}</span>
+              </div>
+            )}
           </div>
         )
       })}

@@ -13,7 +13,6 @@ export interface MapClientConfig {
   tileUrl?: string
   providers: {
     google: MapProviderClientConfig
-    mappls: MapProviderClientConfig
   }
 }
 
@@ -37,49 +36,23 @@ export const DEFAULT_GOOGLE_TILE_LAYER: MapTileLayerConfig = {
 /** Fallback layer alias defaulting to Google Maps */
 export const OSM_TILE_LAYER: MapTileLayerConfig = DEFAULT_GOOGLE_TILE_LAYER
 
-const MAPPLS_TILES_BASE = 'https://apis.mappls.com/advancedmaps/v1'
-const MAPPLS_DEFAULT_TILE_LAYER = 'bhuvan_imagery'
-
-function buildProviderTileLayer(
-  providerKey: keyof MapClientConfig['providers'],
-  provider: MapProviderClientConfig,
-): MapTileLayerConfig | null {
+function buildGoogleTileLayer(provider: MapProviderClientConfig): MapTileLayerConfig | null {
   if (!provider.enabled) return null
 
   if (provider.tileUrl?.trim()) {
-    const url = provider.tileUrl.trim()
     return {
-      url,
-      attribution:
-        providerKey === 'mappls'
-          ? '&copy; MapmyIndia'
-          : '&copy; Google Maps',
-      subdomains: providerKey === 'google' ? ['0', '1', '2', '3'] : ['a', 'b', 'c'],
+      url: provider.tileUrl.trim(),
+      attribution: '&copy; Google Maps',
+      subdomains: ['0', '1', '2', '3'],
     }
   }
 
-  const base = provider.baseUrl?.trim().replace(/\/$/, '')
-
-  switch (providerKey) {
-    case 'google': {
-      const key = provider.clientSdkKey?.trim() || getEnvGoogleKey()
-      const keyParam = key ? `&key=${encodeURIComponent(key)}` : ''
-      return {
-        url: `https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}${keyParam}`,
-        attribution: '&copy; Google Maps',
-        subdomains: ['0', '1', '2', '3'],
-      }
-    }
-    case 'mappls': {
-      if (!provider.clientSdkKey?.trim()) return null
-      const tilesBase = base && base.includes('route.mappls.com') ? MAPPLS_TILES_BASE : (base || MAPPLS_TILES_BASE)
-      return {
-        url: `${tilesBase}/${provider.clientSdkKey.trim()}/${MAPPLS_DEFAULT_TILE_LAYER}/{z}/{x}/{y}.png`,
-        attribution: '&copy; MapmyIndia',
-      }
-    }
-    default:
-      return null
+  const key = provider.clientSdkKey?.trim() || getEnvGoogleKey()
+  const keyParam = key ? `&key=${encodeURIComponent(key)}` : ''
+  return {
+    url: `https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}${keyParam}`,
+    attribution: '&copy; Google Maps',
+    subdomains: ['0', '1', '2', '3'],
   }
 }
 
@@ -89,13 +62,12 @@ export function resolveMapTileLayer(config?: MapClientConfig | null): MapTileLay
   if (config.tileUrl?.trim()) {
     return {
       url: config.tileUrl.trim(),
-      attribution: '&copy; Map Provider',
+      attribution: '&copy; Google Maps',
     }
   }
 
-  const providerKey = (config.primaryProvider || 'google') as keyof MapClientConfig['providers']
-  const primary = config.providers?.[providerKey]
-  const primaryLayer = primary ? buildProviderTileLayer(providerKey, primary) : null
+  const googleProvider = config.providers?.google
+  const primaryLayer = googleProvider ? buildGoogleTileLayer(googleProvider) : null
   if (primaryLayer) return primaryLayer
 
   return DEFAULT_GOOGLE_TILE_LAYER

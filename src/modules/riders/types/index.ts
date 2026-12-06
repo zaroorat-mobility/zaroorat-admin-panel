@@ -2,6 +2,97 @@ import type { BaseEntity } from '@/shared/types'
 
 export type RiderStatus = 'active' | 'suspended' | 'blocked'
 
+export type CustomerLtvMetric = 'gmv' | 'commission' | 'gst'
+
+export interface CustomerLtvSummary {
+  totalGmv: number
+  commission: number
+  gst: number
+  completedRides: number
+  currency?: 'INR'
+  reportingTimeZone?: string
+  startDate?: string
+  endDate?: string
+}
+
+export interface RiderDetailQueryParams {
+  startDate?: string
+  endDate?: string
+}
+
+export type DeletionRequestStatus = 'PENDING' | 'ERASED' | 'CANCELLED'
+
+export interface RiderDeletionRequestItem {
+  id: string
+  userId: string
+  riderId: string
+  fullName: string
+  mobileNumber: string
+  email?: string
+  riderStatus: RiderStatus
+  status: DeletionRequestStatus
+  requestedAt: string
+  scheduledFor: string
+  erasedAt?: string
+  cancelledAt?: string
+}
+
+export interface RiderDeletionRequestsQuery {
+  page?: number
+  limit?: number
+  search?: string
+  status?: DeletionRequestStatus | 'all'
+}
+
+export interface RiderDeletionRequestsResponse {
+  data: RiderDeletionRequestItem[]
+  meta: {
+    currentPage: number
+    totalPages: number
+    pageSize: number
+    totalCount: number
+  }
+  counts: {
+    all: number
+    pending: number
+    erased: number
+    cancelled: number
+  }
+}
+
+export interface RiderOverviewDto {
+  counts: {
+    totalCustomers: number
+    activeCustomers: number
+    suspendedCustomers: number
+    blockedCustomers: number
+    phoneVerifiedCustomers: number
+    customersWithRides: number
+    repeatCustomers: number
+    pendingDeletionRequests: number
+  }
+  ltv: CustomerLtvSummary
+  recentCustomers: RiderEntity[]
+  upcomingDeletions: RiderDeletionRequestItem[]
+}
+
+export interface RiderListResponse {
+  data: RiderEntity[]
+  meta: {
+    currentPage: number
+    totalPages: number
+    pageSize: number
+    totalCount: number
+  }
+  counts?: {
+    all: number
+    active: number
+    suspended: number
+    blocked: number
+  }
+  cohortLtv?: CustomerLtvSummary
+}
+
 export interface RiderEmergencyContact {
   id?: string
   name: string
@@ -109,6 +200,7 @@ export interface RiderEntity extends BaseEntity {
   ratingAvg: number
   totalRides: number
   walletBalance: number
+  ltv?: CustomerLtvSummary
   joinedAt: string
   lastActiveAt?: string
   emergencyContacts: RiderEmergencyContact[]

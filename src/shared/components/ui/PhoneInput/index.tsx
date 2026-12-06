@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   type Country,
   getCountries,
@@ -41,141 +42,196 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   const [country, setCountry] = useState<Country>(defaultCountry)
   const [isCountryOpen, setIsCountryOpen] = useState(false)
   const [countrySearch, setCountrySearch] = useState('')
+  const [coords, setCoords] = useState<{ top: number; left: number; openUp: boolean } | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (defaultCountry) setCountry(defaultCountry)
   }, [defaultCountry])
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsCountryOpen(false)
-        setCountrySearch('')
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
+  const updatePosition = () => {
+    const trigger = triggerRef.current
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom
+    const openUp = spaceBelow < 260 && rect.top > spaceBelow
+    setCoords({
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      left: rect.left,
+      openUp,
+    })
+  }
 
-  const countryOptions = useMemo<CountryOption[]>(() =>
-    getCountries().map((c) => ({
-      value: c,
-      label: `${(en as any)[c] || c} (+${getCountryCallingCode(c)})`,
-    })), [])
+  useLayoutEffect(() => {
+    if (!isCountryOpen) {
+      setCoords(null)
+      return
+    }
+    updatePosition()
+  }, [isCountryOpen])
+
+  useEffect(() => {
+    if (!isCountryOpen) return
+    const handler = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (dropdownRef.current?.contains(target)) return
+      if (menuRef.current?.contains(target)) return
+      setIsCountryOpen(false)
+      setCountrySearch('')
+    }
+    const handleReposition = () => updatePosition()
+
+    document.addEventListener('mousedown', handler)
+    window.addEventListener('resize', handleReposition)
+    window.addEventListener('scroll', handleReposition, true)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      window.removeEventListener('resize', handleReposition)
+      window.removeEventListener('scroll', handleReposition, true)
+    }
+  }, [isCountryOpen])
+
+  const countryOptions = useMemo<CountryOption[]>(
+    () =>
+      getCountries().map((c) => ({
+        value: c,
+        label: `${(en as any)[c] || c} (+${getCountryCallingCode(c)})`,
+      })),
+    [],
+  )
 
   const filteredCountryOptions = countryOptions.filter((o) =>
-    o.label.toLowerCase().includes(countrySearch.toLowerCase())
+    o.label.toLowerCase().includes(countrySearch.toLowerCase()),
   )
 
   const FlagComponent = country && (Flags as any)[country] ? (Flags as any)[country] : null
   const selectedCountry = countryOptions.find((o) => o.value === country)
 
-  // Derive local digits from the stored E.164 value (e.g. "+919876543210" → "9876543210")
   const callingCode = getCountryCallingCode(country)
   const localDigits = (() => {
     if (!value) return ''
     const prefix = `+${callingCode}`
     if (value.startsWith(prefix)) return value.slice(prefix.length)
-    // fallback: strip all non-digits
     return value.replace(/\D/g, '').slice(callingCode.length)
   })()
 
   const handleLocalChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // Only digits, no leading zeros, max 10
     const digits = e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 10)
     onChange(digits ? `+${callingCode}${digits}` : undefined)
   }
 
+  const menuContent = coords && (
+    <div
+      ref={menuRef}
+      style={{
+        position: 'fixed',
+        top: coords.top,
+        left: coords.left,
+        width: 264,
+        transform: coords.openUp ? 'translateY(-100%)' : undefined,
+        zIndex: 9999,
+      }}
+      className="bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-hidden flex flex-col dark:bg-slate-950 dark:border-slate-800"
+    >
+      <div className="p-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
+        <Search className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400 shrink-0" />
+        <input
+          type="text"
+          autoFocus
+          placeholder="Search country..."
+          value={countrySearch}
+          onChange={(e) => setCountrySearch(e.target.value)}
+          className="w-full text-xs bg-transparent border-none outline-none text-slate-800 dark:text-slate-100 placeholder:text-slate-400 py-0.5"
+        />
+        {countrySearch && (
+          <button
+            type="button"
+            onClick={() => setCountrySearch('')}
+            aria-label="Clear search"
+            className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 cursor-pointer"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+      <ul className="overflow-y-auto max-h-48 py-1">
+        {filteredCountryOptions.length > 0 ? (
+          filteredCountryOptions.map((option) => {
+            const OptionFlag = (Flags as any)[option.value] ? (Flags as any)[option.value] : null
+            return (
+              <li
+                key={option.value}
+                className={cn(
+                  'px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200',
+                  country === option.value
+                    ? 'bg-[#1F2B6D]/[0.07] text-[#1F2B6D] dark:bg-blue-500/15 dark:text-blue-400 font-semibold'
+                    : '',
+                )}
+                onClick={() => {
+                  setCountry(option.value)
+                  setIsCountryOpen(false)
+                  setCountrySearch('')
+                  if (localDigits) {
+                    onChange(`+${getCountryCallingCode(option.value)}${localDigits}`)
+                  }
+                }}
+              >
+                {OptionFlag && (
+                  <OptionFlag className="w-5 h-3.5 object-cover rounded-sm border border-slate-100" />
+                )}
+                <span className="truncate">{option.label}</span>
+              </li>
+            )
+          })
+        ) : (
+          <li className="px-3 py-3 text-xs text-center text-slate-400">No results found</li>
+        )}
+      </ul>
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-1.5 text-left w-full">
       {label && (
-        <span className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-          {label} {required && <span className="text-red-500 ml-0.5">*</span>}
+        <span className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 uppercase tracking-wider">
+          {label} {required && <span className="text-rose-500 ml-0.5">*</span>}
         </span>
       )}
 
-      <div className="flex items-stretch shadow-sm rounded-lg overflow-hidden">
+      <div className="flex items-stretch shadow-2xs rounded-xl">
         {/* Country selector */}
         <div className="relative" ref={dropdownRef}>
           <button
+            ref={triggerRef}
             type="button"
-            className="h-9 px-3 flex items-center gap-1.5 border border-input rounded-l-lg bg-white hover:border-primary transition-all dark:bg-slate-900 border-r-0 dark:border-slate-800"
+            className="h-10 px-3 flex items-center gap-1.5 border border-slate-200 dark:border-slate-800 rounded-l-xl bg-white hover:border-[#1F2B6D] dark:hover:border-blue-400 transition-all dark:bg-slate-900 border-r-0 cursor-pointer disabled:opacity-50"
             onClick={() => !disabled && setIsCountryOpen((v) => !v)}
             disabled={disabled}
           >
             {FlagComponent ? (
-              <FlagComponent title={selectedCountry?.label} className="w-5 h-3.5 object-cover rounded-sm border border-slate-100" />
+              <FlagComponent
+                title={selectedCountry?.label}
+                className="w-5 h-3.5 object-cover rounded-sm border border-slate-100"
+              />
             ) : (
               <span className="text-xs">{country}</span>
             )}
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            <ChevronDown className="h-3.5 w-3.5 text-[#1F2B6D] dark:text-blue-400" />
           </button>
 
-          {isCountryOpen && (
-            <div className="absolute z-50 mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-hidden flex flex-col dark:bg-slate-950 dark:border-slate-800 animate-fadeIn">
-              <div className="p-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
-                <Search className="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />
-                <input
-                  type="text"
-                  placeholder="Search country..."
-                  value={countrySearch}
-                  onChange={(e) => setCountrySearch(e.target.value)}
-                  className="w-full text-xs bg-transparent border-none outline-none text-slate-800 dark:text-slate-100 placeholder:text-slate-400 py-0.5"
-                />
-                {countrySearch && (
-                  <button
-                    type="button"
-                    onClick={() => setCountrySearch('')}
-                    className="p-1 hover:bg-slate-100 rounded text-slate-400"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-              <ul className="overflow-y-auto max-h-48 py-1">
-                {filteredCountryOptions.length > 0 ? (
-                  filteredCountryOptions.map((option) => {
-                    const OptionFlag = (Flags as any)[option.value] ? (Flags as any)[option.value] : null
-                    return (
-                      <li
-                        key={option.value}
-                        className={cn(
-                          "px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-350",
-                          country === option.value ? "bg-primary/5 text-primary font-bold dark:bg-primary/10" : ""
-                        )}
-                        onClick={() => {
-                          setCountry(option.value)
-                          setIsCountryOpen(false)
-                          setCountrySearch('')
-                          // Re-emit with new calling code
-                          if (localDigits) {
-                            onChange(`+${getCountryCallingCode(option.value)}${localDigits}`)
-                          }
-                        }}
-                      >
-                        {OptionFlag && <OptionFlag className="w-5 h-3.5 object-cover rounded-sm border border-slate-100" />}
-                        <span className="truncate">{option.label}</span>
-                      </li>
-                    )
-                  })
-                ) : (
-                  <li className="px-3 py-3 text-xs text-center text-muted-foreground">
-                    No results found
-                  </li>
-                )}
-              </ul>
-            </div>
-          )}
+          {isCountryOpen && coords && typeof document !== 'undefined' && createPortal(menuContent, document.body)}
         </div>
 
         {/* Number input */}
-        <div className={cn(
-          "flex items-center flex-1 min-w-0 h-9 border border-input rounded-r-lg bg-white dark:bg-slate-900 focus-within:ring-2 focus-within:ring-primary/10 focus-within:border-primary transition-all dark:border-slate-800",
-          error ? 'border-destructive focus-within:border-destructive focus-within:ring-destructive/10' : ''
-        )}>
-          <div className="pl-3 text-slate-400 font-semibold select-none text-xs flex-shrink-0">
+        <div
+          className={cn(
+            'flex items-center flex-1 min-w-0 h-10 border border-slate-200 dark:border-slate-800 rounded-r-xl bg-white dark:bg-slate-900 focus-within:ring-2 focus-within:ring-[#1F2B6D]/15 focus-within:border-[#1F2B6D] dark:focus-within:border-blue-400 transition-all',
+            error ? 'border-destructive focus-within:border-destructive focus-within:ring-destructive/15' : '',
+          )}
+        >
+          <div className="pl-3 text-slate-500 dark:text-slate-400 font-semibold select-none text-xs shrink-0">
             +{callingCode}
           </div>
           <input
@@ -187,7 +243,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
             disabled={disabled}
             placeholder={placeholder}
             maxLength={10}
-            className="w-full h-8 px-2.5 bg-transparent border-none outline-none text-sm text-foreground placeholder:text-muted-foreground/60 focus:ring-0 focus:border-none"
+            className="w-full h-9 px-2.5 bg-transparent border-none outline-none text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 placeholder:text-slate-400 placeholder:font-normal focus:ring-0 focus:border-none"
           />
         </div>
       </div>

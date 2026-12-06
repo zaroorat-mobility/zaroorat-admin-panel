@@ -1,7 +1,5 @@
 export * from './pages/UsersListPage'
 export * from './pages/UserDetailPage'
-export * from './pages/CreateUserPage'
-export * from './pages/EditUserPage'
 export * from './pages/RoleAccessPage'
 export * from './hooks'
 export * from './services'

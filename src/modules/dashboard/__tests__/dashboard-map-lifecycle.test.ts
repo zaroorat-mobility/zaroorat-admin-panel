@@ -198,6 +198,38 @@ describe('Phase 3: live map lifecycle (real Leaflet in jsdom)', () => {
     assert.match(container.textContent ?? '', /Stale GPS \(> 120s\)/, 'legend names the backend threshold')
   })
 
+  it('renders vehicle SVG icons (Auto, Bike, Car) instead of plain dots on driver markers', async () => {
+    const drivers = generatedDrivers(3).map((d, i) => ({
+      ...d,
+      mode: (['Auto', 'Bike', 'Car'] as const)[i],
+    }))
+    await render(drivers)
+    const htmls = markerEls().map((el) => el.innerHTML)
+    assert.match(htmls[0], /<svg[^>]*data-vehicle="auto"/)
+    assert.match(htmls[1], /<svg[^>]*data-vehicle="bike"/)
+    assert.match(htmls[2], /<svg[^>]*data-vehicle="car"/)
+  })
+
+  it('uses uploaded Fleet Service top-view iconUrl on the map when configured', async () => {
+    const drivers = generatedDrivers(1).map((d) => ({
+      ...d,
+      mode: 'Auto' as const,
+      vehicle: {
+        id: 'v-auto',
+        licensePlate: 'JK01AB1235',
+        model: 'RE',
+        typeCode: 'AUTO',
+        typeName: 'Auto',
+        iconUrl: '/api/v1/vehicle-types/images/01a24702-8000-713d-b135-abc2a2cef55e',
+      },
+    }))
+    await render(drivers)
+    const html = markerEls()[0].innerHTML
+    assert.match(html, /data-vehicle-icon="custom"/)
+    assert.match(html, /<img[^>]*src="[^"]*\/api\/v1\/vehicle-types\/images\/01a24702-8000-713d-b135-abc2a2cef55e"/)
+    assert.match(html, /#16A34A/)
+  })
+
   it('colours markers by backend status exactly as the legend does; offline is never shown as live', async () => {
     const drivers = generatedDrivers(4).map((d, i) => ({
       ...d,

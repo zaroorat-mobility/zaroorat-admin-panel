@@ -90,6 +90,14 @@ const markRefundCompleted = async (id: string): Promise<RefundRequest> => {
   return response.data.data
 }
 
+const retryRefund = async (id: string, notes?: string): Promise<RefundRequest> => {
+  const response = await api.post<{ data: RefundRequest }>(
+    API_ENDPOINTS.finance.refundRetry(id),
+    notes ? { notes } : {},
+  )
+  return response.data.data
+}
+
 export const RefundService = {
   getRefunds,
   getRefundById,
@@ -99,6 +107,7 @@ export const RefundService = {
   rejectRefund,
   markRefundProcessing,
   markRefundCompleted,
+  retryRefund,
 }
 
 export default RefundService

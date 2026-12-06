@@ -36,14 +36,12 @@ export const PERMISSION_CATEGORIES = [
   { id: 'geography', label: 'Geographic Management', prefixes: ['geography'] },
   { id: 'pricing', label: 'Pricing Management', prefixes: ['pricing'] },
   { id: 'operations', label: 'Operations', prefixes: ['operations', 'dashboard', 'safety', 'support', 'rides'] },
-  { id: 'finance', label: 'Financial Operations', prefixes: ['finance', 'payouts', 'refunds'] },
-  { id: 'school', label: 'School Mobility', prefixes: ['school'] },
+  { id: 'finance', label: 'Financial Operations', prefixes: ['finance', 'payouts', 'refunds', 'bank_accounts'] },
   { id: 'campaigns', label: 'Promotions & Campaigns', prefixes: ['campaigns'] },
   { id: 'communications', label: 'Communications', prefixes: ['communications'] },
   { id: 'referrals', label: 'Referral & Rewards', prefixes: ['referrals'] },
   { id: 'platform', label: 'Platform', prefixes: ['settings', 'monitoring', 'security', 'jobs'] },
   { id: 'documents', label: 'Document Controller', prefixes: ['documents'] },
-  { id: 'carpooling', label: 'Carpooling Rules', prefixes: ['carpooling'] },
   { id: 'audit', label: 'Audit Log', prefixes: ['audit'] },
 ] as const
 

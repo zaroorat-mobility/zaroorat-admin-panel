@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { FileText, Loader2, User } from 'lucide-react'
+import { AlertTriangle, FileText, Loader2, User } from 'lucide-react'
 import { cn } from '@/shared/utils'
 import { useFileReadUrl } from '@/shared/hooks/useFileReadUrl'
 import { isPdfUrl } from '@/shared/utils/file-ref'
@@ -9,6 +9,7 @@ interface FileImageProps {
   alt?: string
   className?: string
   fallback?: React.ReactNode
+  errorFallback?: React.ReactNode
 }
 
 export const FileImage: React.FC<FileImageProps> = ({
@@ -16,8 +17,9 @@ export const FileImage: React.FC<FileImageProps> = ({
   alt = '',
   className,
   fallback = <User className="h-5 w-5 text-slate-400" />,
+  errorFallback,
 }) => {
-  const { url, loading, isPdf } = useFileReadUrl(src)
+  const { url, loading, error, isPdf } = useFileReadUrl(src)
   const [loadError, setLoadError] = useState(false)
 
   React.useEffect(() => {
@@ -48,7 +50,21 @@ export const FileImage: React.FC<FileImageProps> = ({
     )
   }
 
-  if (!url || loadError) {
+  if (src && (error || loadError)) {
+    return (
+      <div
+        className={cn(
+          'flex items-center justify-center bg-rose-50/70 dark:bg-rose-950/20 text-rose-500',
+          className,
+        )}
+        title="Failed to load file"
+      >
+        {errorFallback ?? <AlertTriangle className="h-5 w-5" />}
+      </div>
+    )
+  }
+
+  if (!url) {
     return <div className={cn('flex items-center justify-center', className)}>{fallback}</div>
   }
 

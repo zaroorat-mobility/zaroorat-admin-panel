@@ -13,6 +13,7 @@ import { MemoryRouter } from 'react-router-dom'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { api } from '@/infrastructure/api'
 import { useAuthStore, type User } from '@/store/auth.store'
+import { ToastProvider } from '@/shared/context/toast'
 import { DashboardPage } from '../pages/DashboardPage'
 import { socketFactory } from '../realtime'
 import { fakeSocketFactory, hint, type FakeSocket } from './fake-socket'
@@ -66,8 +67,8 @@ const FIXTURES: Record<string, unknown> = {
   '/dashboard/financial-analytics': {
     range: '7d',
     platformRevenueTrend: [
-      { date: 'Sep 29, 2026', dayOfWeek: 'Tue', dateKey: '2026-09-29', platformRevenue: 300, rideCommission: 300, subscriptionRevenue: 0, platformFees: 0 },
-      { date: 'Sep 30, 2026', dayOfWeek: 'Wed', dateKey: '2026-09-30', platformRevenue: -120, rideCommission: -120, subscriptionRevenue: 0, platformFees: 0 },
+      { date: 'Sep 29, 2026', dayOfWeek: 'Tue', dateKey: '2026-09-29', platformRevenue: 300, rideCommission: 285, gstAmount: 15 },
+      { date: 'Sep 30, 2026', dayOfWeek: 'Wed', dateKey: '2026-09-30', platformRevenue: -120, rideCommission: -120, gstAmount: 0 },
     ],
     grossRideValueTrend: [
       { date: 'Sep 29, 2026', dayOfWeek: 'Tue', dateKey: '2026-09-29', grossRideValue: 800, ridesCount: 3 },
@@ -88,6 +89,109 @@ const FIXTURES: Record<string, unknown> = {
     overallStatus: 'HEALTHY', timestamp: '2026-09-30T06:00:00.000Z',
   },
   '/admin/settings/maps/client-config': { data: null },
+  '/dashboard/map-config': { data: null },
+  '/admin/applications': { data: [], meta: { totalCount: 6 } },
+  '/admin/applications/stats': {
+    data: {
+      total: 6,
+      approved: 4,
+      rejected: 0,
+      pendingReview: 1,
+      resubmissionRequired: 0,
+      underReview: 1,
+      suspended: 0,
+      blocked: 0,
+      recentRejections: [],
+    },
+  },
+  '/admin/drivers': { data: [], meta: { totalCount: 6 } },
+  '/admin/expiry-alerts': { data: { expired: 4, d30: 4, d60: 4, d90: 0, total: 12 } },
+  '/admin/vehicles': {
+    data: [
+      {
+        id: 'veh-1',
+        driverId: 'drv-1',
+        driverName: 'Aamir Khan',
+        registrationPlate: 'JK01AB1234',
+        vehicleType: 'cab_mini',
+        brand: 'Maruti',
+        model: 'Dzire',
+        isActive: true,
+        createdAt: '2026-09-30T05:00:00.000Z',
+        updatedAt: '2026-09-30T05:00:00.000Z',
+      },
+    ],
+    meta: { totalCount: 64 },
+  },
+  '/admin/riders': {
+    data: [
+      {
+        id: 'rid-1',
+        riderId: 'RDR-101',
+        fullName: 'Sana Mir',
+        mobileNumber: '+919900000001',
+        riderStatus: 'active',
+        ratingAvg: 4.9,
+        totalRides: 14,
+        walletBalance: 120,
+        joinedAt: '2026-09-30T04:00:00.000Z',
+        createdAt: '2026-09-30T04:00:00.000Z',
+        updatedAt: '2026-09-30T04:00:00.000Z',
+        emergencyContacts: [],
+      },
+    ],
+    meta: { totalCount: 1520 },
+  },
+  '/admin/finance/dashboard': {
+    data: {
+      revenue: {
+        gtv: 120000, netRevenue: 24000, todayCollection: 9500, weeklyCollection: 50000,
+        monthlyCollection: 180000, outstandingRefunds: 1400, outstandingSettlements: 8200,
+        openDisputesValue: 2600, pendingPayoutsAmount: 45000,
+      },
+      actions: {
+        failedTransactions: 4, openDisputes: 2, refundsPendingReview: 3, settlementVariances: 0,
+        unreconciledTransactions: 1, transactionsStuck: 1, initiatedPayouts: 7, pendingBankVerifications: 5,
+      },
+      health: { successRate: 98.4, refundRatio: 1.2, disputeRatio: 0.4, settlementSuccessRate: 99.1 },
+    },
+  },
+  '/admin/finance/transactions': { data: [], meta: { totalCount: 0 } },
+  '/admin/finance/settlements': { data: [], meta: { totalCount: 0 } },
+  '/admin/finance/audit-logs': { data: [], meta: { page: 1, limit: 6, total: 0 } },
+  '/admin/cities': { data: [] },
+  '/admin/promotions/reports/overview': {
+    data: {
+      totalUsage: 310,
+      totalDiscountAmount: 18400,
+      revenueImpact: 92000,
+      uniqueUsers: 205,
+      activePromotions: 4,
+      promotions: [],
+    },
+  },
+  '/admin/settings/integrations/status': {
+    data: {
+      overall: 'healthy',
+      integrations: [
+        {
+          integration: 'payment', provider: 'razorpay', status: 'healthy', configured: true,
+          lastSuccessAt: null, lastFailureAt: null, recentFailureCount: 0, p95ResponseTimeMs: 42,
+          message: 'Configured', probedAt: '2026-09-30T05:55:00.000Z',
+        },
+      ],
+    },
+  },
+  '/admin/geographic/cities': { data: [] },
+  '/admin/geographic/service-zones': { data: [] },
+  '/admin/monitoring/health': {
+    overall: 'healthy',
+    components: [{ name: 'postgres', status: 'healthy' }],
+    checkedAt: '2026-09-30T06:00:00.000Z',
+  },
+  '/admin/monitoring/alerts': { data: [] },
+  '/admin/jobs/queues': { data: [] },
+  '/admin/jobs/schedulers': { data: [] },
 }
 
 let driverCount = 50
@@ -101,12 +205,15 @@ function liveDrivers(): DashboardLiveDriversResponse {
   }
 }
 
-const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+const flush = (ms = 0) => act(async () => new Promise((r) => setTimeout(r, ms)))
 async function settle() {
+  for (let i = 0; i < 500 && container.querySelector('[data-testid="role-dashboard-loading"]'); i++) {
+    await flush(20)
+  }
   let last = -1
   while (last !== requests.length) {
     last = requests.length
-    for (let i = 0; i < 5; i++) await flush()
+    for (let i = 0; i < 5; i++) await flush(0)
   }
 }
 const countBy = () => requests.reduce<Record<string, number>>((acc, url) => ((acc[url] = (acc[url] ?? 0) + 1), acc), {})
@@ -119,9 +226,13 @@ const originalConnect = socketFactory.connect
 function page(strict = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const tree = createElement(
-    QueryClientProvider,
-    { client },
-    createElement(MemoryRouter, null, createElement(DashboardPage)),
+    ToastProvider,
+    null,
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(MemoryRouter, null, createElement(DashboardPage)),
+    ),
   )
   return strict ? createElement(StrictMode, null, tree) : tree
 }
@@ -169,7 +280,7 @@ describe('Phase 3: DashboardPage mount, realtime and request budget', () => {
         '/dashboard/live-drivers': 1,
         '/dashboard/activity': 1,
         '/dashboard/health': 1,
-        '/admin/settings/maps/client-config': 1,
+        '/dashboard/map-config': 1,
       })
       assert.equal(factory.sockets.length, 1)
       const socket = factory.sockets[0]
@@ -231,12 +342,175 @@ describe('Phase 3: DashboardPage mount, realtime and request budget', () => {
     t.diagnostic(`STRICT sockets created=${factory.sockets.length} open=${openSockets().length} requests=${requests.length}`)
   })
 
-  it('opens no socket for a user without any dashboard permission', async () => {
+  it('renders blank access message with zero requests when user has no permissions', async () => {
+    useAuthStore.setState({ user: { ...admin, roles: ['empty_role'], role: 'empty_role', permissions: [] } })
+    await act(async () => root.render(page()))
+    await settle()
+    assert.equal(factory.sockets.length, 0)
+    assert.deepEqual(requests, [], 'no endpoints called without permissions')
+    assert.match(container.textContent ?? '', /No module permissions assigned yet/)
+  })
+
+  it('opens no socket for riders-only user and renders existing Customer Directory directly', async () => {
     useAuthStore.setState({ user: { ...admin, roles: ['support'], role: 'support', permissions: ['riders:read'] } })
     await act(async () => root.render(page()))
     await settle()
     assert.equal(factory.sockets.length, 0)
-    assert.deepEqual(requests, [], 'forbidden sections are not requested either')
+    assert.deepEqual(countBy(), { '/admin/riders': 1 })
     assert.doesNotMatch(container.textContent ?? '', /Live updates/)
+    assert.doesNotMatch(container.textContent ?? '', /You do not have permission to view this section/)
+    assert.match(container.textContent ?? '', /Sana Mir/)
+  })
+
+  it('finance role sees Financial Overview charts by default and can switch to existing FinancialDashboardPage', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'finance',
+        roles: ['finance'],
+        permissions: ['finance:read', 'finance:execute'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+    assert.deepEqual(countBy(), {
+      '/dashboard/financials': 1,
+      '/dashboard/financial-analytics': 1,
+    })
+    const text = container.textContent ?? ''
+    assert.match(text, /Finance Manager/)
+    assert.match(text, /Financial Operations Dashboard/)
+    assert.doesNotMatch(text, /operations:read required/)
+  })
+
+  it('support role sees operational sections and Quick Access modules without finance forbidden boxes', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'support',
+        roles: ['support'],
+        permissions: ['operations:read', 'riders:read', 'support:read'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+    const paths = countBy()
+    assert.equal(paths['/dashboard/financials'], undefined)
+    assert.equal(paths['/dashboard/financial-analytics'], undefined)
+    assert.equal(paths['/dashboard/overview'], 1)
+    const text = container.textContent ?? ''
+    assert.match(text, /Customer Support/)
+    assert.match(text, /Customer Directory/)
+    assert.doesNotMatch(text, /finance:read required/)
+  })
+
+  it('custom driver-only role renders existing DriverManagementOverviewPage with zero 403 vehicle or audit calls', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'dirver_magnment_system',
+        roles: ['dirver_magnment_system'],
+        permissions: ['drivers:read', 'drivers:verify', 'documents:read'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+    assert.deepEqual(countBy(), {
+      '/admin/applications': 1,
+      '/admin/drivers': 1,
+      '/admin/expiry-alerts': 1,
+      '/admin/applications/stats': 1,
+    })
+    const text = container.textContent ?? ''
+    assert.match(text, /Driver Management Overview|Application Pipeline|Approved This Month/)
+    assert.match(text, /Approved/)
+    assert.doesNotMatch(text, /Operations Command & Live Metrics Overview/)
+    assert.doesNotMatch(text, /Export Report/)
+  })
+
+  it('fleet-only role renders existing VehiclesListPage directly', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'fleet_manager',
+        roles: ['fleet_manager'],
+        permissions: ['vehicles:read', 'vehicles:write'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+    assert.deepEqual(countBy(), { '/admin/vehicles': 1 })
+    assert.match(container.textContent ?? '', /JK01AB1234/)
+  })
+
+  it('promotions role renders existing PromoReportsPage directly', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'rewards',
+        roles: ['rewards'],
+        permissions: ['campaigns:read'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+    assert.deepEqual(countBy(), {
+      '/admin/promotions/reports/overview': 1,
+      '/admin/cities': 1,
+    })
+    assert.match(container.textContent ?? '', /310/)
+  })
+
+  it('geography role renders existing GeographicDashboardPage directly', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'geo_manager',
+        roles: ['geo_manager'],
+        permissions: ['geography:read'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+    assert.deepEqual(countBy(), {
+      '/admin/geographic/cities': 1,
+      '/admin/geographic/service-zones': 2,
+    })
+    assert.match(container.textContent ?? '', /Geographic/)
+  })
+
+  it('multi-domain custom role renders PillTabs switching cleanly between existing module dashboards', async () => {
+    useAuthStore.setState({
+      user: {
+        ...admin,
+        role: 'multi_manager',
+        roles: ['multi_manager'],
+        permissions: ['drivers:read', 'geography:read', 'settings:read'],
+      },
+    })
+    await act(async () => root.render(page()))
+    await settle()
+
+    // Initial mount renders existing DriverManagementOverviewPage without calling geography/settings
+    assert.deepEqual(countBy(), {
+      '/admin/applications': 1,
+      '/admin/drivers': 1,
+      '/admin/expiry-alerts': 1,
+      '/admin/applications/stats': 1,
+    })
+
+    // Click "Integrations & Settings" tab and confirm existing IntegrationsOverviewPage mounts
+    const settingsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Integrations & Settings'),
+    )
+    assert.ok(settingsBtn, 'Integrations & Settings pill tab exists')
+    await act(async () => {
+      settingsBtn.click()
+    })
+    await settle()
+
+    const afterPaths = countBy()
+    assert.equal(afterPaths['/admin/settings/integrations/status'], 1)
+    assert.match(container.textContent ?? '', /razorpay/i)
   })
 })

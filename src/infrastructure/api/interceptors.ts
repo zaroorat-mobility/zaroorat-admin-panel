@@ -16,7 +16,14 @@ export const responseSuccessInterceptor = (response: AxiosResponse): AxiosRespon
 
 function apiErrorMessage(error: AxiosError): string {
   const data = error.response?.data as Record<string, unknown> | undefined
-  const envelope = (data?.error ?? data?.error) as { message?: string } | undefined
+  const envelope = data?.error as
+    | { message?: string; details?: Array<{ path?: Array<string | number>; message?: string }> }
+    | undefined
+  const firstDetail = envelope?.details?.[0]?.message
+  if (firstDetail && envelope?.message === 'Request validation failed') {
+    const path = envelope.details?.[0]?.path?.join('.')
+    return path ? `${path}: ${firstDetail}` : firstDetail
+  }
   return envelope?.message || error.message || 'Request failed'
 }
 
@@ -32,18 +39,21 @@ function isAuthAttempt(url: string): boolean {
 export const responseErrorInterceptor = async (error: AxiosError): Promise<AxiosResponse | never> => {
   const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
 
-  if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+  if (error.response?.status === 401 && originalRequest) {
     const url = originalRequest.url ?? ''
     if (!isAuthAttempt(url)) {
-      originalRequest._retry = true
-      const newToken = await refreshSession({ force: true })
-      if (newToken) {
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${newToken}`
+      if (!originalRequest._retry) {
+        originalRequest._retry = true
+        const newToken = await refreshSession({ force: true })
+        if (newToken) {
+          if (originalRequest.headers) {
+            originalRequest.headers.Authorization = `Bearer ${newToken}`
+          }
+          const { default: apiClient } = await import('./axios')
+          return apiClient.request(originalRequest)
         }
-        const { default: apiClient } = await import('./axios')
-        return apiClient.request(originalRequest)
       }
+      useAuthStore.getState().clearCredentials()
     }
   }
 

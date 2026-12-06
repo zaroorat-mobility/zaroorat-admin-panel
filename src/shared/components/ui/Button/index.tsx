@@ -173,9 +173,11 @@ export function ImportButton({
 
 interface IconButtonProps {
   icon: ReactNode;
+  type?: "button" | "submit" | "reset";
   onClick?: () => void;
   disabled?: boolean;
   title?: string;
+  "aria-label"?: string;
   variant?: "ghost" | "outline" | "danger-ghost";
   size?: "sm" | "md";
   active?: boolean;
@@ -184,9 +186,11 @@ interface IconButtonProps {
 
 export function IconButton({
   icon,
+  type = "button",
   onClick,
   disabled = false,
   title,
+  "aria-label": ariaLabel,
   variant = "ghost",
   size = "md",
   active = false,
@@ -211,7 +215,8 @@ export function IconButton({
 
   return (
     <button
-      type="button"
+      type={type}
+      aria-label={ariaLabel || title}
       onClick={onClick}
       disabled={disabled}
       title={title}

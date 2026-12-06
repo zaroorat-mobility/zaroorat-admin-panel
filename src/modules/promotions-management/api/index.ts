@@ -8,10 +8,15 @@ import type {
   Coupon,
   CouponBatch,
   CouponBatchInput,
+  CouponUpdateInput,
+  GenerateCouponsResult,
+  ManualCouponInput,
   PromoBanner,
   Promotion,
   PromotionInput,
+  PromotionPerformance,
   ReportOverview,
+  ReportOverviewParams,
   SegmentInput,
 } from '../types'
 
@@ -145,11 +150,32 @@ export const deactivateCouponBatch = async (id: string): Promise<CouponBatch> =>
   return response.data.data
 }
 
+export const generateCouponBatch = async (
+  id: string,
+  count?: number,
+): Promise<GenerateCouponsResult> => {
+  const response = await api.post<{ data: GenerateCouponsResult }>(
+    API_ENDPOINTS.couponBatches.generate(id),
+    count != null ? { count } : {},
+  )
+  return response.data.data
+}
+
 export const getCoupons = async (
   params?: QueryParams,
 ): Promise<PaginatedResponse<Coupon>> => {
   const response = await api.get<PaginatedResponse<Coupon>>(API_ENDPOINTS.coupons.list, { params })
   return response.data
+}
+
+export const createManualCoupon = async (data: ManualCouponInput): Promise<Coupon> => {
+  const response = await api.post<{ data: Coupon }>(API_ENDPOINTS.coupons.create, data)
+  return response.data.data
+}
+
+export const updateCoupon = async (id: string, data: CouponUpdateInput): Promise<Coupon> => {
+  const response = await api.patch<{ data: Coupon }>(API_ENDPOINTS.coupons.update(id), data)
+  return response.data.data
 }
 
 export const getBanners = async (
@@ -204,7 +230,23 @@ export const getCities = async (): Promise<CityOption[]> => {
   return response.data.data
 }
 
-export const getReportOverview = async (): Promise<ReportOverview> => {
-  const response = await api.get<{ data: ReportOverview }>(API_ENDPOINTS.promotions.reportOverview)
+export const getReportOverview = async (
+  params?: ReportOverviewParams,
+): Promise<ReportOverview> => {
+  const response = await api.get<{ data: ReportOverview }>(
+    API_ENDPOINTS.promotions.reportOverview,
+    { params },
+  )
+  return response.data.data
+}
+
+export const getPromotionPerformance = async (
+  id: string,
+  params?: ReportOverviewParams,
+): Promise<PromotionPerformance> => {
+  const response = await api.get<{ data: PromotionPerformance }>(
+    API_ENDPOINTS.promotions.performance(id),
+    { params },
+  )
   return response.data.data
 }

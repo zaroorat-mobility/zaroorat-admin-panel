@@ -157,266 +157,6 @@ const categoryConfig: Record<
   },
 }
 
-// ── Default Mock Baseline Activities ──────────────────────────────────────────
-const defaultBaselineActivities: ActivityLogItem[] = [
-  {
-    id: 'act-1',
-    sequenceNumber: 1,
-    timestamp: '2026-10-10T11:22:00Z',
-    formattedDate: '10 Oct 2026, 11:22 AM',
-    category: 'ride',
-    categoryLabel: 'Ride',
-    action: 'Ride Completed',
-    details: 'RID_123456 completed',
-    detailsSubtext: 'Cab • 5.2 km • 18 min',
-    performedBy: 'Driver (App)',
-    performedByType: 'driver',
-    metadata: {
-      rideId: 'RID_123456',
-      serviceType: 'Cab',
-      distanceKm: 5.2,
-      durationMin: 18,
-      fare: '₹240.00',
-      paymentMode: 'Online (UPI)',
-      rating: 5,
-    },
-  },
-  {
-    id: 'act-2',
-    sequenceNumber: 2,
-    timestamp: '2026-10-10T10:48:00Z',
-    formattedDate: '10 Oct 2026, 10:48 AM',
-    category: 'wallet',
-    categoryLabel: 'Wallet',
-    action: 'Commission Deducted',
-    details: '- ₹75.00 for ride RID_123456',
-    performedBy: 'System',
-    performedByType: 'system',
-    metadata: {
-      rideId: 'RID_123456',
-      deductionAmount: '₹75.00',
-      walletBalanceAfter: '₹1,925.00',
-      rate: '15%',
-    },
-  },
-  {
-    id: 'act-3',
-    sequenceNumber: 3,
-    timestamp: '2026-10-10T09:12:00Z',
-    formattedDate: '10 Oct 2026, 09:12 AM',
-    category: 'ride',
-    categoryLabel: 'Ride',
-    action: 'Ride Accepted',
-    details: 'RID_123456 accepted',
-    performedBy: 'Driver (App)',
-    performedByType: 'driver',
-    metadata: {
-      rideId: 'RID_123456',
-      pickupLocation: 'Connaught Place, Central Delhi',
-      dropLocation: 'Indira Gandhi Airport T3',
-    },
-  },
-  {
-    id: 'act-4',
-    sequenceNumber: 4,
-    timestamp: '2026-10-09T16:30:00Z',
-    formattedDate: '9 Oct 2026, 04:30 PM',
-    category: 'subscription',
-    categoryLabel: 'Subscription',
-    action: 'Subscription Renewed',
-    details: 'Auto Monthly Plan',
-    detailsSubtext: '₹499.00 (Razorpay)',
-    performedBy: 'System',
-    performedByType: 'system',
-    metadata: {
-      planName: 'Auto Monthly Plan',
-      validityDays: 30,
-      nextBillingDate: '8 Nov 2026',
-      gateway: 'Razorpay',
-    },
-  },
-  {
-    id: 'act-5',
-    sequenceNumber: 5,
-    timestamp: '2026-10-09T16:30:00Z',
-    formattedDate: '9 Oct 2026, 04:30 PM',
-    category: 'payment',
-    categoryLabel: 'Payment',
-    action: 'Payment Successful',
-    details: '₹499.00 • Txn: pay_MUSF12345',
-    performedBy: 'Razorpay',
-    performedByType: 'gateway',
-    metadata: {
-      amount: '₹499.00',
-      transactionId: 'pay_MUSF12345',
-      orderId: 'order_98314112',
-      status: 'Captured',
-    },
-  },
-  {
-    id: 'act-6',
-    sequenceNumber: 6,
-    timestamp: '2026-10-08T14:15:00Z',
-    formattedDate: '8 Oct 2026, 02:15 PM',
-    category: 'profile',
-    categoryLabel: 'Profile',
-    action: 'Profile Updated',
-    details: 'Address updated',
-    performedBy: 'Driver (App)',
-    performedByType: 'driver',
-    metadata: {
-      fieldModified: 'residential_address',
-      previousValue: 'Sector 14, Rohini, New Delhi',
-      updatedValue: 'Pocket 3, Sector 15, Rohini, New Delhi',
-      device: 'Android 14 (SM-G998B)',
-    },
-  },
-  {
-    id: 'act-7',
-    sequenceNumber: 7,
-    timestamp: '2026-10-07T11:20:00Z',
-    formattedDate: '7 Oct 2026, 11:20 AM',
-    category: 'vehicle',
-    categoryLabel: 'Vehicle',
-    action: 'Vehicle Document Updated',
-    details: 'Insurance document re-uploaded',
-    performedBy: 'Driver (App)',
-    performedByType: 'driver',
-    metadata: {
-      documentType: 'Vehicle Comprehensive Insurance',
-      policyNumber: 'BA-2026-88914',
-      provider: 'Bajaj Allianz General Insurance',
-      expiryDate: '2027-10-01',
-    },
-  },
-  {
-    id: 'act-8',
-    sequenceNumber: 8,
-    timestamp: '2026-10-05T09:45:00Z',
-    formattedDate: '5 Oct 2026, 09:45 AM',
-    category: 'wallet',
-    categoryLabel: 'Wallet',
-    action: 'Wallet Recharge',
-    details: '+ ₹2,000.00 (Razorpay)',
-    performedBy: 'Driver (App)',
-    performedByType: 'driver',
-    metadata: {
-      amount: '₹2,000.00',
-      paymentMethod: 'UPI / Netbanking',
-      transactionRef: 'RZP_TOP_77810',
-      balanceAfter: '₹2,000.00',
-    },
-  },
-  {
-    id: 'act-9',
-    sequenceNumber: 9,
-    timestamp: '2026-10-03T10:15:00Z',
-    formattedDate: '3 Oct 2026, 10:15 AM',
-    category: 'driver_status',
-    categoryLabel: 'Driver Status',
-    action: 'Application Approved',
-    details: 'Driver application verified and approved',
-    performedBy: 'Admin (Maryam B.)',
-    performedByType: 'admin',
-    metadata: {
-      reviewer: 'Maryam B. (Senior Verification Specialist)',
-      decision: 'Approved',
-      onboardingStage: 'Completed',
-      assignedHub: 'Delhi Central Fleet Hub',
-    },
-  },
-  {
-    id: 'act-10',
-    sequenceNumber: 10,
-    timestamp: '2026-10-03T09:40:00Z',
-    formattedDate: '3 Oct 2026, 09:40 AM',
-    category: 'document',
-    categoryLabel: 'Document',
-    action: 'Document Verified',
-    details: 'Driving License verified',
-    performedBy: 'Admin (Maryam B.)',
-    performedByType: 'admin',
-    metadata: {
-      documentName: 'Driving License',
-      licenseNumber: 'DL-0420190012345',
-      ocrMatchScore: '98.4%',
-      verifiedBy: 'Maryam B.',
-    },
-  },
-  {
-    id: 'act-11',
-    sequenceNumber: 11,
-    timestamp: '2026-10-02T16:20:00Z',
-    formattedDate: '2 Oct 2026, 04:20 PM',
-    category: 'document',
-    categoryLabel: 'Document',
-    action: 'Aadhaar Card Verified',
-    details: 'UIDAI OTP verification confirmed',
-    performedBy: 'System',
-    performedByType: 'system',
-    metadata: {
-      documentName: 'Aadhaar Card',
-      verificationMode: 'UIDAI e-KYC',
-    },
-  },
-  {
-    id: 'act-12',
-    sequenceNumber: 12,
-    timestamp: '2026-10-01T12:05:00Z',
-    formattedDate: '1 Oct 2026, 12:05 PM',
-    category: 'driver_status',
-    categoryLabel: 'Driver Status',
-    action: 'Application Submitted',
-    details: 'Driver completed all registration steps',
-    performedBy: 'Driver (App)',
-    performedByType: 'driver',
-    metadata: {
-      applicationId: 'APP_99182',
-      source: 'Mobile App Self-Registration',
-    },
-  },
-]
-
-// ── Default Recent Important Events Timeline ──────────────────────────────────
-const defaultImportantEvents: ImportantEventItem[] = [
-  {
-    id: 'ie-1',
-    title: 'Subscription Renewed',
-    timestamp: '9 Oct 2026, 04:30 PM',
-    subtext: 'Auto Monthly Plan • ₹499.00',
-    category: 'subscription',
-  },
-  {
-    id: 'ie-2',
-    title: 'Wallet Recharge',
-    timestamp: '8 Oct 2026, 02:15 PM',
-    subtext: '+ ₹2,000.00',
-    isAmount: true,
-    category: 'wallet',
-  },
-  {
-    id: 'ie-3',
-    title: 'Profile Updated',
-    timestamp: '8 Oct 2026, 11:20 AM',
-    subtext: 'Address updated',
-    category: 'profile',
-  },
-  {
-    id: 'ie-4',
-    title: 'Vehicle Document Updated',
-    timestamp: '7 Oct 2026, 02:45 PM',
-    subtext: 'Insurance document re-uploaded',
-    category: 'vehicle',
-  },
-  {
-    id: 'ie-5',
-    title: 'Application Approved',
-    timestamp: '3 Oct 2026, 10:15 AM',
-    subtext: 'Driver application verified',
-    category: 'driver_status',
-  },
-]
-
 export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
   driver,
   onAddNote,
@@ -561,9 +301,6 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
           },
         })
       })
-    } else if (driver.id === 'drv-1' && driver.totalTrips > 0) {
-      // Mock fixture fallback for test runner
-      list.push(...defaultBaselineActivities)
     } else {
       // For drivers without timeline events in DB, record profile creation
       const createdDate = driver.createdAt || driver.joinedAt || new Date().toISOString()
@@ -738,27 +475,18 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
   }, [totalPages, safeCurrentPage])
 
   // ── Metrics & Summaries Strictly Derived From THIS Driver ──────────────────
-  const isFallbackMock = (!driver.timeline || driver.timeline.length === 0) && driver.id === 'drv-1'
-
-  const totalActivitiesCount = isFallbackMock ? 48 : combinedActivities.length
-  const rideActivitiesCount = isFallbackMock
-    ? 26
-    : (driver.totalTrips || combinedActivities.filter((a) => a.category === 'ride').length)
-  const accountChangesCount = isFallbackMock
-    ? 8
-    : combinedActivities.filter(
-        (a) => a.category === 'driver_status' || a.category === 'profile',
-      ).length
-  const documentActionsCount = isFallbackMock
-    ? 6
-    : ((driver.documents && driver.documents.length) ||
-        combinedActivities.filter((a) => a.category === 'document' || a.category === 'vehicle').length)
+  const totalActivitiesCount = combinedActivities.length
+  const rideActivitiesCount =
+    driver.totalTrips || combinedActivities.filter((a) => a.category === 'ride').length
+  const accountChangesCount = combinedActivities.filter(
+    (a) => a.category === 'driver_status' || a.category === 'profile',
+  ).length
+  const documentActionsCount =
+    (driver.documents && driver.documents.length) ||
+    combinedActivities.filter((a) => a.category === 'document' || a.category === 'vehicle').length
 
   // ── Recent Important Events for THIS Driver ────────────────────────────────
   const importantEvents: ImportantEventItem[] = useMemo(() => {
-    if (isFallbackMock) {
-      return defaultImportantEvents
-    }
     if (combinedActivities.length > 0) {
       return combinedActivities.slice(0, 5).map((act) => ({
         id: act.id,
@@ -770,7 +498,7 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
       }))
     }
     return []
-  }, [isFallbackMock, combinedActivities])
+  }, [combinedActivities])
 
   // ── Export CSV Handler ──────────────────────────────────────────────────────
   const handleExportLogs = () => {
@@ -948,7 +676,7 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {isFallbackMock ? '+20% vs previous 30 days' : `${totalActivitiesCount} events logged for this driver`}
+            {`${totalActivitiesCount} events logged for this driver`}
           </p>
         </div>
 
@@ -970,11 +698,7 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {isFallbackMock
-              ? '+18% vs previous 30 days'
-              : driver.totalTrips > 0
-                ? `${driver.totalTrips} completed trips`
-                : '0 completed trips'}
+            {driver.totalTrips > 0 ? `${driver.totalTrips} completed trips` : '0 completed trips'}
           </p>
         </div>
 
@@ -996,9 +720,7 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {isFallbackMock
-              ? '+33% increase'
-              : `Status: ${driver.driverStatus ? driver.driverStatus.replace(/_/g, ' ') : 'active'}`}
+            {`Status: ${driver.driverStatus ? driver.driverStatus.replace(/_/g, ' ') : 'active'}`}
           </p>
         </div>
 
@@ -1020,9 +742,7 @@ export const DriverActivityLogsTab: React.FC<DriverActivityLogsTabProps> = ({
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            {isFallbackMock
-              ? '+50% approval rate'
-              : `${driver.documents?.length ?? documentActionsCount} documents on file`}
+            {`${driver.documents?.length ?? documentActionsCount} documents on file`}
           </p>
         </div>
       </div>

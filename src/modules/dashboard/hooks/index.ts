@@ -8,23 +8,36 @@ import type {
   DashboardAnalytics,
   DashboardFinancialAnalytics,
   AnalyticsRange,
+  DateRangeParams,
   DashboardLiveDriversResponse,
   LiveDriversParams,
   DashboardActivityResponse,
   DashboardActivityParams,
   DashboardHealth,
   DashboardErrorStatus,
+  DashboardMapOverlays,
 } from '../types'
 
 // ─── Query Keys Factory ──────────────────────────────────────────────────────
 
 export const dashboardKeys = {
   all: ['dashboard'] as const,
-  overview: () => [...dashboardKeys.all, 'overview'] as const,
-  financials: () => [...dashboardKeys.all, 'financials'] as const,
-  analytics: () => [...dashboardKeys.all, 'analytics'] as const,
-  financialAnalytics: (range: AnalyticsRange = '7d') =>
-    [...dashboardKeys.all, 'financial-analytics', range] as const,
+  overview: (dateRange?: DateRangeParams) =>
+    dateRange?.startDate || dateRange?.endDate
+      ? ([...dashboardKeys.all, 'overview', dateRange] as const)
+      : ([...dashboardKeys.all, 'overview'] as const),
+  financials: (dateRange?: DateRangeParams) =>
+    dateRange?.startDate || dateRange?.endDate
+      ? ([...dashboardKeys.all, 'financials', dateRange] as const)
+      : ([...dashboardKeys.all, 'financials'] as const),
+  analytics: (dateRange?: DateRangeParams) =>
+    dateRange?.startDate || dateRange?.endDate
+      ? ([...dashboardKeys.all, 'analytics', dateRange] as const)
+      : ([...dashboardKeys.all, 'analytics'] as const),
+  financialAnalytics: (range: AnalyticsRange = '7d', dateRange?: DateRangeParams) =>
+    dateRange?.startDate || dateRange?.endDate
+      ? ([...dashboardKeys.all, 'financial-analytics', range, dateRange] as const)
+      : ([...dashboardKeys.all, 'financial-analytics', range] as const),
   liveDrivers: (params: LiveDriversParams = {}) =>
     [
       ...dashboardKeys.all,
@@ -34,6 +47,8 @@ export const dashboardKeys = {
         viewport: serializeViewport(params.viewport),
       },
     ] as const,
+  mapOverlays: (layer: 'all' | 'heatmap' | 'zones' = 'all', dateRange?: DateRangeParams) =>
+    [...dashboardKeys.all, 'map-overlays', layer, dateRange ?? {}] as const,
   activity: (params: DashboardActivityParams = {}) =>
     [...dashboardKeys.all, 'activity', params] as const,
   activityInfinite: (params: Omit<DashboardActivityParams, 'cursor'> = {}) =>
@@ -78,7 +93,7 @@ function withForbidden<T extends { error: unknown }>(query: T, canRead: boolean)
 
 // ─── Options Interfaces ──────────────────────────────────────────────────────
 
-export interface QueryHookOptions {
+export interface QueryHookOptions extends DateRangeParams {
   enabled?: boolean
   refetchInterval?: number | false
 }
@@ -93,11 +108,15 @@ export const useDashboardOverview = (options?: QueryHookOptions) => {
   const user = useAuthStore((state) => state.user)
   const canReadOps = hasPermission(user, 'operations:read')
   const isEnabled = (options?.enabled ?? true) && canReadOps
+  const dateRange =
+    options?.startDate || options?.endDate
+      ? { startDate: options.startDate, endDate: options.endDate }
+      : undefined
 
   return withForbidden(
     useQuery<DashboardOverview, Error>({
-      queryKey: dashboardKeys.overview(),
-      queryFn: () => DashboardService.getOverview(),
+      queryKey: dashboardKeys.overview(dateRange),
+      queryFn: () => DashboardService.getOverview(dateRange),
       retry: dashboardRetry,
       enabled: isEnabled,
       staleTime: 30 * 1000, // 30 seconds
@@ -115,18 +134,21 @@ export interface FinancialsQueryHookResult {
 }
 
 /**
- * Operational financial metrics (Platform Revenue, Gross Ride Value, Driver Collections).
+ * Operational financial metrics (Commission, GST, Gross Ride Value, Driver Collections).
  * Requires permission: finance:read.
- * Gracefully exposes isForbidden when the user lacks financial permissions.
  */
 export const useDashboardFinancials = (options?: QueryHookOptions) => {
   const user = useAuthStore((state) => state.user)
   const canReadFinance = hasPermission(user, 'finance:read')
   const isEnabled = (options?.enabled ?? true) && canReadFinance
+  const dateRange =
+    options?.startDate || options?.endDate
+      ? { startDate: options.startDate, endDate: options.endDate }
+      : undefined
 
   const query = useQuery<DashboardFinancials, Error>({
-    queryKey: dashboardKeys.financials(),
-    queryFn: () => DashboardService.getFinancials(),
+    queryKey: dashboardKeys.financials(dateRange),
+    queryFn: () => DashboardService.getFinancials(dateRange),
     enabled: isEnabled,
     staleTime: 60 * 1000, // 1 minute
     refetchInterval: options?.refetchInterval ?? false,
@@ -140,18 +162,22 @@ export const useDashboardFinancials = (options?: QueryHookOptions) => {
 // ─── 3. Analytics Hook ───────────────────────────────────────────────────────
 
 /**
- * Today's ride outcome distribution and rides by hour (Asia/Kolkata).
+ * Ride outcome distribution and rides by hour (Asia/Kolkata).
  * Requires permission: operations:read. Stale time: 5 minutes.
  */
 export const useDashboardAnalytics = (options?: Omit<QueryHookOptions, 'refetchInterval'>) => {
   const user = useAuthStore((state) => state.user)
   const canReadOps = hasPermission(user, 'operations:read')
   const isEnabled = (options?.enabled ?? true) && canReadOps
+  const dateRange =
+    options?.startDate || options?.endDate
+      ? { startDate: options.startDate, endDate: options.endDate }
+      : undefined
 
   return withForbidden(
     useQuery<DashboardAnalytics, Error>({
-      queryKey: dashboardKeys.analytics(),
-      queryFn: () => DashboardService.getAnalytics(),
+      queryKey: dashboardKeys.analytics(dateRange),
+      queryFn: () => DashboardService.getAnalytics(dateRange),
       retry: dashboardRetry,
       enabled: isEnabled,
       staleTime: 5 * 60 * 1000, // 5 minutes
@@ -162,7 +188,7 @@ export const useDashboardAnalytics = (options?: Omit<QueryHookOptions, 'refetchI
 }
 
 /**
- * Daily platform revenue and gross ride value series (7d, 30d, 90d) in Asia/Kolkata days.
+ * Daily platform revenue and gross ride value series (7d, 30d, 90d or custom IST range).
  * Requires permission: finance:read. Stale time: 5 minutes; range-aware cache keys.
  */
 export const useDashboardFinancialAnalytics = (
@@ -172,11 +198,15 @@ export const useDashboardFinancialAnalytics = (
   const user = useAuthStore((state) => state.user)
   const canReadFinance = hasPermission(user, 'finance:read')
   const isEnabled = (options?.enabled ?? true) && canReadFinance
+  const dateRange =
+    options?.startDate || options?.endDate
+      ? { startDate: options.startDate, endDate: options.endDate }
+      : undefined
 
   return withForbidden(
     useQuery<DashboardFinancialAnalytics, Error>({
-      queryKey: dashboardKeys.financialAnalytics(range),
-      queryFn: () => DashboardService.getFinancialAnalytics(range),
+      queryKey: dashboardKeys.financialAnalytics(range, dateRange),
+      queryFn: () => DashboardService.getFinancialAnalytics(range, dateRange),
       enabled: isEnabled,
       staleTime: 5 * 60 * 1000, // 5 minutes
       refetchOnWindowFocus: false,
@@ -189,9 +219,8 @@ export const useDashboardFinancialAnalytics = (
 // ─── 4. Live Drivers Hook ────────────────────────────────────────────────────
 
 /**
- * Real-time driver telemetry streaming with bounding box viewport support, mode filter,
- * and GPS freshness tracking.
- * Stale time: 10s. Controlled refetch interval (default 15s when active).
+ * Real-time driver telemetry with bounding box viewport support and GPS freshness.
+ * Stale time: 30s; Socket.IO invalidates on events, with 60s background fallback poll.
  */
 export const useLiveDrivers = (
   params: LiveDriversParams = {},
@@ -207,10 +236,35 @@ export const useLiveDrivers = (
       queryFn: () => DashboardService.getLiveDrivers(params),
       retry: dashboardRetry,
       enabled: isEnabled,
-      staleTime: 10 * 1000, // 10 seconds
-      refetchInterval: options?.refetchInterval !== undefined ? options.refetchInterval : 15 * 1000,
+      staleTime: 30 * 1000,
+      refetchInterval: options?.refetchInterval !== undefined ? options.refetchInterval : 60 * 1000,
       refetchIntervalInBackground: false,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
+    }),
+    canReadOps,
+  )
+}
+
+export const useDashboardMapOverlays = (
+  layer: 'all' | 'heatmap' | 'zones' = 'all',
+  options?: DateRangeParams & { enabled?: boolean },
+) => {
+  const user = useAuthStore((state) => state.user)
+  const canReadOps = hasPermission(user, 'operations:read')
+  const isEnabled = (options?.enabled ?? true) && canReadOps
+  const dateRange =
+    options?.startDate || options?.endDate
+      ? { startDate: options.startDate, endDate: options.endDate }
+      : undefined
+
+  return withForbidden(
+    useQuery<DashboardMapOverlays, Error>({
+      queryKey: dashboardKeys.mapOverlays(layer, dateRange),
+      queryFn: () => DashboardService.getMapOverlays({ layer, ...(dateRange ?? {}) }),
+      retry: dashboardRetry,
+      enabled: isEnabled,
+      staleTime: 60 * 1000,
+      refetchOnWindowFocus: false,
     }),
     canReadOps,
   )
@@ -287,8 +341,8 @@ export const useDashboardHealth = (options?: QueryHookOptions) => {
       queryFn: () => DashboardService.getHealth(),
       retry: dashboardRetry,
       enabled: isEnabled,
-      staleTime: 15 * 1000, // 15 seconds
-      refetchInterval: options?.refetchInterval !== undefined ? options.refetchInterval : 30 * 1000,
+      staleTime: 30 * 1000, // 30 seconds
+      refetchInterval: options?.refetchInterval !== undefined ? options.refetchInterval : 60 * 1000,
       refetchIntervalInBackground: false,
     }),
     canReadOps,

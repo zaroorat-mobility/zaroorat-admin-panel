@@ -1,6 +1,8 @@
 export * from './routes/routes'
+export { CustomersOverviewPage } from './pages/CustomersOverviewPage'
 export { RidersListPage } from './pages/RidersListPage'
 export { RiderDetailsPage } from './pages/RiderDetailsPage'
+export { DeletionRequestsPage } from './pages/DeletionRequestsPage'
 export * from './hooks'
 export * from './services'
 export * from './types'

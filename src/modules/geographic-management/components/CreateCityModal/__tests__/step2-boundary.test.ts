@@ -55,6 +55,12 @@ function Harness({ officialBoundary }: { officialBoundary?: number[][][] }) {
     boundary,
     setBoundary,
     selectedOfficialCity,
+    coverageMode: 'WHOLE_CITY',
+    setCoverageMode: () => {},
+    savedCoverageMode: null,
+    zonesCoveredPct: null,
+    surgeCap: null,
+    setSurgeCap: () => {},
   })
 }
 

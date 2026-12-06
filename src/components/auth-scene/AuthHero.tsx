@@ -40,7 +40,7 @@ export const AuthHero: React.FC = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6 }}
         >
-          <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-100 flex items-center justify-center bg-white shadow-sm">
+          <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-100 dark:border-slate-700 flex items-center justify-center bg-white shadow-sm">
             <img src={heroLogo} alt="Zaroorat logo" className="w-full h-full object-cover scale-[1.1]" />
           </div>
           <div>

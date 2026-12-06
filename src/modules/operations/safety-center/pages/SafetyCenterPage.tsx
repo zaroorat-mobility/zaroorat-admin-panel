@@ -1,154 +1,231 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ShieldAlert,
   AlertTriangle,
-  Clock,
-  User,
-  Phone,
-  Car,
+  BellRing,
   CheckCircle,
+  Clock,
+  Eye,
+  FileWarning,
   MapPin,
-  RefreshCw,
-  Search,
-  ExternalLink,
-  ChevronRight,
-  FileText,
-  Paperclip,
+  PackageSearch,
+  ShieldAlert,
 } from 'lucide-react'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
-import { PageHeader } from '@/shared/components/PageHeader'
+import { useAuthStore } from '@/store/auth.store'
+import { hasPermission } from '@/infrastructure/permissions'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
-import { FormTabs } from '@/shared/components/ui/FormTabs'
-import { Badge } from '@/shared/components/ui/Badge'
-import { Button } from '@/shared/components/ui/Button'
-import { Drawer } from '@/shared/components/ui/Drawer'
-import { Modal } from '@/shared/components/ui/Modal'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { SuccessModal } from '@/shared/components/SuccessModal'
 import {
-  useIncidents,
-  useIncident,
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutivePageHeader,
+  ExecutiveSearchInput,
+  PillTabs,
+  SectionCard,
+  EXECUTIVE_OUTLINE_BTN_CLASS,
+  EXECUTIVE_PAGE_WRAPPER_CLASS,
+  formatExecutiveTimestamp,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
+import {
   useAcknowledgeIncident,
-  useResolveIncident,
-  useEscalateIncident,
   useAddIncidentNote,
+  useEscalateIncident,
+  useIncident,
+  useIncidents,
+  useResolveIncident,
 } from '../../hooks'
 import type { BackendSafetyIncidentListItem } from '../../api'
+import {
+  SafetyEscalateModal,
+  SafetyIncidentDetailsModal,
+  SafetyNoteModal,
+  SafetyResolveModal,
+  SafetySeverityPill,
+  SafetyStatusPill,
+  SafetyTypePill,
+} from '../components'
+
+type SafetyTypeTab = 'all' | 'SOS' | 'ACCIDENT' | 'MISCONDUCT' | 'LOST_FOUND'
 
 export const SafetyCenterPage: React.FC = () => {
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState<'all' | 'SOS' | 'ACCIDENT' | 'MISCONDUCT' | 'LOST_FOUND'>('all')
-  const [statusFilter, setStatusFilter] = useState<string>('all')
+  const user = useAuthStore((s) => s.user)
+  const canWriteSafety = hasPermission(user, 'operations:write') || hasPermission(user, 'safety:write')
+  const [activeType, setActiveType] = useState<SafetyTypeTab>('all')
+  const [statusFilter, setStatusFilter] = useState('all')
   const [search, setSearch] = useState('')
-  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null)
-  const [refreshInterval, setRefreshInterval] = useState<number>(10000)
+  const [refreshInterval, setRefreshInterval] = useState<number>(15000)
+  const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
-  // Modals state
-  const [isResolveModalOpen, setIsResolveModalOpen] = useState(false)
-  const [isEscalateModalOpen, setIsEscalateModalOpen] = useState(false)
-  const [isNoteModalOpen, setIsNoteModalOpen] = useState(false)
-
-  const [resolutionType, setResolutionType] = useState('CUSTOMER_SAFE')
-  const [resolutionNotes, setResolutionNotes] = useState('')
-  const [escalateNotes, setEscalateNotes] = useState('')
-  const [escalateSeverity, setEscalateSeverity] = useState('CRITICAL')
-  const [newNote, setNewNote] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [ackTargetId, setAckTargetId] = useState<string | null>(null)
+  const [isResolveOpen, setIsResolveOpen] = useState(false)
+  const [isEscalateOpen, setIsEscalateOpen] = useState(false)
+  const [isNoteOpen, setIsNoteOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{
+    title: string
+    message: string
+  } | null>(null)
 
   const {
-    data: incidentsData,
+    data: incidentsRes,
     isLoading,
-    refetch,
     isFetching,
+    isError,
+    refetch,
   } = useIncidents(
     {
-      type: activeTab === 'all' ? undefined : activeTab,
+      type: activeType === 'all' ? undefined : activeType,
       status: statusFilter === 'all' ? undefined : statusFilter,
-      search: search.trim() || undefined,
+      search: search || undefined,
       limit: 50,
     },
-    { refetchInterval: (refreshInterval > 0 ? refreshInterval : false) as number | false }
+    { refetchInterval: refreshInterval > 0 ? refreshInterval : false },
   )
 
-  const { data: incidentDetail, isLoading: isLoadingDetail } = useIncident(
-    selectedIncidentId || ''
-  )
+  const {
+    data: incidentDetail,
+    isLoading: isLoadingDetail,
+    refetch: refetchDetail,
+  } = useIncident(selectedId || '')
 
-  const { mutate: acknowledge, isPending: isAcknowledging } = useAcknowledgeIncident()
-  const { mutate: resolve, isPending: isResolving } = useResolveIncident()
-  const { mutate: escalate, isPending: isEscalating } = useEscalateIncident()
-  const { mutate: addNote, isPending: isAddingNote } = useAddIncidentNote()
+  const { mutate: acknowledgeIncident, isPending: isAcknowledging } = useAcknowledgeIncident()
+  const { mutate: resolveIncident, isPending: isResolving } = useResolveIncident()
+  const { mutate: escalateIncident, isPending: isEscalating } = useEscalateIncident()
+  const { mutate: addIncidentNote, isPending: isAddingNote } = useAddIncidentNote()
 
-  const incidents = incidentsData?.data || []
+  const incidents = incidentsRes?.data || []
 
-  const handleAcknowledge = (id: string) => {
-    acknowledge({ id, notes: 'Operations staff acknowledged safety alert.' })
+  const handleRefresh = async () => {
+    await Promise.allSettled([refetch(), selectedId ? refetchDetail() : Promise.resolve()])
+    setLastUpdated(formatExecutiveTimestamp())
   }
 
-  const handleResolveSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedIncidentId || !resolutionNotes.trim()) return
-    resolve(
-      {
-        id: selectedIncidentId,
-        resolutionType,
-        resolutionNotes,
-        status: 'RESOLVED',
-      },
+  const criticalOpenCount = useMemo(
+    () =>
+      incidents.filter(
+        (i) => i.severity === 'CRITICAL' && i.status !== 'RESOLVED' && i.status !== 'CLOSED',
+      ).length,
+    [incidents],
+  )
+  const unackCount = useMemo(
+    () => incidents.filter((i) => i.status === 'OPEN').length,
+    [incidents],
+  )
+  const investigatingCount = useMemo(
+    () => incidents.filter((i) => i.status === 'ACKNOWLEDGED' || i.status === 'INVESTIGATING').length,
+    [incidents],
+  )
+  const resolvedCount = useMemo(
+    () => incidents.filter((i) => i.status === 'RESOLVED' || i.status === 'CLOSED').length,
+    [incidents],
+  )
+
+  const handleConfirmAcknowledge = () => {
+    if (!ackTargetId || !canWriteSafety) return
+    const targetId = ackTargetId
+    setActionError(null)
+    acknowledgeIncident(
+      { id: targetId, notes: 'Acknowledged via Operations Safety Center' },
       {
         onSuccess: () => {
-          setIsResolveModalOpen(false)
-          setResolutionNotes('')
+          setAckTargetId(null)
+          void handleRefresh()
+          setSuccessNotice({
+            title: 'Incident Acknowledged',
+            message: 'Emergency alert status moved to Acknowledged and response clock recorded.',
+          })
         },
-      }
+        onError: (err) => {
+          setAckTargetId(null)
+          setActionError(err instanceof Error ? err.message : 'Failed to acknowledge safety incident.')
+        },
+      },
     )
   }
 
-  const handleEscalateSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedIncidentId || !escalateNotes.trim()) return
-    escalate(
-      {
-        id: selectedIncidentId,
-        severity: escalateSeverity,
-        notes: escalateNotes,
-      },
+  const handleResolveSubmit = (payload: { resolutionType: string; resolutionNotes: string }) => {
+    if (!selectedId || !canWriteSafety) return
+    setActionError(null)
+    resolveIncident(
+      { id: selectedId, ...payload },
       {
         onSuccess: () => {
-          setIsEscalateModalOpen(false)
-          setEscalateNotes('')
+          setIsResolveOpen(false)
+          void handleRefresh()
+          setSuccessNotice({
+            title: 'Safety Incident Resolved',
+            message: 'Resolution outcome saved and safety incident closed.',
+          })
         },
-      }
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to resolve safety incident.')
+        },
+      },
     )
   }
 
-  const handleAddNoteSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedIncidentId || !newNote.trim()) return
-    addNote(
-      {
-        id: selectedIncidentId,
-        notes: newNote,
-      },
+  const handleEscalateSubmit = (payload: { severity: string; notes: string }) => {
+    if (!selectedId || !canWriteSafety) return
+    setActionError(null)
+    escalateIncident(
+      { id: selectedId, severity: payload.severity, notes: payload.notes },
       {
         onSuccess: () => {
-          setIsNoteModalOpen(false)
-          setNewNote('')
+          setIsEscalateOpen(false)
+          void handleRefresh()
+          setSuccessNotice({
+            title: 'Incident Escalated',
+            message: `Incident severity updated to ${payload.severity}.`,
+          })
         },
-      }
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to escalate safety incident.')
+        },
+      },
+    )
+  }
+
+  const handleNoteSubmit = (notes: string) => {
+    if (!selectedId || !canWriteSafety) return
+    setActionError(null)
+    addIncidentNote(
+      { id: selectedId, notes },
+      {
+        onSuccess: () => {
+          setIsNoteOpen(false)
+          void handleRefresh()
+          setSuccessNotice({
+            title: 'Investigation Note Added',
+            message: 'Telemetry check / call outreach log appended to the incident timeline.',
+          })
+        },
+        onError: (err) => {
+          setActionError(err instanceof Error ? err.message : 'Failed to append investigation note.')
+        },
+      },
     )
   }
 
   const columns: DataTableColumn<BackendSafetyIncidentListItem>[] = [
     {
       key: 'incidentNumber',
-      label: 'Incident #',
+      label: 'Incident',
+      sortable: true,
       align: 'left',
       render: (val: string, row) => (
-        <div>
-          <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{val || row.id.slice(0, 8)}</span>
-          <div className="text-[10px] text-muted-foreground font-mono">
-            {new Date(row.createdAt).toLocaleTimeString()}
-          </div>
+        <div className="space-y-0.5 text-left">
+          <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
+            {val || `#${row.id.slice(0, 8)}`}
+          </span>
+          {row.ride?.rideCode && (
+            <div className="text-[10px] font-mono text-slate-500">Ride {row.ride.rideCode}</div>
+          )}
         </div>
       ),
     },
@@ -156,521 +233,286 @@ export const SafetyCenterPage: React.FC = () => {
       key: 'type',
       label: 'Type',
       align: 'center',
-      render: (val: string) => {
-        let variant: 'primary' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral' = 'secondary'
-        if (val === 'SOS') variant = 'danger'
-        else if (val === 'ACCIDENT') variant = 'warning'
-        else if (val === 'MISCONDUCT') variant = 'neutral'
-        return <Badge variant={variant}>{val.replace(/_/g, ' ')}</Badge>
-      },
+      render: (val: string) => <SafetyTypePill type={val} />,
     },
     {
       key: 'severity',
       label: 'Severity',
       align: 'center',
-      render: (val: string) => {
-        let variant: 'primary' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral' = 'secondary'
-        if (val === 'CRITICAL') variant = 'danger'
-        else if (val === 'HIGH') variant = 'warning'
-        else if (val === 'MEDIUM') variant = 'neutral'
-        return <Badge variant={variant}>{val}</Badge>
-      },
-    },
-    {
-      key: 'status',
-      label: 'Status',
-      align: 'center',
-      render: (val: string) => {
-        let variant: 'primary' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'neutral' = 'secondary'
-        if (val === 'OPEN') variant = 'danger'
-        else if (val === 'ACKNOWLEDGED' || val === 'INVESTIGATING') variant = 'warning'
-        else if (val === 'RESOLVED' || val === 'CLOSED') variant = 'success'
-        return <Badge variant={variant}>{val}</Badge>
-      },
+      render: (val: string) => <SafetySeverityPill severity={val} />,
     },
     {
       key: 'reporter',
       label: 'Reporter',
       align: 'left',
-      render: (_: any, row) => (
-        <div className="space-y-0.5 text-xs text-left">
-          <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1">
-            <User className="h-3.5 w-3.5 text-slate-400" />
-            {row.reporter.fullName}
+      render: (_, row) => (
+        <div className="space-y-0.5 text-left text-xs">
+          <div className="font-semibold text-[#1F2B6D] dark:text-white">
+            {row.reporter?.fullName || 'Unknown'}
           </div>
-          <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-1">
-            <Phone className="h-3 w-3 text-slate-400" />
-            {row.reporter.phone}
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: 'description',
-      label: 'Summary / Location',
-      align: 'left',
-      render: (val: string | null, row) => (
-        <div className="space-y-1 text-xs max-w-[220px]">
-          <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
-            {val || 'No description'}
-          </div>
-          {row.locationAddress && (
-            <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate">
-              <MapPin className="h-3 w-3 text-rose-500 shrink-0" />
-              <span className="truncate">{row.locationAddress}</span>
-            </div>
+          {row.reporter?.phone && (
+            <div className="font-mono text-[11px] text-slate-500">{row.reporter.phone}</div>
           )}
         </div>
       ),
     },
     {
-      key: 'ride',
-      label: 'Related Ride',
+      key: 'locationAddress',
+      label: 'Location & Summary',
       align: 'left',
-      render: (_: any, row) =>
-        row.ride ? (
-          <div className="text-xs space-y-0.5">
-            <button
-              onClick={() => navigate(`/operations/ride-monitor/${row.ride?.id}`)}
-              className="font-mono font-bold text-primary hover:underline flex items-center gap-1"
-            >
-              <Car className="h-3 w-3" />
-              {row.ride.rideCode}
-            </button>
-            {row.ride.driverName && (
-              <div className="text-[10px] text-muted-foreground">
-                Driver: {row.ride.driverName}
-              </div>
-            )}
+      render: (val: string | null | undefined, row) => (
+        <div className="max-w-xs space-y-0.5 text-left text-xs">
+          <div className="flex items-center gap-1 font-medium text-slate-700 dark:text-slate-200 truncate">
+            <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
+            <span className="truncate">{val || 'GPS pending'}</span>
           </div>
-        ) : (
-          <span className="text-xs text-slate-400 italic">No Ride</span>
-        ),
+          {row.description && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {row.description}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      align: 'center',
+      render: (val: string) => <SafetyStatusPill status={val} />,
+    },
+    {
+      key: 'createdAt',
+      label: 'Reported At',
+      sortable: true,
+      align: 'left',
+      render: (val: string) => (
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+          {new Date(val).toLocaleString('en-IN')}
+        </span>
+      ),
     },
     {
       key: 'actions',
       label: 'Actions',
-      align: 'center',
-      render: (_: any, row) => (
-        <div className="flex items-center justify-center gap-1.5">
-          {row.status === 'OPEN' && (
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => handleAcknowledge(row.id)}
-              disabled={isAcknowledging}
-              className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+      align: 'right',
+      render: (_, row) => (
+        <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+          {canWriteSafety && row.status === 'OPEN' && (
+            <button
+              type="button"
+              onClick={() => setAckTargetId(row.id)}
+              className="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white transition cursor-pointer"
             >
-              Acknowledge
-            </Button>
+              Ack
+            </button>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setSelectedIncidentId(row.id)}
-            className="h-7 text-xs flex items-center gap-1"
+          <button
+            type="button"
+            onClick={() => setSelectedId(row.id)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
           >
-            Inspect
-            <ChevronRight className="h-3 w-3" />
-          </Button>
+            <Eye className="w-3 h-3" />
+            <span>Inspect</span>
+          </button>
         </div>
       ),
     },
   ]
 
-  const openCount = incidents.filter((i) => i.status === 'OPEN').length
-  const criticalCount = incidents.filter((i) => i.severity === 'CRITICAL' && i.status !== 'RESOLVED' && i.status !== 'CLOSED').length
+  const tabs: ExecutiveTabItem[] = [
+    { id: 'all', label: 'All Incidents', icon: ShieldAlert },
+    { id: 'SOS', label: 'SOS Alarms', icon: BellRing },
+    { id: 'ACCIDENT', label: 'Road Mishaps', icon: AlertTriangle },
+    { id: 'MISCONDUCT', label: 'Misconduct', icon: FileWarning },
+    { id: 'LOST_FOUND', label: 'Lost & Found', icon: PackageSearch },
+  ]
+
+  const hasFilters = Boolean(search.trim() || statusFilter !== 'all')
 
   return (
-    <PageWrapper>
-      <PageHeader
-        title="Safety Center & Incident Command"
-        description="Merged response console for SOS emergency triggers, mishaps, driver misconduct, and road safety escalations."
+    <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
+      <ExecutivePageHeader
+        title="Safety & Emergency Response Center"
+        description="Unified SOS alarms, road mishaps, misconduct escalations, and real-time dispatch intervention."
+        liveIndicator={refreshInterval > 0}
+        lastUpdated={lastUpdated}
+        onRefresh={() => void handleRefresh()}
+        isRefreshing={isFetching}
         actions={
-          <div className="flex items-center gap-2">
-            <select
-              value={refreshInterval}
-              onChange={(e) => setRefreshInterval(Number(e.target.value))}
-              className="bg-card border border-border text-foreground text-xs rounded-md px-2.5 py-1.5 focus:outline-none"
-            >
-              <option value={5000}>Refresh: 5s</option>
-              <option value={10000}>Refresh: 10s</option>
-              <option value={30000}>Refresh: 30s</option>
-              <option value={0}>Pause</option>
-            </select>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="flex items-center gap-1.5 text-xs"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          </div>
+          <select
+            aria-label="Polling Interval"
+            value={refreshInterval}
+            onChange={(e) => setRefreshInterval(Number(e.target.value))}
+            className={`${EXECUTIVE_OUTLINE_BTN_CLASS} pr-3`}
+          >
+            <option value={5000}>Poll: 5s</option>
+            <option value={15000}>Poll: 15s</option>
+            <option value={30000}>Poll: 30s</option>
+            <option value={60000}>Poll: 60s</option>
+            <option value={0}>Poll: Manual</option>
+          </select>
         }
       />
 
-      {/* KPI Cards */}
-      <InfoCardGrid cols={4} className="mb-6">
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <InfoCardGrid cols={4}>
         <InfoCard
           label="Critical SOS Alarms"
-          value={criticalCount}
-          icon={<ShieldAlert className="w-5 h-5" />}
-          variant="red"
-          subtitle="Requires immediate dispatch"
+          value={criticalOpenCount}
+          icon={BellRing}
+          variant="blue"
+          subtitle="Immediate escalation priority"
         />
         <InfoCard
           label="Unacknowledged Alerts"
-          value={openCount}
-          icon={<AlertTriangle className="w-5 h-5" />}
-          variant="red"
-          subtitle="Awaiting operator acknowledgement"
+          value={unackCount}
+          icon={AlertTriangle}
+          variant="blue"
+          subtitle="Awaiting dispatcher pickup"
         />
         <InfoCard
           label="Investigating / Dispatched"
-          value={incidents.filter((i) => i.status === 'ACKNOWLEDGED' || i.status === 'INVESTIGATING').length}
-          icon={<Clock className="w-5 h-5" />}
+          value={investigatingCount}
+          icon={Clock}
           variant="blue"
-          subtitle="Active case management"
+          subtitle="Active safety follow-up"
         />
         <InfoCard
           label="Resolved Incidents"
-          value={incidents.filter((i) => i.status === 'RESOLVED' || i.status === 'CLOSED').length}
-          icon={<CheckCircle className="w-5 h-5" />}
+          value={resolvedCount}
+          icon={CheckCircle}
           variant="blue"
-          subtitle="Closed with documented resolution"
+          subtitle="Safely closed tickets"
         />
       </InfoCardGrid>
 
-      {/* Tabs / Filter */}
-      <div className="space-y-4">
-        <FormTabs
-          tabs={[
-            { id: 'all', label: 'All Incidents' },
-            { id: 'SOS', label: 'SOS Triggers' },
-            { id: 'ACCIDENT', label: 'Accidents & Mishaps' },
-            { id: 'MISCONDUCT', label: 'Driver Misconduct' },
-            { id: 'LOST_FOUND', label: 'Lost & Found' },
+      <PillTabs
+        tabs={tabs}
+        activeTab={activeType}
+        onChange={(id) => setActiveType(id as SafetyTypeTab)}
+      />
+
+      <ExecutiveFilterBar
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch('')
+          setStatusFilter('all')
+        }}
+      >
+        <ExecutiveFilterSelect
+          label="Incident Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All Statuses' },
+            { value: 'OPEN', label: 'Open (Unacknowledged)' },
+            { value: 'ACKNOWLEDGED', label: 'Acknowledged' },
+            { value: 'INVESTIGATING', label: 'Investigating' },
+            { value: 'RESOLVED', label: 'Resolved' },
+            { value: 'CLOSED', label: 'Closed' },
           ]}
-          activeTab={activeTab}
-          onChange={(tab) => setActiveTab(tab as any)}
+          className="lg:col-span-4"
         />
+        <ExecutiveSearchInput
+          label="Search Incidents"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search incident code, reporter name, phone, or ride ID..."
+          className="lg:col-span-8"
+        />
+      </ExecutiveFilterBar>
 
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search incident number, phone, address, summary..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-card border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-card border border-border text-foreground text-xs rounded-md px-2.5 py-1.5 focus:outline-none"
-            >
-              <option value="all">All Statuses</option>
-              <option value="OPEN">OPEN (Unacknowledged)</option>
-              <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
-              <option value="INVESTIGATING">INVESTIGATING</option>
-              <option value="RESOLVED">RESOLVED</option>
-              <option value="CLOSED">CLOSED</option>
-            </select>
-          </div>
-        </div>
-
+      <SectionCard
+        title={`SAFETY & SOS INCIDENTS (${incidents.length})`}
+        subtitle="Click any incident to open telemetry, GPS coordinates, and emergency response actions."
+        icon={<ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />}
+      >
         <DataTable
-          data={incidents}
           columns={columns}
+          data={incidents}
+          compact={true}
           isLoading={isLoading}
+          isError={isError}
+          onRetry={() => void refetch()}
+          selectable={false}
+          hideToolbar={true}
+          className="border-0 shadow-none rounded-none bg-transparent"
+          onRowClick={(row) => setSelectedId(row.id)}
+          resultLabel="incidents"
+          pageSizeOptions={[5, 10, 25, 50]}
         />
-      </div>
+      </SectionCard>
 
-      {/* Incident Detail Drawer */}
-      <Drawer
-        isOpen={!!selectedIncidentId}
-        onClose={() => setSelectedIncidentId(null)}
-        title={`Safety Command: ${incidentDetail?.incidentNumber || selectedIncidentId?.slice(0, 8)}`}
-        size="lg"
-      >
-        {isLoadingDetail ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">Loading incident timeline...</div>
-        ) : incidentDetail ? (
-          <div className="p-5 space-y-6">
-            {/* Header / Badges */}
-            <div className="flex items-start justify-between border-b border-border pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    {incidentDetail.incidentNumber}
-                  </h3>
-                  <Badge variant={incidentDetail.type === 'SOS' ? 'danger' : 'warning'}>
-                    {incidentDetail.type}
-                  </Badge>
-                  <Badge variant={incidentDetail.severity === 'CRITICAL' ? 'danger' : 'secondary'}>
-                    {incidentDetail.severity}
-                  </Badge>
-                  <Badge variant={incidentDetail.status === 'RESOLVED' ? 'success' : 'neutral'}>
-                    {incidentDetail.status}
-                  </Badge>
-                </div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  Reported at {new Date(incidentDetail.createdAt).toLocaleString()}
-                </div>
-              </div>
+      <SafetyIncidentDetailsModal
+        isOpen={Boolean(selectedId)}
+        isLoading={isLoadingDetail}
+        incident={incidentDetail}
+        incidentId={selectedId}
+        isAcknowledging={isAcknowledging}
+        canWrite={canWriteSafety}
+        onClose={() => setSelectedId(null)}
+        onViewRide={(rideId) => navigate(`/operations/ride-monitor/${rideId}`)}
+        onAcknowledge={(id) => setAckTargetId(id)}
+        onOpenResolve={() => setIsResolveOpen(true)}
+        onOpenEscalate={() => setIsEscalateOpen(true)}
+        onOpenNote={() => setIsNoteOpen(true)}
+      />
 
-              {incidentDetail.ride && (
-                <Button
-                  size="sm"
-                  onClick={() => navigate(`/operations/ride-monitor/${incidentDetail.ride?.id}`)}
-                  className="text-xs flex items-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  View Ride ({incidentDetail.ride.rideCode})
-                </Button>
-              )}
-            </div>
+      <SafetyResolveModal
+        isOpen={isResolveOpen}
+        isPending={isResolving}
+        onClose={() => setIsResolveOpen(false)}
+        onSubmit={handleResolveSubmit}
+      />
 
-            {/* Actions Toolbar */}
-            <div className="flex flex-wrap items-center gap-2 bg-muted/40 p-3 rounded-lg">
-              {incidentDetail.status === 'OPEN' && (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => handleAcknowledge(incidentDetail.id)}
-                  disabled={isAcknowledging}
-                  className="text-xs bg-amber-600 hover:bg-amber-700 text-white"
-                >
-                  Acknowledge Incident
-                </Button>
-              )}
-              {incidentDetail.status !== 'RESOLVED' && incidentDetail.status !== 'CLOSED' && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setIsEscalateModalOpen(true)}
-                    className="text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
-                  >
-                    Escalate Severity
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setIsNoteModalOpen(true)}
-                    className="text-xs"
-                  >
-                    Add Investigation Note
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => setIsResolveModalOpen(true)}
-                    className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                  >
-                    Resolve Incident
-                  </Button>
-                </>
-              )}
-            </div>
+      <SafetyEscalateModal
+        isOpen={isEscalateOpen}
+        isPending={isEscalating}
+        onClose={() => setIsEscalateOpen(false)}
+        onSubmit={handleEscalateSubmit}
+      />
 
-            {/* Description & Location */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="border border-border rounded-lg p-3 space-y-2">
-                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">Incident Details</h4>
-                <p className="text-xs text-slate-800 dark:text-slate-200">{incidentDetail.description}</p>
-                <div className="text-xs space-y-1 text-muted-foreground pt-2 border-t border-border">
-                  <div><span className="font-semibold text-foreground">Reporter:</span> {incidentDetail.reporter.fullName} ({incidentDetail.reporter.phone})</div>
-                  {incidentDetail.subject && (
-                    <div><span className="font-semibold text-foreground">Subject:</span> {incidentDetail.subject.fullName} ({incidentDetail.subject.phone})</div>
-                  )}
-                </div>
-              </div>
+      <SafetyNoteModal
+        isOpen={isNoteOpen}
+        isPending={isAddingNote}
+        onClose={() => setIsNoteOpen(false)}
+        onSubmit={handleNoteSubmit}
+      />
 
-              <div className="border border-border rounded-lg p-3 space-y-2">
-                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">Location Telemetry</h4>
-                <div className="text-xs space-y-1 text-muted-foreground">
-                  <div><span className="font-semibold text-foreground">Address:</span> {incidentDetail.locationAddress || 'Not specified'}</div>
-                  {incidentDetail.latitude && incidentDetail.longitude && (
-                    <div className="font-mono text-emerald-600 dark:text-emerald-400">
-                      GPS: {incidentDetail.latitude.toFixed(4)}, {incidentDetail.longitude.toFixed(4)}
-                    </div>
-                  )}
-                  {incidentDetail.resolutionType && (
-                    <div className="pt-2 border-t border-border">
-                      <span className="font-semibold text-emerald-600">Resolution [{incidentDetail.resolutionType}]:</span>
-                      <p className="text-xs text-foreground mt-0.5">{incidentDetail.resolutionNotes}</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+      <ConfirmationModal
+        isOpen={Boolean(ackTargetId)}
+        title="Acknowledge Safety Alert"
+        description="Confirm that an emergency response operator is actively reviewing this incident and initiating contact."
+        confirmText="Acknowledge Alert"
+        variant="warning"
+        loading={isAcknowledging}
+        onConfirm={handleConfirmAcknowledge}
+        onCancel={() => setAckTargetId(null)}
+      />
 
-            {/* Evidence files */}
-            {incidentDetail.evidenceFileIds && incidentDetail.evidenceFileIds.length > 0 && (
-              <div className="border border-border rounded-lg p-3 space-y-2">
-                <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                  <Paperclip className="h-3.5 w-3.5 text-blue-500" /> Evidence Files Attached ({incidentDetail.evidenceFileIds.length})
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {incidentDetail.evidenceFileIds.map((fileId, idx) => (
-                    <Badge key={idx} variant="secondary" className="font-mono text-xs">
-                      File ID: {fileId.slice(0, 8)}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Chronological Event Audit Trail */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
-                <FileText className="h-4 w-4 text-primary" /> Incident Response Timeline ({incidentDetail.events.length})
-              </h4>
-              <div className="space-y-2 border-l-2 border-primary/40 pl-3 ml-2">
-                {incidentDetail.events.map((e) => (
-                  <div key={e.id} className="text-xs space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-800 dark:text-white">{e.eventType}</span>
-                      <span className="text-[10px] text-muted-foreground font-mono">
-                        {new Date(e.createdAt).toLocaleString()}
-                      </span>
-                      <span className="text-[10px] text-primary font-medium">by {e.actorName}</span>
-                    </div>
-                    {e.notes && <p className="text-muted-foreground">{e.notes}</p>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </Drawer>
-
-      {/* Resolve Modal */}
-      <Modal
-        isOpen={isResolveModalOpen}
-        onClose={() => setIsResolveModalOpen(false)}
-        title="Resolve Safety Incident"
-      >
-        <form onSubmit={handleResolveSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">Resolution Category</label>
-            <select
-              value={resolutionType}
-              onChange={(e) => setResolutionType(e.target.value)}
-              className="w-full bg-card border border-border text-foreground text-xs rounded-md p-2 focus:outline-none"
-            >
-              <option value="CUSTOMER_SAFE">Customer Safe / Reached Destination</option>
-              <option value="DRIVER_SAFE">Driver Safe / Issue Resolved</option>
-              <option value="FALSE_ALARM">False Alarm / Accidental Trigger</option>
-              <option value="POLICE_ESCALATED">Emergency Services / Police Intervened</option>
-              <option value="RETURNED_TO_OWNER">Item Returned to Owner</option>
-              <option value="OTHER">Other Resolution</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">Resolution Notes & Summary *</label>
-            <textarea
-              required
-              rows={3}
-              value={resolutionNotes}
-              onChange={(e) => setResolutionNotes(e.target.value)}
-              placeholder="Describe investigation outcome, confirmation details, and any actions taken..."
-              className="w-full bg-card border border-border text-foreground text-xs rounded-md p-2 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsResolveModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="primary" type="submit" disabled={isResolving} className="bg-emerald-600 hover:bg-emerald-700 text-white">
-              {isResolving ? 'Resolving...' : 'Confirm Resolution'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Escalate Modal */}
-      <Modal
-        isOpen={isEscalateModalOpen}
-        onClose={() => setIsEscalateModalOpen(false)}
-        title="Escalate Incident Severity"
-      >
-        <form onSubmit={handleEscalateSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">Severity Level</label>
-            <select
-              value={escalateSeverity}
-              onChange={(e) => setEscalateSeverity(e.target.value)}
-              className="w-full bg-card border border-border text-foreground text-xs rounded-md p-2 focus:outline-none"
-            >
-              <option value="CRITICAL">CRITICAL (Immediate Dispatch / Senior Intervention)</option>
-              <option value="HIGH">HIGH (Urgent Response)</option>
-              <option value="MEDIUM">MEDIUM (Standard Escalation)</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">Reason for Escalation *</label>
-            <textarea
-              required
-              rows={3}
-              value={escalateNotes}
-              onChange={(e) => setEscalateNotes(e.target.value)}
-              placeholder="Explain why this incident is being escalated..."
-              className="w-full bg-card border border-border text-foreground text-xs rounded-md p-2 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsEscalateModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="primary" type="submit" disabled={isEscalating} className="bg-rose-600 hover:bg-rose-700 text-white">
-              {isEscalating ? 'Escalating...' : 'Escalate Incident'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Note Modal */}
-      <Modal
-        isOpen={isNoteModalOpen}
-        onClose={() => setIsNoteModalOpen(false)}
-        title="Add Investigation Note"
-      >
-        <form onSubmit={handleAddNoteSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">Note Content *</label>
-            <textarea
-              required
-              rows={3}
-              value={newNote}
-              onChange={(e) => setNewNote(e.target.value)}
-              placeholder="Enter details from driver call, rider check-in, or telemetry check..."
-              className="w-full bg-card border border-border text-foreground text-xs rounded-md p-2 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-            <Button size="sm" variant="outline" type="button" onClick={() => setIsNoteModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="primary" type="submit" disabled={isAddingNote}>
-              {isAddingNote ? 'Saving...' : 'Add Note'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <SuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Done"
+        onPrimaryAction={() => setSuccessNotice(null)}
+      />
     </PageWrapper>
   )
 }

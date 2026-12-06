@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { useCities, useServiceZones, useCity as useCityDetail } from '../hooks'
@@ -27,6 +27,11 @@ import {
   CardTableButton,
 } from '@/shared/components/ui/CardTable'
 import { GoogleGeographicMap } from '@/shared/components/maps/google/GoogleGeographicMap'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutiveSearchInput,
+} from '@/shared/components/executive'
 
 // Default world center fallback
 const DEFAULT_CENTER: [number, number] = [20.5937, 78.9629] // India center
@@ -54,10 +59,14 @@ export const GeographicDashboardPage: React.FC = () => {
       ', ' + now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   })
 
-  // Map Filter State — default to first city if available
+  // Map Filter State — auto-select first active operating city (excluding GLOBAL placeholder)
   const [selectedCityCode, setSelectedCityCode] = useState<string>('')
   const [selectedZoneType, setSelectedZoneType] = useState('ALL')
-  const [mapBaseType, setMapBaseType] = useState<'street' | 'satellite' | 'terrain'>('street')
+
+  // Cities Overview Table Filter State
+  const [cityTableSearch, setCityTableSearch] = useState('')
+  const [cityTableStatus, setCityTableStatus] = useState('all')
+  const [cityTableBoundary, setCityTableBoundary] = useState('all')
 
   // Map Legend Visibility Toggles
   const [showCityBoundary, setShowCityBoundary] = useState(true)
@@ -65,37 +74,86 @@ export const GeographicDashboardPage: React.FC = () => {
   const [showAirportZones, setShowAirportZones] = useState(true)
   const [showRestrictedZones, setShowRestrictedZones] = useState(true)
 
-  // Auto-select first city when data loads
+  // Auto-select the first real operating city (preferring one with zones) when data loads
   React.useEffect(() => {
     if (rawCities.length > 0 && !selectedCityCode) {
-      setSelectedCityCode(rawCities[0].code)
+      const preferred =
+        rawCities.find((c) => c.code !== 'GLOBAL' && c.isActive && c.zoneCount > 0) ??
+        rawCities.find((c) => c.code !== 'GLOBAL' && c.isActive) ??
+        rawCities.find((c) => c.code !== 'GLOBAL') ??
+        rawCities[0]
+      if (preferred) setSelectedCityCode(preferred.code)
     }
   }, [rawCities, selectedCityCode])
 
-  // Selected city object
+  // Selected city object (null when viewing ALL operating cities)
   const selectedCity = useMemo(
-    () => rawCities.find((c) => c.code === selectedCityCode) ?? null,
+    () =>
+      selectedCityCode && selectedCityCode !== 'ALL'
+        ? (rawCities.find((c) => c.code === selectedCityCode) ?? null)
+        : null,
     [rawCities, selectedCityCode],
   )
 
   const { data: selectedCityDetail } = useCityDetail(selectedCity?.id || '')
 
-  // Load zones WITH boundaries for the selected city
+  // Load zones WITH boundaries for the selected city (or all active cities when ALL is selected)
   const { zones: cityZonesWithBoundaries, isLoading: isLoadingZones } = useCityZonesWithBoundaries(
-    selectedCityCode || undefined,
+    selectedCityCode === 'ALL' ? undefined : selectedCityCode || undefined,
+    { enabled: Boolean(selectedCityCode) },
   )
 
-  // Compute map center from selected city boundary or city center
-  const currentCenter = useMemo((): [number, number] => {
-    // Try to get a center from zones boundaries
+  // Compute map viewport center & zoom from zone boundaries -> city center/boundary -> country fallback
+  const mapViewport = useMemo((): { center: [number, number]; zoom: number } => {
     if (cityZonesWithBoundaries.length > 0) {
-      const firstZone = cityZonesWithBoundaries[0]
-      if (firstZone.boundary?.[0]?.length) {
-        return computeCentroid(firstZone.boundary[0])
+      const firstZone = cityZonesWithBoundaries.find((z) => z.boundary?.[0]?.length)
+      if (firstZone?.boundary?.[0]?.length) {
+        return { center: computeCentroid(firstZone.boundary[0]), zoom: 12 }
       }
     }
-    return DEFAULT_CENTER
-  }, [cityZonesWithBoundaries])
+    if (selectedCityDetail?.center) {
+      return {
+        center: [selectedCityDetail.center.lat, selectedCityDetail.center.lng],
+        zoom: 12,
+      }
+    }
+    if (selectedCityDetail?.boundary?.[0]?.length) {
+      return { center: computeCentroid(selectedCityDetail.boundary[0]), zoom: 12 }
+    }
+    return { center: DEFAULT_CENTER, zoom: 5 }
+  }, [cityZonesWithBoundaries, selectedCityDetail])
+
+  const mapCenter = useMemo(
+    () => ({ lat: mapViewport.center[0], lng: mapViewport.center[1] }),
+    [mapViewport],
+  )
+
+  const mapZones = useMemo(
+    () =>
+      cityZonesWithBoundaries.map((z) => ({
+        id: z.id,
+        name: z.name,
+        zoneType: z.zoneType,
+        boundary: z.boundary,
+        isActive: z.isActive,
+      })),
+    [cityZonesWithBoundaries],
+  )
+
+  const visibleZoneTypes = useMemo(
+    () => ({
+      SERVICE: showServiceZones,
+      AIRPORT: showAirportZones,
+      RESTRICTED: showRestrictedZones,
+      SURGE: true,
+    }),
+    [showServiceZones, showAirportZones, showRestrictedZones],
+  )
+
+  const handleZoneClick = useCallback(
+    (zoneId: string) => navigate(`/geographic-management/service-zones/${zoneId}`),
+    [navigate],
+  )
 
   const handleRefresh = async () => {
     const now = new Date()
@@ -145,9 +203,12 @@ export const GeographicDashboardPage: React.FC = () => {
     return mapData
   }, [allZones])
 
-  // Zone summary for selected city panel
+  // Zone summary for selected city (or all cities when ALL is selected)
   const selectedCityZoneSummary = useMemo(() => {
-    const zonesForCity = allZones.filter((z) => z.cityCode === selectedCityCode)
+    const zonesForCity =
+      selectedCityCode === 'ALL'
+        ? allZones
+        : allZones.filter((z) => z.cityCode === selectedCityCode)
     const serviceZones = zonesForCity.filter((z) => z.zoneType === 'SERVICE')
     const airportZones = zonesForCity.filter((z) => z.zoneType === 'AIRPORT')
     const restrictedZones = zonesForCity.filter((z) => z.zoneType === 'RESTRICTED')
@@ -171,10 +232,32 @@ export const GeographicDashboardPage: React.FC = () => {
     }
   }, [allZones, selectedCityCode])
 
-  // All zones for selected city (for the zones list panel)
+  // All zones for selected city (or all cities when ALL is selected)
   const selectedCityZones = useMemo(
-    () => allZones.filter((z) => z.cityCode === selectedCityCode),
+    () =>
+      selectedCityCode === 'ALL'
+        ? allZones
+        : allZones.filter((z) => z.cityCode === selectedCityCode),
     [allZones, selectedCityCode],
+  )
+
+  const filteredOverviewCities = useMemo(() => {
+    const q = cityTableSearch.trim().toLowerCase()
+    return rawCities.filter((c) => {
+      if (cityTableStatus === 'active' && !c.isActive) return false
+      if (cityTableStatus === 'inactive' && c.isActive) return false
+      if (cityTableBoundary === 'configured' && !c.hasBoundary) return false
+      if (cityTableBoundary === 'none' && c.hasBoundary) return false
+      if (q) {
+        const hay = `${c.name} ${c.code} ${c.state ?? ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [cityTableBoundary, cityTableSearch, cityTableStatus, rawCities])
+
+  const hasCityTableFilters = Boolean(
+    cityTableSearch.trim() || cityTableStatus !== 'all' || cityTableBoundary !== 'all',
   )
 
   return (
@@ -351,8 +434,10 @@ export const GeographicDashboardPage: React.FC = () => {
                     onChange={(e) => setSelectedCityCode(e.target.value)}
                     className="text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-7 py-1.5 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 appearance-none shadow-2xs cursor-pointer"
                   >
-                    {rawCities.length === 0 && (
+                    {rawCities.length === 0 ? (
                       <option value="">Loading cities…</option>
+                    ) : (
+                      <option value="ALL">All Operating Cities</option>
                     )}
                     {rawCities.map((city) => (
                       <option key={city.id} value={city.code}>
@@ -379,21 +464,19 @@ export const GeographicDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Map Canvas with Interactive Leaflet */}
+            {/* Interactive Google Maps Coverage Canvas */}
             <div className="relative h-[450px] w-full bg-slate-100 dark:bg-slate-950 overflow-hidden">
 
-              {/* Loading spinner overlay */}
+              {/* Non-blocking boundary loading badge (never covers map errors or controls) */}
               {isLoadingZones && (
-                <div className="absolute inset-0 z-[1100] flex items-center justify-center bg-white/60 dark:bg-slate-900/60 backdrop-blur-sm">
-                  <div className="flex items-center gap-2 text-[#1F2B6D] font-semibold text-sm">
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Loading zones…</span>
-                  </div>
+                <div className="pointer-events-none absolute top-3.5 left-1/2 -translate-x-1/2 z-20 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3.5 py-1.5 shadow-sm flex items-center gap-2 text-[#1F2B6D] dark:text-blue-300 font-semibold text-xs">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Loading zone boundaries…</span>
                 </div>
               )}
 
               {/* Top-Left Floating Legend */}
-              <div className="absolute top-3.5 left-3.5 z-[1000] bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm p-3 rounded-lg shadow-sm border border-slate-200/90 dark:border-slate-800 space-y-2 text-xs font-semibold text-[#1F2B6D] dark:text-slate-200">
+              <div className="absolute top-3.5 left-3.5 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm p-3 rounded-lg shadow-sm border border-slate-200/90 dark:border-slate-800 space-y-2 text-xs font-semibold text-[#1F2B6D] dark:text-slate-200">
                 <div
                   onClick={() => setShowCityBoundary(!showCityBoundary)}
                   className="flex items-center gap-2 cursor-pointer select-none py-0.5 hover:opacity-80 transition-opacity"
@@ -467,76 +550,16 @@ export const GeographicDashboardPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Top-Right Floating Map Type Selector */}
-              <div className="absolute top-3.5 right-3.5 z-[1000] bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm px-3.5 py-3 rounded-lg shadow-sm border border-slate-200/90 dark:border-slate-800 space-y-2 text-xs font-semibold text-[#1F2B6D] dark:text-slate-200">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="radio"
-                    name="mapBaseLayer"
-                    checked={mapBaseType === 'street'}
-                    onChange={() => setMapBaseType('street')}
-                    className="text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
-                  />
-                  <span>Street Map</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="radio"
-                    name="mapBaseLayer"
-                    checked={mapBaseType === 'satellite'}
-                    onChange={() => setMapBaseType('satellite')}
-                    className="text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
-                  />
-                  <span>Satellite</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="radio"
-                    name="mapBaseLayer"
-                    checked={mapBaseType === 'terrain'}
-                    onChange={() => setMapBaseType('terrain')}
-                    className="text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
-                  />
-                  <span>Terrain</span>
-                </label>
-              </div>
-
-              {/* Bottom-Left Distance Scale */}
-              <div className="absolute bottom-3.5 left-3.5 z-[1000] flex flex-col gap-2">
-
-                {/* Distance Scale Bar */}
-                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm px-1.5 py-1 rounded shadow-sm border border-slate-300 dark:border-slate-700 text-[10px] font-sans font-bold text-[#1F2B6D] dark:text-slate-200 pointer-events-none w-[76px]">
-                  <div className="border-b-2 border-l-2 border-r-2 border-black dark:border-white px-1 pb-0.5 text-center leading-none">
-                    5 km
-                  </div>
-                  <div className="border-t-2 border-l-2 border-r-2 border-black dark:border-white px-1 pt-0.5 text-center leading-none mt-0.5">
-                    3 mi
-                  </div>
-                </div>
-              </div>
-
               {/* Production Google Maps Web SDK Map Component */}
               <GoogleGeographicMap
-                center={{ lat: currentCenter[0], lng: currentCenter[1] }}
-                zoom={12}
+                center={mapCenter}
+                zoom={mapViewport.zoom}
                 height="450px"
                 cityBoundary={showCityBoundary && selectedCity?.hasBoundary ? selectedCityDetail?.boundary : null}
-                zones={cityZonesWithBoundaries.map((z) => ({
-                  id: z.id,
-                  name: z.name,
-                  zoneType: z.zoneType,
-                  boundary: z.boundary,
-                  isActive: z.isActive,
-                }))}
-                visibleZoneTypes={{
-                  SERVICE: showServiceZones,
-                  AIRPORT: showAirportZones,
-                  RESTRICTED: showRestrictedZones,
-                  SURGE: true,
-                }}
+                zones={mapZones}
+                visibleZoneTypes={visibleZoneTypes}
                 selectedZoneType={selectedZoneType}
-                mapType={mapBaseType === 'street' ? 'roadmap' : mapBaseType === 'satellite' ? 'satellite' : 'terrain'}
-                onZoneClick={(zoneId) => navigate(`/geographic-management/service-zones/${zoneId}`)}
+                onZoneClick={handleZoneClick}
               />
             </div>
           </div>
@@ -568,21 +591,69 @@ export const GeographicDashboardPage: React.FC = () => {
                 Loading cities…
               </div>
             ) : (
-              <CardTable>
-                <CardThead>
-                  <tr>
-                    <CardTh>City</CardTh>
-                    <CardTh>Code</CardTh>
-                    <CardTh>State / UT</CardTh>
-                    <CardTh className="text-center">Zones</CardTh>
-                    <CardTh className="text-center">Airport</CardTh>
-                    <CardTh className="text-center">Restricted</CardTh>
-                    <CardTh className="text-center">Status</CardTh>
-                    <CardTh className="text-center">Actions</CardTh>
-                  </tr>
-                </CardThead>
-                <CardTbody>
-                  {rawCities.map((c) => {
+              <>
+                <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
+                  <ExecutiveFilterBar
+                    hasActiveFilters={hasCityTableFilters}
+                    onReset={() => {
+                      setCityTableSearch('')
+                      setCityTableStatus('all')
+                      setCityTableBoundary('all')
+                    }}
+                    className="border-0 shadow-none p-0 sm:px-0 bg-transparent dark:bg-transparent"
+                  >
+                    <ExecutiveSearchInput
+                      label="Search Cities"
+                      value={cityTableSearch}
+                      onChange={setCityTableSearch}
+                      placeholder="Search by city, code, or state..."
+                      className="lg:col-span-6"
+                    />
+                    <ExecutiveFilterSelect
+                      label="Boundary"
+                      value={cityTableBoundary}
+                      onChange={setCityTableBoundary}
+                      options={[
+                        { value: 'all', label: 'All boundaries' },
+                        { value: 'configured', label: 'Configured' },
+                        { value: 'none', label: 'No boundary' },
+                      ]}
+                      className="lg:col-span-3"
+                    />
+                    <ExecutiveFilterSelect
+                      label="Status"
+                      value={cityTableStatus}
+                      onChange={setCityTableStatus}
+                      options={[
+                        { value: 'all', label: 'All statuses' },
+                        { value: 'active', label: 'Active' },
+                        { value: 'inactive', label: 'Inactive' },
+                      ]}
+                      className="lg:col-span-3"
+                    />
+                  </ExecutiveFilterBar>
+                </div>
+
+                {filteredOverviewCities.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No cities match the selected filters.
+                  </div>
+                ) : (
+                  <CardTable>
+                    <CardThead>
+                      <tr>
+                        <CardTh>City</CardTh>
+                        <CardTh>Code</CardTh>
+                        <CardTh>State / UT</CardTh>
+                        <CardTh className="text-center">Zones</CardTh>
+                        <CardTh className="text-center">Airport</CardTh>
+                        <CardTh className="text-center">Restricted</CardTh>
+                        <CardTh className="text-center">Status</CardTh>
+                        <CardTh className="text-center">Actions</CardTh>
+                      </tr>
+                    </CardThead>
+                    <CardTbody>
+                      {filteredOverviewCities.map((c) => {
                     const stats = cityZoneStats[c.code] ?? { total: 0, airport: 0, restricted: 0 }
                     return (
                       <CardTr key={c.id}>
@@ -638,8 +709,10 @@ export const GeographicDashboardPage: React.FC = () => {
                       </CardTr>
                     )
                   })}
-                </CardTbody>
-              </CardTable>
+                    </CardTbody>
+                  </CardTable>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -734,7 +807,7 @@ export const GeographicDashboardPage: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white leading-none">
-                Zone Summary {selectedCity ? `(${selectedCity.name})` : ''}
+                Zone Summary {selectedCityCode === 'ALL' ? '(All Cities)' : selectedCity ? `(${selectedCity.name})` : ''}
               </h3>
               <button
                 type="button"
@@ -795,7 +868,7 @@ export const GeographicDashboardPage: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-1">
               <h3 className="text-sm font-bold text-[#1F2B6D] dark:text-white leading-none">
-                Zones in {selectedCity?.name ?? 'City'}
+                Zones in {selectedCityCode === 'ALL' ? 'All Operating Cities' : (selectedCity?.name ?? 'City')}
               </h3>
               <button
                 type="button"

@@ -6,6 +6,7 @@ import { ForbiddenPage } from '../pages/ForbiddenPage'
 
 // Module Descendant Route Elements
 import { AuthRoutes } from '@/modules/auth'
+import SetupPasswordPage from '@/modules/auth/pages/SetupPasswordPage'
 import { DashboardPage } from '@/modules/dashboard'
 import { RiderRoutes } from '@/modules/riders'
 import { DriverManagementRoutes, VehicleManagementRoutes } from '@/modules/driver-management'
@@ -15,9 +16,6 @@ import { PromotionsManagementRoutes } from '@/modules/promotions-management'
 import { ReferralManagementRoutes } from '@/modules/referral-management'
 import { OperationsRoutes } from '@/modules/operations'
 import { FinancialOperationsRoutes } from '@/modules/financial-operations'
-import { SchoolMobilityRoutes } from '@/modules/school-mobility'
-import { CarpoolingRoutes } from '@/modules/carpooling'
-import { MapSettingsPage } from '@/modules/system-settings'
 import { GeographicManagementRoutes } from '@/modules/geographic-management'
 import { CommunicationsRoutes } from '@/modules/communications'
 import { PlatformLayoutPage, platformChildRoutes } from '@/modules/platform'
@@ -31,6 +29,11 @@ import { accessControlChildRoutes } from '@/modules/access-control'
 export const AppRouter: React.FC = () => {
   return (
     <Routes>
+      {/* Password setup route accessible even if another admin session is open */}
+      <Route element={<AuthLayout allowAuthenticated />}>
+        <Route path="setup-password" element={<SetupPasswordPage />} />
+      </Route>
+
       {/* Public / Auth routes */}
       <Route
         element={
@@ -144,16 +147,6 @@ export const AppRouter: React.FC = () => {
           }
         />
 
-        {/* Carpooling Settings & Monitoring */}
-        <Route
-          path="carpooling/*"
-          element={
-            <RequirePermission requiredPermission="carpooling:read">
-              <CarpoolingRoutes />
-            </RequirePermission>
-          }
-        />
-
         {/* Audit Log */}
         <Route
           path="audit-log/*"
@@ -194,18 +187,9 @@ export const AppRouter: React.FC = () => {
           }
         />
 
-        {/* School Mobility */}
-        <Route
-          path="school-mobility/*"
-          element={
-            <RequirePermission requiredPermission="school:read">
-              <SchoolMobilityRoutes />
-            </RequirePermission>
-          }
-        />
-        {/* System & Map Provider Settings */}
-        <Route path="settings/maps" element={<MapSettingsPage />} />
-        <Route path="settings" element={<Navigate to="/settings/maps" replace />} />
+        {/* Legacy Map Settings redirect inside Platform shell */}
+        <Route path="settings/maps" element={<Navigate to="/platform/settings/maps" replace />} />
+        <Route path="settings" element={<Navigate to="/platform/settings/maps" replace />} />
 
         {/* Customer / Rider and Legacy redirect routes */}
         <Route path="customers/*" element={<Navigate to="/riders" replace />} />

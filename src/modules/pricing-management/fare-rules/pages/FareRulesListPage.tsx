@@ -8,8 +8,16 @@ import {
 } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
+import { PricingSuccessModal } from '../../components/PricingSuccessModal'
 import { ActionDropdown, type DropdownAction } from '@/modules/driver-management/components/ActionDropdown'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import {
+  ExecutiveFilterBar,
+  ExecutiveFilterSelect,
+  ExecutiveSearchInput,
+  PillTabs,
+  type ExecutiveTabItem,
+} from '@/shared/components/executive'
 import { useToast } from '@/shared/context/toast'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -17,7 +25,6 @@ import {
   Car,
   Plus,
   Pencil,
-  Search,
   Copy,
   Upload,
   CheckCircle2,
@@ -25,11 +32,12 @@ import {
   MapPin,
   Layers,
   Info,
-  ChevronDown,
   Trash2,
   Eye,
   ToggleLeft,
   ToggleRight,
+  Clock,
+  Compass,
 } from 'lucide-react'
 import type { FareRule } from '../types'
 import { FareRuleDetailsModal } from '../components/FareRuleDetailsModal'
@@ -40,6 +48,7 @@ interface DisplayFareRule {
   code: string
   ruleName: string
   cityZone: string
+  serviceType: 'instant' | 'scheduled'
   vehicleCategory: string
   vehicleTypeId?: string
   baseFare: string
@@ -69,6 +78,7 @@ export function toDisplayFareRule(r: FareRule): DisplayFareRule {
       code,
       ruleName: r.ruleName,
       cityZone: cityLabel,
+      serviceType: r.serviceType?.toLowerCase() === 'scheduled' ? 'scheduled' : 'instant',
       vehicleCategory: vLabel,
       vehicleTypeId: r.vehicleTypeId,
       baseFare: `₹${r.baseFare.toFixed(2)}`,
@@ -127,6 +137,7 @@ export const FareRulesListPage: React.FC = () => {
   const [actionRule, setActionRule] = useState<FareRule | null>(null)
   const [actionType, setActionType] = useState<'activate' | 'deactivate' | 'delete' | null>(null)
   const [detailRule, setDetailRule] = useState<FareRule | null>(null)
+  const [successNotice, setSuccessNotice] = useState<{ title: string; message: string } | null>(null)
 
   // React Query hooks
   const { data, refetch, isLoading } = useFareRules()
@@ -156,7 +167,7 @@ export const FareRulesListPage: React.FC = () => {
       }
       // Service Type filter (matches live backend serviceType)
       if (appliedFilters.serviceType) {
-        if ((r.rawRule?.serviceType ?? '') !== appliedFilters.serviceType) return false
+        if (r.serviceType !== appliedFilters.serviceType) return false
       }
       // Status filter
       if (appliedFilters.status && r.status !== appliedFilters.status) {
@@ -277,15 +288,21 @@ export const FareRulesListPage: React.FC = () => {
 
     const successCallback = {
       onSuccess: () => {
-        showSuccess(
-          'Rule updated',
-          `Fare rule ${actionRule.ruleName} has been ${actionType === 'delete' ? 'deleted' : actionType === 'activate' ? 'activated' : 'deactivated'
-          }.`,
-        )
+        const verb =
+          actionType === 'delete'
+            ? 'Deleted'
+            : actionType === 'activate'
+              ? 'Activated'
+              : 'Deactivated'
+        const ruleLabel = actionRule.ruleName
         setIsModalOpen(false)
         setActionRule(null)
         setActionType(null)
         refetch()
+        setSuccessNotice({
+          title: `Fare Rule ${verb}`,
+          message: `Fare rule "${ruleLabel}" has been ${actionType === 'delete' ? 'permanently removed' : actionType === 'activate' ? 'activated' : 'deactivated'}.`,
+        })
       },
       onError: (err: unknown) => {
         const maybe = err as {
@@ -341,6 +358,23 @@ export const FareRulesListPage: React.FC = () => {
         render: (v: string) => (
           <span className="font-medium text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap">
             {v}
+          </span>
+        ),
+      },
+      {
+        key: 'serviceType',
+        label: 'Service Type',
+        sortable: true,
+        align: 'center',
+        render: (v: 'instant' | 'scheduled') => (
+          <span
+            className={
+              v === 'scheduled'
+                ? 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-300 whitespace-nowrap'
+                : 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap'
+            }
+          >
+            {v === 'scheduled' ? 'Scheduled' : 'Instant'}
           </span>
         ),
       },
@@ -532,6 +566,25 @@ export const FareRulesListPage: React.FC = () => {
     [canWrite, navigate, handleDuplicate],
   )
 
+  const statusTabs: ExecutiveTabItem[] = [
+    { id: '', label: 'All Rules', count: totalFareRulesCount },
+    { id: 'active', label: 'Active', count: activeFareRulesCount },
+    { id: 'inactive', label: 'Inactive', count: inactiveFareRulesCount },
+  ]
+
+  const hasFilters = Boolean(
+    selectedCity ||
+      selectedVehicle ||
+      selectedServiceType ||
+      selectedStatus ||
+      searchQuery.trim() ||
+      appliedFilters.city ||
+      appliedFilters.vehicle ||
+      appliedFilters.serviceType ||
+      appliedFilters.status ||
+      appliedFilters.search.trim(),
+  )
+
   return (
     <PageWrapper className="space-y-4 pt-1 pb-6 px-3 sm:px-5 w-full max-w-full overflow-x-hidden">
       {/* ─── 1. Header with Title & Action Controls (Matching Geographic & Pricing Control Center) ── */}
@@ -547,6 +600,24 @@ export const FareRulesListPage: React.FC = () => {
 
         {/* Top Action Buttons */}
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+          <button
+            type="button"
+            onClick={() => navigate('/pricing-management/rentals')}
+            className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Rental Packages</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/pricing-management/outstation')}
+            className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>Outstation Plans</span>
+          </button>
+
           <button
             type="button"
             onClick={handleExport}
@@ -693,7 +764,7 @@ export const FareRulesListPage: React.FC = () => {
                   <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
                     {serviceTypesCovered.length}
                   </p>
-                  <span title="Instant booking supported" className="inline-flex items-center">
+                  <span title="Instant and Scheduled booking supported" className="inline-flex items-center">
                     <Info className="w-3.5 h-3.5 text-slate-400 cursor-pointer" />
                   </span>
                 </div>
@@ -704,128 +775,84 @@ export const FareRulesListPage: React.FC = () => {
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            Instant point-to-point
+            Instant &amp; Scheduled rides
           </p>
         </div>
       </div>
 
-      {/* ─── 3. Filter Bar (Clean Geographic & Pricing Control Center Styling) ── */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 sm:px-5 shadow-sm w-full min-w-0">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-12 gap-3 items-end">
-          {/* City / Zone */}
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 mb-1">
-              City / Zone
-            </label>
-            <div className="relative">
-              <select
-                value={selectedCity}
-                onChange={(e) => setSelectedCity(e.target.value)}
-                className="w-full text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-8 py-2 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] appearance-none shadow-2xs cursor-pointer"
-              >
-                <option value="">All Cities</option>
-                {citiesCovered.map((code) => (
-                  <option key={code} value={code}>
-                    {code}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
+      {/* ─── 3. Filter Bar (Consistent ExecutiveFilterBar + PillTabs) ──────── */}
+      <PillTabs
+        tabs={statusTabs}
+        activeTab={appliedFilters.status}
+        onChange={(id) => {
+          setSelectedStatus(id)
+          setAppliedFilters((prev) => ({ ...prev, status: id }))
+        }}
+      />
 
-          {/* Vehicle Category */}
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 mb-1">
-              Vehicle Category
-            </label>
-            <div className="relative">
-              <select
-                value={selectedVehicle}
-                onChange={(e) => setSelectedVehicle(e.target.value)}
-                className="w-full text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-8 py-2 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] appearance-none shadow-2xs cursor-pointer"
-              >
-                <option value="">All Vehicles</option>
-                {vehicleCatalog.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {vehicleTypeLabel(v)} · {v.code}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
-
-          {/* Service Type */}
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 mb-1">
-              Service Type
-            </label>
-            <div className="relative">
-              <select
-                value={selectedServiceType}
-                onChange={(e) => setSelectedServiceType(e.target.value)}
-                className="w-full text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-8 py-2 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] appearance-none shadow-2xs cursor-pointer"
-              >
-                <option value="">All Services</option>
-                <option value="instant">Instant</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
-
-          {/* Status */}
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 mb-1">
-              Status
-            </label>
-            <div className="relative">
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="w-full text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg pl-3 pr-8 py-2 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] appearance-none shadow-2xs cursor-pointer"
-              >
-                <option value="">All Status</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
-
-          {/* Search by rule name, ID or zone... */}
-          <div className="lg:col-span-3">
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by rule name, ID or zone..."
-                className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-[#1F2B6D] shadow-2xs"
-              />
-            </div>
-          </div>
-
-          {/* Action Buttons: Reset & Apply */}
-          <div className="lg:col-span-1 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-[#1F2B6D] dark:hover:text-white px-2 py-2 transition cursor-pointer"
-            >
-              Reset
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyFilters}
-              className="bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-sm transition cursor-pointer"
-            >
-              Apply
-            </button>
-          </div>
+      <ExecutiveFilterBar hasActiveFilters={hasFilters} onReset={handleResetFilters}>
+        <ExecutiveFilterSelect
+          label="City / Zone"
+          value={selectedCity}
+          onChange={setSelectedCity}
+          options={[
+            { value: '', label: 'All Cities' },
+            ...citiesCovered.map((code) => ({ value: code, label: code })),
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Vehicle Category"
+          value={selectedVehicle}
+          onChange={setSelectedVehicle}
+          options={[
+            { value: '', label: 'All Vehicles' },
+            ...vehicleCatalog.map((v) => ({
+              value: v.id,
+              label: `${vehicleTypeLabel(v)} · ${v.code}`,
+            })),
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Service Type"
+          value={selectedServiceType}
+          onChange={setSelectedServiceType}
+          options={[
+            { value: '', label: 'All Services' },
+            { value: 'instant', label: 'Instant' },
+            { value: 'scheduled', label: 'Scheduled' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveFilterSelect
+          label="Status"
+          value={selectedStatus}
+          onChange={setSelectedStatus}
+          options={[
+            { value: '', label: 'All Status' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+          className="lg:col-span-2"
+        />
+        <ExecutiveSearchInput
+          label="Search"
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search by rule name, ID or zone..."
+          className="lg:col-span-3"
+        />
+        <div className="lg:col-span-1 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={handleApplyFilters}
+            className="h-9 bg-[#1F2B6D] hover:bg-[#182258] active:scale-[0.98] text-white px-3.5 rounded-lg text-xs font-semibold shadow-sm transition cursor-pointer w-full lg:w-auto"
+          >
+            Apply
+          </button>
         </div>
-      </div>
+      </ExecutiveFilterBar>
 
       {/* ─── 4. Fare Rules Table Card (Matching Pricing Control Center Padding & Theme) ── */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col w-full min-w-0">
@@ -903,6 +930,14 @@ export const FareRulesListPage: React.FC = () => {
         confirmText="Confirm Action"
         variant={actionType === 'delete' ? 'danger' : 'warning'}
         loading={isDeleting || isActivating || isDeactivating}
+      />
+
+      <PricingSuccessModal
+        isOpen={Boolean(successNotice)}
+        onClose={() => setSuccessNotice(null)}
+        title={successNotice?.title}
+        message={successNotice?.message}
+        primaryButtonText="Back to Fare Rules"
       />
     </PageWrapper>
   )

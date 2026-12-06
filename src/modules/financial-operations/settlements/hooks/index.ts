@@ -7,14 +7,16 @@ const QK = {
   settlements: (p?: QueryParams) => ['financial', 'settlements', p || {}] as const,
   settlement: (id: string) => ['financial', 'settlement', id] as const,
   driverLedger: (driverId: string) => ['financial', 'driver-ledger', driverId] as const,
+  driverSummary: (driverId: string) => ['financial', 'driver-summary', driverId] as const,
   searchDrivers: (query: string) => ['financial', 'search-drivers', query] as const,
   driverBreakdown: (driverId: string, start: string, end: string) => ['financial', 'driver-breakdown', driverId, start, end] as const
 }
 
-export const useSettlements = (params?: QueryParams) =>
+export const useSettlements = (params?: QueryParams, enabled = true) =>
   useQuery({
     queryKey: QK.settlements(params),
-    queryFn: () => SettlementService.getSettlements(params)
+    queryFn: () => SettlementService.getSettlements(params),
+    enabled,
   })
 
 export const useSettlement = (id: string) =>
@@ -29,6 +31,13 @@ export const useDriverLedger = (driverId: string) =>
     queryKey: QK.driverLedger(driverId),
     queryFn: () => SettlementService.getDriverLedger(driverId),
     enabled: !!driverId
+  })
+
+export const useDriverSummary = (driverId: string) =>
+  useQuery({
+    queryKey: QK.driverSummary(driverId),
+    queryFn: () => SettlementService.getDriverSummary(driverId),
+    enabled: !!driverId,
   })
 
 export const useSearchDrivers = (query: string) =>

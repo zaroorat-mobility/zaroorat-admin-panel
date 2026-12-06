@@ -25,9 +25,11 @@ export interface RideTimelineEvent {
   stage: string
   timestamp: string
   description: string
+  actorType?: string | null
 }
 
 export interface Ride extends BaseEntity {
+  rideCode?: string
   riderId: string
   riderName: string
   riderMobile: string
@@ -51,13 +53,23 @@ export interface Ride extends BaseEntity {
   baseFare: number
   distanceCharge: number
   timeCharge: number
+  waitingCharge?: number
   surgeCharge: number
+  taxAmount?: number
+  tollAmount?: number
+  platformFee?: number
   discount: number
+  quotedFare?: number | null
   finalFare: number
+  hasFinalFareBreakdown?: boolean
+  driverEarning?: number
+  platformCommission?: number
   otp: string
   sosState: 'none' | 'raised' | 'acknowledged' | 'resolved'
   timeline: RideTimelineEvent[]
   rawStatus?: string
+  isScheduled?: boolean
+  scheduledFor?: string | null
   ratings?: Array<{
     id: string
     ratedBy: string

@@ -2,12 +2,9 @@ import React from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ChevronRight, Home, ArrowLeft } from 'lucide-react'
 import { cn } from '@/shared/utils'
+import { buildBreadcrumbItems, type BreadcrumbItem } from './breadcrumbs.utils'
 
-export interface BreadcrumbItem {
-  label: string
-  href?: string
-  onClick?: () => void
-}
+export type { BreadcrumbItem }
 
 export interface BreadcrumbProps {
   items?: BreadcrumbItem[]
@@ -15,48 +12,6 @@ export interface BreadcrumbProps {
   backTo?: string
   onBack?: () => void
   minimal?: boolean
-}
-
-const ROUTE_LABELS: Record<string, string> = {
-  riders: 'Customers',
-  'driver-management': 'Driver Management',
-  'vehicle-management': 'Vehicle Management',
-  'geographic-management': 'Geographic Management',
-  'pricing-management': 'Pricing Management',
-  'access-control': 'Access Control',
-  'promotions-management': 'Promotions & Campaigns',
-  'referral-management': 'Referral & Rewards',
-  'financial-operations': 'Financial Operations',
-  'school-mobility': 'School Mobility',
-  'service-zones': 'Service Zones',
-  'surge-zones': 'Surge Zones',
-  'fare-rules': 'Fare Rules',
-  'surge-rules': 'Surge Rules',
-  'cancellation-rules': 'Cancellation Rules',
-  'pricing-history': 'Pricing History',
-  'delivery-history': 'Delivery History',
-  'ride-monitor': 'Ride Monitor',
-  'live-dashboard': 'Live Dashboard',
-  'safety-center': 'Safety Center',
-  'student-registry': 'Student Registry',
-  'route-optimization': 'Route Optimization',
-  'parent-portal': 'Parent Portal',
-  'audit-log': 'Audit Log',
-  'document-controller': 'Document Expiry',
-  'documents': 'Document Expiry',
-}
-
-const formatSegmentLabel = (segment: string): string => {
-  if (ROUTE_LABELS[segment]) {
-    return ROUTE_LABELS[segment]
-  }
-  if (segment.length > 15) {
-    return 'Details'
-  }
-  return segment
-    .split('-')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
 }
 
 export const Breadcrumbs: React.FC<BreadcrumbProps> = ({
@@ -69,18 +24,7 @@ export const Breadcrumbs: React.FC<BreadcrumbProps> = ({
   const navigate = useNavigate()
   const location = useLocation()
 
-  // Generate automatic items if custom items are not provided
-  const pathnames = location.pathname.split('/').filter((x) => x)
-  const defaultItems: BreadcrumbItem[] = [
-    { label: 'Home', href: '/dashboard' },
-    ...pathnames.map((value, index) => {
-      const href = `/${pathnames.slice(0, index + 1).join('/')}`
-      const label = formatSegmentLabel(value)
-      return { label, href }
-    })
-  ]
-
-  const items = customItems || (pathnames.length > 0 ? defaultItems : [])
+  const items = customItems || buildBreadcrumbItems(location.pathname, location.search)
 
   const handleClick = (item: BreadcrumbItem, isLast: boolean) => {
     if (isLast) return
@@ -113,19 +57,26 @@ export const Breadcrumbs: React.FC<BreadcrumbProps> = ({
               {index > 0 && (
                 <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-700 flex-shrink-0" />
               )}
-              <button
-                type="button"
-                onClick={() => handleClick(item, isLast)}
-                disabled={isLast}
-                className={cn(
-                  "text-xs font-semibold select-none bg-transparent border-none p-0 transition-colors duration-150",
-                  isLast
-                    ? "text-[#2B317A] cursor-default font-bold dark:text-primary-foreground"
-                    : "text-slate-400 hover:text-[#2B317A] cursor-pointer"
-                )}
-              >
-                {item.label}
-              </button>
+              {(() => {
+                const interactive = !isLast && Boolean(item.href || item.onClick)
+                return (
+                  <button
+                    type="button"
+                    onClick={() => handleClick(item, isLast)}
+                    disabled={!interactive}
+                    className={cn(
+                      "text-xs font-semibold select-none bg-transparent border-none p-0 transition-colors duration-150",
+                      isLast
+                        ? "text-[#2B317A] cursor-default font-bold dark:text-primary-foreground"
+                        : interactive
+                          ? "text-slate-400 hover:text-[#2B317A] cursor-pointer"
+                          : "text-slate-400 cursor-default"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })()}
             </span>
           )
         })}

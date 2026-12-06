@@ -58,83 +58,75 @@ export const RideStatusDonutChart: React.FC<RideStatusDonutChartProps> = ({
     return <DashboardUnavailableCard title="Status distribution unavailable" />
   }
 
-  // Real backend counts only; total 0 renders the empty state below.
-  const effectiveDist = distribution
-
-  // Donut slices clockwise: Completed (Green) -> Cancelled (Red) -> Ongoing (Purple) -> No Driver Found (Blue)
   const donutSlices: StatusSegment[] = [
     {
       id: 'completed',
       label: 'Completed',
-      count: effectiveDist.completed,
-      pct: effectiveDist.completedPct,
-      color: '#10B981', // Emerald Green matching Image 1
+      count: distribution.completed,
+      pct: distribution.completedPct,
+      color: '#10B981',
     },
     {
       id: 'cancelled',
       label: 'Cancelled',
-      count: effectiveDist.cancelled,
-      pct: effectiveDist.cancelledPct,
-      color: '#EF4444', // Red matching Image 1
+      count: distribution.cancelled,
+      pct: distribution.cancelledPct,
+      color: '#EF4444',
     },
     {
       id: 'ongoing',
       label: 'Ongoing',
-      count: effectiveDist.ongoing,
-      pct: effectiveDist.ongoingPct,
-      color: '#8B5CF6', // Purple matching Image 1
+      count: distribution.ongoing,
+      pct: distribution.ongoingPct,
+      color: '#8B5CF6',
     },
     {
       id: 'noDriversFound',
       label: 'No Driver Found',
-      count: effectiveDist.noDriversFound,
-      pct: effectiveDist.noDriversFoundPct,
-      color: '#3B82F6', // Blue matching Image 1
+      count: distribution.noDriversFound,
+      pct: distribution.noDriversFoundPct,
+      color: '#3B82F6',
     },
   ]
 
-  // Legend items in exact order and dot colors matching Image 1
   const legendItems = [
     {
       id: 'completed',
       label: 'Completed',
-      count: effectiveDist.completed,
-      pct: effectiveDist.completedPct,
+      count: distribution.completed,
+      pct: distribution.completedPct,
       dotColor: '#10B981',
     },
     {
       id: 'cancelled',
       label: 'Cancelled',
-      count: effectiveDist.cancelled,
-      pct: effectiveDist.cancelledPct,
+      count: distribution.cancelled,
+      pct: distribution.cancelledPct,
       dotColor: '#EF4444',
     },
     {
       id: 'noDriversFound',
       label: 'No Driver Found',
-      count: effectiveDist.noDriversFound,
-      pct: effectiveDist.noDriversFoundPct,
-      dotColor: '#3B82F6', // same colour as its donut segment
+      count: distribution.noDriversFound,
+      pct: distribution.noDriversFoundPct,
+      dotColor: '#3B82F6',
     },
     {
       id: 'ongoing',
       label: 'Ongoing',
-      count: effectiveDist.ongoing,
-      pct: effectiveDist.ongoingPct,
-      dotColor: '#8B5CF6', // Purple dot matching Image 1 legend
+      count: distribution.ongoing,
+      pct: distribution.ongoingPct,
+      dotColor: '#8B5CF6',
     },
   ]
 
-  const total = effectiveDist.total
-
-  // SVG Donut geometry matching Image 1 master mockup (lush thick 42px ring)
+  const total = distribution.total
   const size = 196
   const center = size / 2
-  const strokeWidth = 42 // Lush, thick ring matching Image 1
+  const strokeWidth = 42
   const radius = center - strokeWidth / 2
   const circumference = 2 * Math.PI * radius
 
-  // Clean 2px hairline white slits between segments matching Image 1
   const hasMultipleSegments = donutSlices.filter((s) => s.count > 0).length > 1
   const gap = total > 0 && hasMultipleSegments ? 2.0 : 0
   let currentOffset = 0
@@ -154,12 +146,10 @@ export const RideStatusDonutChart: React.FC<RideStatusDonutChartProps> = ({
 
   return (
     <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm flex flex-col justify-between h-full">
-      {/* Header (Matching Card 1 & Card 2 exact font, padding, and dropdown) */}
       <div className="flex items-center justify-between gap-3 pb-1.5">
         <h4 className="text-sm font-bold text-[#0F172A] dark:text-white tracking-tight">
           Ride Status Distribution
         </h4>
-        {/* The backend reports today only (IST); a week/month choice would relabel today's numbers */}
         <span className="shrink-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs">
           Today
         </span>
@@ -170,13 +160,9 @@ export const RideStatusDonutChart: React.FC<RideStatusDonutChartProps> = ({
           <p className="text-xs font-medium">No ride data available</p>
         </div>
       ) : (
-        /* Donut Chart & Legend matching Image 1 target design */
         <div className="flex-1 flex items-center justify-between gap-3 sm:gap-6 pt-2 pb-1">
-          {/* SVG Donut with thick lush ring and hairline white slits */}
           <div className="relative flex items-center justify-center flex-shrink-0">
-            {/* Decorative: the legend beside it states every count and share in text */}
             <svg width={size} height={size} className="transform -rotate-90" aria-hidden="true">
-              {/* Background ring */}
               <circle
                 cx={center}
                 cy={center}
@@ -186,8 +172,6 @@ export const RideStatusDonutChart: React.FC<RideStatusDonutChartProps> = ({
                 strokeWidth={strokeWidth}
                 className="text-slate-100 dark:text-slate-800"
               />
-
-              {/* Data segments */}
               {renderedSegments.map((seg) => (
                 <circle
                   key={seg.id}
@@ -207,7 +191,6 @@ export const RideStatusDonutChart: React.FC<RideStatusDonutChartProps> = ({
               ))}
             </svg>
 
-            {/* Center Total Count matching Image 1 */}
             <div className="absolute flex flex-col items-center justify-center text-center pointer-events-none">
               <span className="text-2xl sm:text-[28px] font-black text-[#0F172A] dark:text-white leading-none tracking-tight">
                 {formatCount(total)}
@@ -218,7 +201,6 @@ export const RideStatusDonutChart: React.FC<RideStatusDonutChartProps> = ({
             </div>
           </div>
 
-          {/* Right Legend matching Image 1 */}
           <div className="flex-1 space-y-3.5 pl-2 sm:pl-3">
             {legendItems.map((item) => (
               <div

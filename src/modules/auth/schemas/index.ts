@@ -1,9 +1,13 @@
 import { z } from 'zod'
-import { emailSchema, passwordSchema, phoneSchema } from '@/shared/schemas'
+import { emailSchema, phoneSchema } from '@/shared/schemas'
 
 export const loginSchema = z.object({
   email: emailSchema,
-  password: passwordSchema,
+  password: z
+    .string()
+    .min(1, 'Password is required')
+    .min(8, 'Password must be at least 8 characters')
+    .max(128, 'Password is too long'),
   rememberMe: z.boolean().optional(),
 })
 

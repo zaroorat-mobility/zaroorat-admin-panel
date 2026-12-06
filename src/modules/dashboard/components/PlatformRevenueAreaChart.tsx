@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { useTranslation } from '@/store/i18n.store'
 import type { PlatformRevenueTrend, AnalyticsRange, DashboardErrorStatus } from '../types'
 import { formatCount, formatInr } from '../utils/formatters'
-import { valueScale } from '../utils/chartScale'
+import { toFiniteChartValue, valueScale } from '../utils/chartScale'
 import {
   ChartSkeleton,
   DashboardErrorCard,
@@ -93,11 +94,12 @@ export const PlatformRevenueAreaChart: React.FC<PlatformRevenueAreaChartProps> =
   onRetry,
 }) => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
+  const { t } = useTranslation()
 
   // Real backend series only (the backend zero-fills every day in the range).
   const displayData = useMemo(() => data ?? [], [data])
 
-  const values = useMemo(() => displayData.map((d) => Number(d.platformRevenue) || 0), [displayData])
+  const values = useMemo(() => displayData.map((d) => toFiniteChartValue(d.platformRevenue)), [displayData])
   const totalRevenue = useMemo(() => values.reduce((sum, v) => sum + v, 0), [values])
 
   // SVG Chart dimensions & layout matching Image 1
@@ -118,7 +120,7 @@ export const PlatformRevenueAreaChart: React.FC<PlatformRevenueAreaChartProps> =
   const points = useMemo(() => {
     return displayData.map((d, i) => {
       const x = paddingLeft + (i / Math.max(displayData.length - 1, 1)) * chartW
-      const val = Number(d.platformRevenue) || 0
+      const val = toFiniteChartValue(d.platformRevenue)
       return { x, y: scale.y(val), data: d }
     })
   }, [displayData, scale, chartW, paddingLeft])
@@ -199,7 +201,7 @@ export const PlatformRevenueAreaChart: React.FC<PlatformRevenueAreaChartProps> =
       {/* Line 1: Title on left, Dropdown on right (Matching Image 1) */}
       <div className="flex items-center justify-between gap-3 pb-1.5">
         <h4 className="text-sm font-bold text-[#0F172A] dark:text-white tracking-tight">
-          Platform Revenue ({range === '7d' ? 'Last 7 Days' : range === '30d' ? 'Last 30 Days' : 'Last 90 Days'})
+          {t('dashboard.platformRevenueTrend')} ({range === '7d' ? t('header.last7Days') : range === '30d' ? t('header.last30Days') : 'Last 90 Days'})
         </h4>
         <div className="relative shrink-0">
           <select
@@ -339,41 +341,51 @@ export const PlatformRevenueAreaChart: React.FC<PlatformRevenueAreaChartProps> =
           {/* Hover tooltip for the real data point under the cursor */}
           {activePoint && (
             <g
-              transform={`translate(${Math.max(48, Math.min(width - 50, activePoint.x))}, ${Math.max(
-                36,
-                activePoint.y - 12,
+              transform={`translate(${Math.max(70, Math.min(width - 72, activePoint.x))}, ${Math.max(
+                50,
+                activePoint.y - 14,
               )})`}
               className="pointer-events-none transition-all duration-150"
             >
               <rect
-                x="-42"
-                y="-36"
-                width="84"
-                height="34"
+                x="-64"
+                y="-52"
+                width="128"
+                height="48"
                 rx="6"
                 fill="#0F172A"
                 className="filter drop-shadow-md"
               />
-              <polygon points="-5,-2 5,-2 0,4" fill="#0F172A" />
+              <polygon points="-5,-4 5,-4 0,2" fill="#0F172A" />
               <text
                 x="0"
-                y="-21"
+                y="-38"
                 textAnchor="middle"
                 fill="#94A3B8"
-                fontSize="9.5"
+                fontSize="9"
                 fontWeight="500"
               >
                 {formatTooltipDate(activePoint.data.dateKey, activePoint.data.date)}
               </text>
               <text
                 x="0"
-                y="-8"
+                y="-24"
+                textAnchor="middle"
+                fill="#E2E8F0"
+                fontSize="9"
+                fontWeight="600"
+              >
+                Comm {formatInr(activePoint.data.rideCommission)} · GST {formatInr(activePoint.data.gstAmount)}
+              </text>
+              <text
+                x="0"
+                y="-11"
                 textAnchor="middle"
                 fill="#FFFFFF"
                 fontSize="11"
                 fontWeight="700"
               >
-                {formatInr(activePoint.data.platformRevenue)}
+                Total {formatInr(activePoint.data.platformRevenue)}
               </text>
             </g>
           )}
@@ -400,13 +412,17 @@ export const PlatformRevenueAreaChart: React.FC<PlatformRevenueAreaChartProps> =
           <thead>
             <tr>
               <th scope="col">Date</th>
-              <th scope="col">Platform revenue</th>
+              <th scope="col">Ride commission</th>
+              <th scope="col">GST</th>
+              <th scope="col">Total (Commission + GST)</th>
             </tr>
           </thead>
           <tbody>
             {displayData.map((d) => (
               <tr key={d.dateKey}>
                 <td>{formatTooltipDate(d.dateKey, d.date)}</td>
+                <td>{formatInr(d.rideCommission)}</td>
+                <td>{formatInr(d.gstAmount)}</td>
                 <td>{formatInr(d.platformRevenue)}</td>
               </tr>
             ))}

@@ -73,6 +73,13 @@ const zeroFinancials: DashboardFinancials = {
   platformRevenueToday: 0,
   platformRevenueYesterday: 0,
   platformRevenueChangePct: 0,
+  rideCommissionToday: 0,
+  rideCommissionYesterday: 0,
+  rideCommissionChangePct: 0,
+  gstAmountToday: 0,
+  gstAmountYesterday: 0,
+  gstAmountChangePct: 0,
+  gstRatePct: null,
   grossRideValueToday: 0,
   grossRideValueYesterday: 0,
   grossRideValueChangePct: 0,
@@ -92,8 +99,7 @@ const zeroRevenueTrend: PlatformRevenueTrend[] = days.map((dateKey) => ({
   dateKey,
   platformRevenue: 0,
   rideCommission: 0,
-  subscriptionRevenue: 0,
-  platformFees: 0,
+  gstAmount: 0,
 }))
 
 const zeroGrossTrend: GrossRideValueTrend[] = days.map((dateKey) => ({
@@ -172,13 +178,28 @@ describe('Dashboard data integrity: zero stays zero, never demo data', () => {
 
   it('TEST 2: grossRideValueToday = 0 shows ₹ 0, not ₹28,45,320', () => {
     const out = text(createElement(FinancialKpis, { financials: zeroFinancials }))
-    assert.equal(out.match(/₹ 0/g)?.length, 3, out)
+    assert.equal(out.match(/₹ 0/g)?.length, 6, out)
     assertNoneOf(out, DEMO_FINANCIALS)
   })
 
-  it('a subscription-only day (GRV 0, revenue > 0) shows the real revenue, not demo cards', () => {
-    const out = text(createElement(FinancialKpis, { financials: { ...zeroFinancials, platformRevenueToday: 199 } }))
-    assert.ok(out.includes('₹ 199'))
+  it('displays ride commission, dynamic GST %, and total without subscription or platform fees', () => {
+    const out = text(
+      createElement(FinancialKpis, {
+        financials: {
+          ...zeroFinancials,
+          rideCommissionToday: 150,
+          gstAmountToday: 9,
+          gstRatePct: 6,
+          platformRevenueToday: 159,
+        },
+      }),
+    )
+    assert.ok(out.includes('₹ 150'), out)
+    assert.ok(out.includes('GST (6%)'), out)
+    assert.ok(out.includes('₹ 9'), out)
+    assert.ok(out.includes('₹ 159'), out)
+    assert.ok(!out.toLowerCase().includes('subscription'), out)
+    assert.ok(!out.toLowerCase().includes('platform fee'), out)
     assertNoneOf(out, DEMO_FINANCIALS)
   })
 
@@ -388,7 +409,7 @@ describe('Dashboard data integrity: no invented labels', () => {
   it('activity titles are shown exactly as the backend sends them', () => {
     const activity: DashboardActivity = {
       id: 'log-1',
-      type: 'SYSTEM_ALERT',
+      type: 'ADMIN_ACTION',
       title: 'Admin Action: CREATE',
       description: 'Application Manually Created by Admin',
       timestamp: '2026-09-29T06:00:00.000Z',

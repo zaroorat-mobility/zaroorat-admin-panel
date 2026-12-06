@@ -76,41 +76,45 @@ export const DriverRatingsReviewsTab: React.FC<DriverRatingsReviewsTabProps> = (
   const [acknowledgedIds, setAcknowledgedIds] = useState<Record<string, boolean>>({})
   const [flaggedIds, setFlaggedIds] = useState<Record<string, boolean>>({})
 
-  const totalRides = (driver.totalTrips != null && driver.totalTrips > 0) ? driver.totalTrips : 320
-  const driverRatingNum = driver.ratingAvg != null ? Number(driver.ratingAvg) : 4.8
-  const driverRatingStr = driverRatingNum.toFixed(1)
+  const reviewsList = driver.recentReviews ?? []
+  const driverRatingNum =
+    driver.ratingAvg != null && Number(driver.ratingAvg) > 0 ? Number(driver.ratingAvg) : 0
+  const driverRatingStr = driverRatingNum > 0 ? driverRatingNum.toFixed(1) : '—'
 
-  // ── Star Breakdown Calculation ─────────────────────────────────────────────
+  // ── Star Breakdown Calculation (Strictly from Real Breakdown / Reviews) ────
   const breakdownCounts = useMemo(() => {
-    if (totalRides === 0) {
-      return { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0, total: 0 }
-    }
     if (driver.ratingsBreakdown) {
       const b = driver.ratingsBreakdown
-      const five = b[5] ?? Math.round(totalRides * 0.82)
-      const four = b[4] ?? Math.round(totalRides * 0.13)
-      const three = b[3] ?? Math.round(totalRides * 0.04)
-      const two = b[2] ?? Math.round(totalRides * 0.01)
-      const one = b[1] ?? Math.max(0, totalRides - five - four - three - two)
-      return { 5: five, 4: four, 3: three, 2: two, 1: one, total: totalRides }
+      const counts = {
+        5: b[5] ?? 0,
+        4: b[4] ?? 0,
+        3: b[3] ?? 0,
+        2: b[2] ?? 0,
+        1: b[1] ?? 0,
+      }
+      const total = counts[5] + counts[4] + counts[3] + counts[2] + counts[1]
+      return { ...counts, total }
     }
-    const five = Math.round(totalRides * 0.85)
-    const four = Math.round(totalRides * 0.11)
-    const three = Math.round(totalRides * 0.03)
-    const two = Math.round(totalRides * 0.01)
-    const one = Math.max(0, totalRides - five - four - three - two)
-    return { 5: five, 4: four, 3: three, 2: two, 1: one, total: totalRides }
-  }, [driver.ratingsBreakdown, totalRides])
+    if (reviewsList.length > 0) {
+      const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
+      reviewsList.forEach((r) => {
+        const clamped = Math.min(5, Math.max(1, Math.round(r.score))) as 1 | 2 | 3 | 4 | 5
+        counts[clamped] += 1
+      })
+      return { ...counts, total: reviewsList.length }
+    }
+    return { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0, total: 0 }
+  }, [driver.ratingsBreakdown, reviewsList])
 
   // Positive rate & critical rate
   const positiveRatePct = useMemo(() => {
-    if (breakdownCounts.total === 0) return '0%'
+    if (breakdownCounts.total === 0) return '—'
     const pos = breakdownCounts[5] + breakdownCounts[4]
     return `${Math.round((pos / breakdownCounts.total) * 100)}%`
   }, [breakdownCounts])
 
   const criticalRatePct = useMemo(() => {
-    if (breakdownCounts.total === 0) return '0%'
+    if (breakdownCounts.total === 0) return '—'
     const crit = breakdownCounts[1] + breakdownCounts[2]
     return `${Math.round((crit / breakdownCounts.total) * 100)}%`
   }, [breakdownCounts])
@@ -126,257 +130,54 @@ export const DriverRatingsReviewsTab: React.FC<DriverRatingsReviewsTabProps> = (
       }
     }
     return {
-      behaviour: '4.9',
-      driving: '4.8',
-      punctuality: '4.7',
-      cleanliness: '4.9',
+      behaviour: '—',
+      driving: '—',
+      punctuality: '—',
+      cleanliness: '—',
     }
   }, [driver.categoryScores])
 
-  // ── Reviews List Construction ──────────────────────────────────────────────
+  // ── Reviews List Construction (No Sample Placeholder Reviews) ───────────────
   const allReviews: ReviewRecord[] = useMemo(() => {
-    const city = driver.city || 'Srinagar'
+    if (reviewsList.length === 0) return []
 
-    // If driver has recentReviews from API/prop
-    if (driver.recentReviews && driver.recentReviews.length > 0) {
-      return driver.recentReviews.map((r, index) => {
-        const itemDate = new Date(r.date)
-        const dateFormatted = isNaN(itemDate.getTime())
-          ? r.date
-          : itemDate.toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })
+    return reviewsList.map((r, index) => {
+      const extra = r as any
+      const itemDate = new Date(r.date)
+      const dateFormatted = isNaN(itemDate.getTime())
+        ? r.date
+        : itemDate.toLocaleDateString('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
 
-        const sentiment: 'positive' | 'neutral' | 'critical' =
-          r.score >= 4 ? 'positive' : r.score === 3 ? 'neutral' : 'critical'
+      const sentiment: 'positive' | 'neutral' | 'critical' =
+        r.score >= 4 ? 'positive' : r.score === 3 ? 'neutral' : 'critical'
 
-        return {
-          id: r.id || `rev-${index + 1}`,
-          sequenceNumber: index + 1,
-          date: r.date,
-          dateTimeFormatted: dateFormatted,
-          riderName: r.riderName || 'Verified Rider',
-          riderPhone: '+91 94190 •••••',
-          rideId: `RID_${123456 - index}`,
-          service: index % 2 === 0 ? 'Cab' : 'Auto',
-          pickupLocation: index % 2 === 0 ? `Rajbagh, ${city}` : `Karan Nagar, ${city}`,
-          dropLocation: index % 2 === 0 ? `Lal Chowk, ${city}` : `Hazratbal, ${city}`,
-          score: r.score,
-          comment: r.comment || 'Polite driver, smooth ride and on-time pickup.',
-          categoryScores: {
-            behaviour: r.score,
-            driving: Math.min(5, Math.max(3, r.score)),
-            punctuality: r.score,
-            cleanliness: r.score,
-          },
-          fare: index % 2 === 0 ? '₹240.00' : '₹140.00',
-          distanceKm: index % 2 === 0 ? 5.2 : 3.8,
-          durationMin: index % 2 === 0 ? 18 : 14,
-          sentiment,
-        }
-      })
-    }
-
-    // Default driver reviews matching active profile trips
-    const sampleList: ReviewRecord[] = [
-      {
-        id: 'rev-1',
-        sequenceNumber: 1,
-        date: '2026-10-10T09:30:00Z',
-        dateTimeFormatted: '10 Oct 2026, 09:30 AM',
-        riderName: 'Aamir Farooq',
-        riderPhone: '+91 94190 12345',
-        rideId: 'RID_123456',
-        service: 'Cab',
-        pickupLocation: `Rajbagh, ${city}`,
-        dropLocation: `Lal Chowk, ${city}`,
-        score: 5,
-        comment: 'Very professional and polite. AC was cooling well, vehicle was spotless.',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 5 },
-        fare: '₹240.00',
-        distanceKm: 5.2,
-        durationMin: 18,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-2',
-        sequenceNumber: 2,
-        date: '2026-10-09T18:55:00Z',
-        dateTimeFormatted: '9 Oct 2026, 06:55 PM',
-        riderName: 'Ishfaq Ahmad',
-        riderPhone: '+91 97970 88214',
-        rideId: 'RID_123455',
-        service: 'Auto',
-        pickupLocation: `Gulmarg Road, ${city}`,
-        dropLocation: `Sonwar Bagh, ${city}`,
-        score: 5,
-        comment: 'Reached pickup spot right on time despite traffic. Very smooth driving.',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 4 },
-        fare: '₹140.00',
-        distanceKm: 3.8,
-        durationMin: 14,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-3',
-        sequenceNumber: 3,
-        date: '2026-10-09T13:35:00Z',
-        dateTimeFormatted: '9 Oct 2026, 01:35 PM',
-        riderName: 'Zubair Shah',
-        riderPhone: '+91 90180 55123',
-        rideId: 'RID_123454',
-        service: 'Bike',
-        pickupLocation: `Bemina, ${city}`,
-        dropLocation: `Hazratbal, ${city}`,
-        score: 4,
-        comment: 'Helped with luggage and wore helmet safely. Good experience overall.',
-        categoryScores: { behaviour: 5, driving: 4, punctuality: 4, cleanliness: 4 },
-        fare: '₹95.00',
-        distanceKm: 4.1,
-        durationMin: 12,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-4',
-        sequenceNumber: 4,
-        date: '2026-10-08T08:35:00Z',
-        dateTimeFormatted: '8 Oct 2026, 08:35 AM',
-        riderName: 'Bashir Ahmad Reshi',
-        riderPhone: '+91 94191 77312',
-        rideId: 'RID_123452',
-        service: 'Auto',
-        pickupLocation: `Karan Nagar, ${city}`,
-        dropLocation: `Soura, ${city}`,
-        score: 5,
-        comment: 'Top notch service! Friendly greeting and knew all the quickest shortcuts.',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 5 },
-        fare: '₹180.00',
-        distanceKm: 6.7,
-        durationMin: 22,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-5',
-        sequenceNumber: 5,
-        date: '2026-10-07T17:15:00Z',
-        dateTimeFormatted: '7 Oct 2026, 05:15 PM',
-        riderName: 'Mehvish Qadir',
-        riderPhone: '+91 99065 99124',
-        rideId: 'RID_123450',
-        service: 'Cab',
-        pickupLocation: `TRC Ground, ${city}`,
-        dropLocation: `Sanat Nagar, ${city}`,
-        score: 5,
-        comment: 'Felt very safe as a solo woman commuter. Music volume was gentle.',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 5 },
-        fare: '₹210.00',
-        distanceKm: 4.8,
-        durationMin: 16,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-6',
-        sequenceNumber: 6,
-        date: '2026-10-06T12:40:00Z',
-        dateTimeFormatted: '6 Oct 2026, 12:40 PM',
-        riderName: 'Ovais Dar',
-        riderPhone: '+91 94194 00192',
-        rideId: 'RID_123448',
-        service: 'Cab',
-        pickupLocation: `Hyderpora, ${city}`,
-        dropLocation: `Jawahar Nagar, ${city}`,
-        score: 4,
-        comment: 'Clean cab and polite behaviour. Slightly delayed due to bridge congestion.',
-        categoryScores: { behaviour: 4, driving: 5, punctuality: 3, cleanliness: 5 },
-        fare: '₹190.00',
-        distanceKm: 3.9,
-        durationMin: 15,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-7',
-        sequenceNumber: 7,
-        date: '2026-10-05T19:10:00Z',
-        dateTimeFormatted: '5 Oct 2026, 07:10 PM',
-        riderName: 'Suhail Mir',
-        riderPhone: '+91 97972 33418',
-        rideId: 'RID_123445',
-        service: 'Auto',
-        pickupLocation: `Dal Gate, ${city}`,
-        dropLocation: `Nowhatta, ${city}`,
-        score: 5,
-        comment: 'Very honest brother, returned my sunglasses which I forgot on back seat!',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 5 },
-        fare: '₹120.00',
-        distanceKm: 3.1,
-        durationMin: 11,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-8',
-        sequenceNumber: 8,
-        date: '2026-10-04T11:05:00Z',
-        dateTimeFormatted: '4 Oct 2026, 11:05 AM',
-        riderName: 'Dr. Tariq Parvez',
-        riderPhone: '+91 94190 66521',
-        rideId: 'RID_123440',
-        service: 'Cab',
-        pickupLocation: `SMHS Hospital, ${city}`,
-        dropLocation: `Airport, ${city}`,
-        score: 5,
-        comment: 'Courteous driving without honking. Helped me reach airport well before check-in.',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 5 },
-        fare: '₹380.00',
-        distanceKm: 11.2,
-        durationMin: 28,
-        sentiment: 'positive',
-      },
-      {
-        id: 'rev-9',
-        sequenceNumber: 9,
-        date: '2026-10-03T16:20:00Z',
-        dateTimeFormatted: '3 Oct 2026, 04:20 PM',
-        riderName: 'Bilal Khan',
-        riderPhone: '+91 96228 11490',
-        rideId: 'RID_123435',
-        service: 'Bike',
-        pickupLocation: `Kashmir University, ${city}`,
-        dropLocation: `Lal Chowk, ${city}`,
-        score: 3,
-        comment: 'Ride was fine but had trouble locating the university gate entrance.',
-        categoryScores: { behaviour: 4, driving: 4, punctuality: 3, cleanliness: 4 },
-        fare: '₹85.00',
-        distanceKm: 5.0,
-        durationMin: 15,
-        sentiment: 'neutral',
-      },
-      {
-        id: 'rev-10',
-        sequenceNumber: 10,
-        date: '2026-10-02T14:45:00Z',
-        dateTimeFormatted: '2 Oct 2026, 02:45 PM',
-        riderName: 'Nida Wani',
-        riderPhone: '+91 94199 55432',
-        rideId: 'RID_123430',
-        service: 'Cab',
-        pickupLocation: `Baghat, ${city}`,
-        dropLocation: `Boulevard Road, ${city}`,
-        score: 5,
-        comment: 'Very neat seats and fresh fragrance inside the car. Highly recommended.',
-        categoryScores: { behaviour: 5, driving: 5, punctuality: 5, cleanliness: 5 },
-        fare: '₹260.00',
-        distanceKm: 6.4,
-        durationMin: 19,
-        sentiment: 'positive',
-      },
-    ]
-
-    return sampleList
-  }, [driver.city, driver.recentReviews])
+      return {
+        id: r.id || `rev-${index + 1}`,
+        sequenceNumber: index + 1,
+        date: r.date,
+        dateTimeFormatted: dateFormatted,
+        riderName: r.riderName || 'Verified Rider',
+        riderPhone: extra.riderPhone || '—',
+        rideId: extra.rideId || r.id || '—',
+        service: extra.service || 'Cab',
+        pickupLocation: extra.pickupLocation || '—',
+        dropLocation: extra.dropLocation || '—',
+        score: r.score,
+        comment: r.comment || '—',
+        categoryScores: extra.categoryScores,
+        fare: extra.fare || '—',
+        distanceKm: extra.distanceKm,
+        durationMin: extra.durationMin,
+        sentiment,
+      }
+    })
+  }, [reviewsList])
 
   // ── Filtered & Sorted Reviews ──────────────────────────────────────────────
   const filteredReviews = useMemo(() => {
@@ -862,7 +663,9 @@ export const DriverRatingsReviewsTab: React.FC<DriverRatingsReviewsTabProps> = (
             {paginatedReviews.length === 0 ? (
               <tr>
                 <CardTd colSpan={9} className="text-center py-12 text-slate-400 text-xs">
-                  No reviews found matching your search or filter.
+                  {allReviews.length === 0
+                    ? 'No passenger reviews recorded yet.'
+                    : 'No reviews found matching your search or filter.'}
                 </CardTd>
               </tr>
             ) : (

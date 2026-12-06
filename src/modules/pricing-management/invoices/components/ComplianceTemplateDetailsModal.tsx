@@ -7,7 +7,9 @@ import {
   Calendar,
   Hash,
   CheckCircle2,
+  ToggleLeft,
   ToggleRight,
+  Trash2,
 } from 'lucide-react'
 import type { ComplianceTemplateDto } from '../../api/fiscal.api'
 import { DOCUMENT_TYPE_LABELS } from './FiscalDocumentDetailsModal'
@@ -21,9 +23,15 @@ import {
 interface ComplianceTemplateDetailsModalProps {
   template: ComplianceTemplateDto | null
   canWrite: boolean
+  approvingPreview?: boolean
   activating?: boolean
+  deactivating?: boolean
+  deleting?: boolean
   onClose: () => void
+  onApprovePreview?: (template: ComplianceTemplateDto) => void
   onActivate?: (template: ComplianceTemplateDto) => void
+  onDeactivate?: (template: ComplianceTemplateDto) => void
+  onDelete?: (template: ComplianceTemplateDto) => void
 }
 
 function formatDateTime(iso?: string | null): string {
@@ -42,9 +50,15 @@ function formatDateTime(iso?: string | null): string {
 export const ComplianceTemplateDetailsModal: React.FC<ComplianceTemplateDetailsModalProps> = ({
   template,
   canWrite,
+  approvingPreview = false,
   activating = false,
+  deactivating = false,
+  deleting = false,
   onClose,
+  onApprovePreview,
   onActivate,
+  onDeactivate,
+  onDelete,
 }) => {
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>('rendered')
 
@@ -70,7 +84,11 @@ export const ComplianceTemplateDetailsModal: React.FC<ComplianceTemplateDetailsM
 
   const statusBadge = template.isActive
     ? { label: 'Active', tone: 'emerald' as const }
-    : { label: 'Inactive', tone: 'slate' as const }
+    : template.previewApproved
+      ? { label: 'Preview Approved', tone: 'blue' as const }
+      : { label: 'Pending Preview Approval', tone: 'amber' as const }
+
+  const busy = approvingPreview || activating || deactivating || deleting
 
   return (
     <PricingDetailsModal
@@ -81,16 +99,53 @@ export const ComplianceTemplateDetailsModal: React.FC<ComplianceTemplateDetailsM
       subtitle={`${DOCUMENT_TYPE_LABELS[template.documentType]} · Versioned invoice template stored in PostgreSQL.`}
       statusBadges={[statusBadge]}
       footerActions={
-        canWrite && !template.isActive && onActivate ? (
-          <button
-            type="button"
-            disabled={activating}
-            onClick={() => onActivate(template)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-60"
-          >
-            <ToggleRight className="w-4 h-4" />
-            <span>{activating ? 'Activating…' : 'Activate Now'}</span>
-          </button>
+        canWrite ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            {!template.isActive && onDelete && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onDelete(template)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 hover:bg-rose-100 text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{deleting ? 'Deleting…' : 'Delete'}</span>
+              </button>
+            )}
+            {!template.previewApproved && onApprovePreview && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onApprovePreview(template)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#1F2B6D] hover:bg-[#182258] text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{approvingPreview ? 'Approving…' : 'Approve Preview'}</span>
+              </button>
+            )}
+            {template.previewApproved && !template.isActive && onActivate && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onActivate(template)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-60"
+              >
+                <ToggleRight className="w-4 h-4" />
+                <span>{activating ? 'Activating…' : 'Activate Now'}</span>
+              </button>
+            )}
+            {template.isActive && onDeactivate && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onDeactivate(template)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-60"
+              >
+                <ToggleLeft className="w-4 h-4" />
+                <span>{deactivating ? 'Deactivating…' : 'Deactivate'}</span>
+              </button>
+            )}
+          </div>
         ) : undefined
       }
     >

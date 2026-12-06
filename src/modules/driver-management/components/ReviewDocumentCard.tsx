@@ -1,6 +1,7 @@
 import React from 'react'
 import { Check, CheckCircle2, Clock, RefreshCw, X, Eye, ArrowRight, Image as ImageIcon } from 'lucide-react'
 import { FileImage } from '@/shared/components/FileImage'
+import { isPdfUrl } from '@/shared/utils/file-ref'
 
 export interface ReviewDocumentCardProps {
   id: string
@@ -8,6 +9,9 @@ export interface ReviewDocumentCardProps {
   number?: string
   status: string
   image?: string
+  isPdf?: boolean
+  hasBack?: boolean
+  twoSided?: boolean
   expiryDate?: string
   isExpired?: boolean
   uploaded?: string
@@ -21,6 +25,9 @@ export const ReviewDocumentCard: React.FC<ReviewDocumentCardProps> = ({
   number,
   status,
   image,
+  isPdf = false,
+  hasBack = false,
+  twoSided = false,
   expiryDate,
   isExpired = false,
   uploaded,
@@ -28,6 +35,14 @@ export const ReviewDocumentCard: React.FC<ReviewDocumentCardProps> = ({
   onClick,
   className = '',
 }) => {
+  const docIsPdf = Boolean(isPdf || isPdfUrl(image))
+  const formatBadge = docIsPdf
+    ? 'PDF'
+    : twoSided || hasBack
+      ? hasBack
+        ? '2 Sides'
+        : 'Front Only'
+      : null
   const isVerified = status === 'Verified' || status === 'approved'
   const isPending = status === 'Pending Review' || status === 'pending'
   const isReupload = status === 'Re-upload Required' || status === 'reupload_requested'
@@ -109,6 +124,21 @@ export const ReviewDocumentCard: React.FC<ReviewDocumentCardProps> = ({
             className="w-full h-full object-cover"
             fallback={<ImageIcon className="w-8 h-8 text-slate-300 dark:text-slate-600" />}
           />
+        </div>
+        <div className="absolute top-3 left-3 flex items-center gap-1">
+          {formatBadge && (
+            <span
+              className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shadow-xs uppercase tracking-wide ${
+                docIsPdf
+                  ? 'bg-rose-600/90 text-white'
+                  : formatBadge === '2 Sides'
+                    ? 'bg-[#1F2B6D]/90 text-white'
+                    : 'bg-amber-600/90 text-white'
+              }`}
+            >
+              {formatBadge}
+            </span>
+          )}
         </div>
         <div className="absolute top-3 right-3">
           <div className="w-6 h-6 rounded-full bg-white dark:bg-slate-800 shadow-sm flex items-center justify-center border border-slate-100 dark:border-slate-700">

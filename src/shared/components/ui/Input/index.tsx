@@ -17,9 +17,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider"
+            className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 uppercase tracking-wider"
           >
-            {label} {props.required && <span className="text-red-500 ml-0.5">*</span>}
+            {label} {props.required && <span className="text-rose-500 ml-0.5">*</span>}
           </label>
         )}
         <div className="relative flex items-center">
@@ -28,12 +28,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             type={type}
             ref={ref}
             className={cn(
-              "flex h-9 w-full rounded-lg border border-input bg-white px-3 py-1 text-sm text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-900",
+              'flex h-10 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 shadow-2xs transition-all placeholder:text-slate-400 placeholder:font-normal focus:border-[#1F2B6D] dark:focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/15 disabled:cursor-not-allowed disabled:opacity-50',
               rightElement ? 'pr-10' : '',
               error
-                ? 'border-destructive focus:border-destructive focus:ring-destructive/10'
+                ? 'border-destructive focus:border-destructive focus:ring-destructive/15'
                 : '',
-              className
+              className,
             )}
             {...props}
           />

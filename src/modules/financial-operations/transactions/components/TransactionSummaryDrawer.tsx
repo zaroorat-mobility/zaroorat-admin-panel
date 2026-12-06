@@ -1,10 +1,16 @@
 import React from 'react'
+import { FileText, ArrowRight, DollarSign, Activity } from 'lucide-react'
 import type { Transaction } from '../types'
 import { Drawer } from '@/shared/components/ui/Drawer'
-import { Button } from '@/shared/components/ui/Button'
+import {
+  FinanceSpecList,
+  FinanceSpecRow,
+  FINANCE_OUTLINE_BTN_CLASS,
+  FINANCE_PRIMARY_BTN_CLASS,
+  formatStatusLabel,
+} from '@/modules/financial-operations/components'
 import { TransactionStatusBadge } from './TransactionStatusBadge'
 import { PaymentMethodBadge } from './PaymentMethodBadge'
-import { FileText, ArrowRight, DollarSign, Activity } from 'lucide-react'
 
 interface Props {
   isOpen: boolean
@@ -17,7 +23,7 @@ export const TransactionSummaryDrawer: React.FC<Props> = ({
   isOpen,
   onClose,
   txn,
-  onViewDetails
+  onViewDetails,
 }) => {
   if (!txn) return null
 
@@ -28,91 +34,138 @@ export const TransactionSummaryDrawer: React.FC<Props> = ({
       title={`Transaction: ${txn.transactionId}`}
       size="sm"
       footer={
-        <div className="flex gap-2 w-full justify-end">
-          <Button variant="ghost" onClick={onClose} className="text-xs h-8">
+        <div className="flex items-center justify-end gap-2.5 w-full">
+          <button type="button" onClick={onClose} className={FINANCE_OUTLINE_BTN_CLASS}>
             Dismiss
-          </Button>
-          <Button
+          </button>
+          <button
+            type="button"
             onClick={() => onViewDetails(txn.id)}
-            className="bg-primary text-white text-xs h-8 flex items-center gap-1.5"
+            className={FINANCE_PRIMARY_BTN_CLASS}
           >
-            Investigate Ledger <ArrowRight className="h-3.5 w-3.5" />
-          </Button>
+            <span>Investigate Ledger</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       }
     >
       <div className="space-y-5 text-xs text-left">
         {/* Status Strip */}
-        <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/40 p-3 rounded-lg border border-border">
-          <span className="text-slate-455 font-bold uppercase">Status</span>
+        <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/50 px-4 py-3 rounded-xl border border-slate-200/80 dark:border-slate-800">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Status
+          </span>
           <TransactionStatusBadge status={txn.status} />
         </div>
 
-        {/* Ledger Details */}
-        <div className="space-y-3">
-          <h4 className="font-black text-slate-455 uppercase tracking-wider text-[10px] flex items-center gap-1">
-            <FileText className="h-3.5 w-3.5 text-primary" /> Core Meta Details
+        {/* Core Meta Details */}
+        <div className="space-y-2.5">
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#1F2B6D] dark:text-slate-300 flex items-center gap-1.5 px-1">
+            <FileText className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Core Meta Details</span>
           </h4>
-          <div className="space-y-2.5 border-t border-border pt-2.5 font-medium">
-            {[
-              { label: 'Transaction Type', value: txn.type.replace(/_/g, ' ').toUpperCase() },
-              { label: 'Source Origin', value: txn.source.replace(/_/g, ' ').toUpperCase() },
-              { label: 'Linked Document ID', value: txn.entityId },
-              { label: 'Gateway Reference', value: txn.gatewayReference || 'None' },
-              { label: 'Payment Method', value: <PaymentMethodBadge method={txn.paymentMethod} /> },
-              { label: 'Rider ID', value: txn.riderId || 'None' },
-              { label: 'Driver ID', value: txn.driverId || 'None' }
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between items-center">
-                <span className="text-slate-500">{label}:</span>
-                <span className="text-slate-800 dark:text-white font-mono">{value}</span>
-              </div>
-            ))}
-          </div>
+          <FinanceSpecList>
+            <FinanceSpecRow
+              label="Transaction Type"
+              value={formatStatusLabel(txn.type)}
+            />
+            <FinanceSpecRow
+              label="Source Origin"
+              value={formatStatusLabel(txn.source)}
+            />
+            <FinanceSpecRow
+              label="Linked Document ID"
+              value={txn.entityId}
+              valueClassName="font-mono"
+            />
+            <FinanceSpecRow
+              label="Gateway Reference"
+              value={txn.gatewayReference || 'None'}
+              valueClassName="font-mono"
+            />
+            <FinanceSpecRow
+              label="Payment Method"
+              value={<PaymentMethodBadge method={txn.paymentMethod} />}
+            />
+            {txn.accountHolderName && (
+              <FinanceSpecRow label="Account Holder" value={txn.accountHolderName} />
+            )}
+            <FinanceSpecRow
+              label="Driver ID"
+              value={txn.driverCode || txn.driverId || 'None'}
+              valueClassName="font-mono"
+            />
+            {txn.rideId && (
+              <FinanceSpecRow
+                label="Rider ID"
+                value={txn.riderId || 'None'}
+                valueClassName="font-mono"
+              />
+            )}
+          </FinanceSpecList>
         </div>
 
         {/* Financial Reconciliation Summary */}
-        <div className="space-y-3">
-          <h4 className="font-black text-slate-455 uppercase tracking-wider text-[10px] flex items-center gap-1">
-            <DollarSign className="h-3.5 w-3.5 text-emerald-500" /> Reconciliation
+        <div className="space-y-2.5">
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#1F2B6D] dark:text-slate-300 flex items-center gap-1.5 px-1">
+            <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Reconciliation</span>
           </h4>
-          <div className="space-y-2.5 border-t border-border pt-2.5 font-medium">
-            {[
-              { label: 'Ride Fare', value: `₹${txn.rideFare.toFixed(2)}` },
-              { label: 'Amount Captured', value: `₹${txn.amountCaptured.toFixed(2)}` },
-              { label: 'Refund Impact', value: `-₹${txn.refundAmount.toFixed(2)}` },
-              { label: 'Settlement Impact', value: `₹${txn.settlementImpact.toFixed(2)}` }
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between items-center">
-                <span className="text-slate-500">{label}:</span>
-                <span className="text-slate-800 dark:text-white font-mono">{value}</span>
-              </div>
-            ))}
-            <div className="flex justify-between items-center pt-2 border-t border-dashed border-border font-bold">
-              <span className="text-slate-800 dark:text-white">Variance Charge Difference:</span>
-              <span className={`font-mono ${txn.variance !== 0 ? 'text-rose-600 font-bold' : 'text-slate-600 dark:text-slate-300'}`}>
-                ₹{txn.variance.toFixed(2)}
-              </span>
-            </div>
-          </div>
+          <FinanceSpecList>
+            <FinanceSpecRow
+              label={txn.rideId ? 'Ride Fare' : 'Order Amount'}
+              value={`₹${(txn.rideId ? txn.rideFare : txn.amountCharged).toFixed(2)}`}
+              valueClassName="font-mono"
+            />
+            <FinanceSpecRow
+              label="Amount Captured"
+              value={`₹${txn.amountCaptured.toFixed(2)}`}
+              valueClassName="font-mono"
+            />
+            <FinanceSpecRow
+              label="Refund Impact"
+              value={`-₹${txn.refundAmount.toFixed(2)}`}
+              valueClassName="font-mono text-rose-600 dark:text-rose-400"
+            />
+            {txn.rideId && (
+              <FinanceSpecRow
+                label="Settlement Impact"
+                value={`₹${txn.settlementImpact.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+            )}
+            <FinanceSpecRow
+              highlight={txn.variance !== 0}
+              label="Variance Charge Difference"
+              value={`₹${txn.variance.toFixed(2)}`}
+              valueClassName={
+                txn.variance !== 0
+                  ? 'font-mono text-rose-600 dark:text-rose-400'
+                  : 'font-mono text-slate-600 dark:text-slate-300'
+              }
+            />
+          </FinanceSpecList>
         </div>
 
-        {/* Audit Stats */}
-        {txn.gatewayResponseTimeMs && (
-          <div className="space-y-3">
-            <h4 className="font-black text-slate-455 uppercase tracking-wider text-[10px] flex items-center gap-1">
-              <Activity className="h-3.5 w-3.5 text-indigo-500" /> Gateway Stats
+        {/* Gateway Stats */}
+        {txn.gatewayResponseTimeMs !== undefined && (
+          <div className="space-y-2.5">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#1F2B6D] dark:text-slate-300 flex items-center gap-1.5 px-1">
+              <Activity className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>Gateway Stats</span>
             </h4>
-            <div className="space-y-2.5 border-t border-border pt-2.5 font-medium">
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500">Gateway Response Time:</span>
-                <span className="text-slate-800 dark:text-white font-mono">{(txn.gatewayResponseTimeMs / 1000).toFixed(2)}s</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500">Retry Attempts:</span>
-                <span className="text-slate-850 dark:text-white font-mono">{txn.retryAttempts} attempts</span>
-              </div>
-            </div>
+            <FinanceSpecList>
+              <FinanceSpecRow
+                label="Gateway Response Time"
+                value={`${(txn.gatewayResponseTimeMs / 1000).toFixed(2)}s`}
+                valueClassName="font-mono"
+              />
+              <FinanceSpecRow
+                label="Retry Attempts"
+                value={`${txn.retryAttempts} attempts`}
+                valueClassName="font-mono"
+              />
+            </FinanceSpecList>
           </div>
         )}
       </div>
