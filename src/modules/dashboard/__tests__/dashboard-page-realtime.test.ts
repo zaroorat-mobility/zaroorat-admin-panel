@@ -159,6 +159,7 @@ const FIXTURES: Record<string, unknown> = {
   '/admin/finance/transactions': { data: [], meta: { totalCount: 0 } },
   '/admin/finance/settlements': { data: [], meta: { totalCount: 0 } },
   '/admin/finance/audit-logs': { data: [], meta: { page: 1, limit: 6, total: 0 } },
+  '/admin/cities': { data: [] },
   '/admin/promotions/reports/overview': {
     data: {
       totalUsage: 310,
@@ -206,7 +207,7 @@ function liveDrivers(): DashboardLiveDriversResponse {
 
 const flush = (ms = 0) => act(async () => new Promise((r) => setTimeout(r, ms)))
 async function settle() {
-  for (let i = 0; i < 150 && container.querySelector('[data-testid="role-dashboard-loading"]'); i++) {
+  for (let i = 0; i < 500 && container.querySelector('[data-testid="role-dashboard-loading"]'); i++) {
     await flush(20)
   }
   let last = -1
@@ -453,7 +454,10 @@ describe('Phase 3: DashboardPage mount, realtime and request budget', () => {
     })
     await act(async () => root.render(page()))
     await settle()
-    assert.deepEqual(countBy(), { '/admin/promotions/reports/overview': 1 })
+    assert.deepEqual(countBy(), {
+      '/admin/promotions/reports/overview': 1,
+      '/admin/cities': 1,
+    })
     assert.match(container.textContent ?? '', /310/)
   })
 

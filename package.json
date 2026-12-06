@@ -21,7 +21,7 @@
     "preview": "vite preview",
     "type-check": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json",
     "type-check:test": "tsc -p tsconfig.test.json",
-    "test": "npx tsx --tsconfig tsconfig.test.json --import ./scripts/test-assets.mjs --test --test-force-exit src/**/*.test.ts",
+    "test": "node ./scripts/run-tests.mjs",
     "prepare": "husky"
   },
   "lint-staged": {
