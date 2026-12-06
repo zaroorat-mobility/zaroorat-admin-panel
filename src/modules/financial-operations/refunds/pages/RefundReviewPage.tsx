@@ -160,8 +160,11 @@ export const RefundReviewPage: React.FC = () => {
 
           <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl space-y-1.5 text-slate-600 dark:text-slate-300">
             <p>
-              <strong className="text-[#1F2B6D] dark:text-white">Rider / Passenger:</strong>{' '}
-              {request.riderName}
+              <strong className="text-[#1F2B6D] dark:text-white">
+                {request.rideId ? 'Rider / Passenger:' : 'Driver / Account Holder:'}
+              </strong>{' '}
+              {request.accountHolderName || request.riderName}
+              {request.driverCode ? ` (${request.driverCode})` : ''}
             </p>
             <p>
               <strong className="text-[#1F2B6D] dark:text-white">Requested Amount:</strong>{' '}
@@ -267,7 +270,7 @@ export const RefundReviewPage: React.FC = () => {
           navigate(`/financial-operations/refunds/${request.id}`)
         }}
         title={completedOutcome === 'approved' ? 'Refund Approved' : 'Refund Rejected'}
-        message={`Refund #${request.refundId} has been ${completedOutcome === 'approved' ? 'approved and queued for payout' : 'rejected with recorded notes'}.`}
+        message={`Refund #${request.refundId} has been ${completedOutcome === 'approved' ? 'approved and queued for gateway dispatch' : 'rejected with recorded notes'}.`}
         primaryButtonText="Back to Refund Details"
         onPrimaryAction={() => {
           setCompletedOutcome(null)

@@ -25,6 +25,8 @@ import { PricingHistoryPage } from '../pricing-history'
 import { GstTaxationPage } from '../gst-taxation/pages/GstTaxationPage'
 import { InvoiceGenerationPage } from '../invoices/pages/InvoiceGenerationPage'
 import { SettlementFailuresPage } from '../settlement-failures/SettlementFailuresPage'
+import { RentalPackagesPage } from '../rentals/RentalPackagesPage'
+import { OutstationPlansPage } from '../outstation/OutstationPlansPage'
 
 export const PricingManagementRoutes: React.FC = () => {
   return (
@@ -34,6 +36,8 @@ export const PricingManagementRoutes: React.FC = () => {
 
       {/* Fare Rules */}
       <Route path="fare-rules" element={<FareRulesListPage />} />
+      <Route path="rentals" element={<RentalPackagesPage />} />
+      <Route path="outstation" element={<OutstationPlansPage />} />
       <Route path="commission" element={<CommissionRulesPage />} />
       <Route path="fare-rules/new" element={<CreateFareRulePage />} />
       <Route path="fare-rules/:id" element={<FareRuleDetailsPage />} />

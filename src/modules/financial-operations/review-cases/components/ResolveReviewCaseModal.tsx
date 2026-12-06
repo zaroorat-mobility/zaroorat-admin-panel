@@ -105,7 +105,7 @@ export const ResolveReviewCaseModal: React.FC<Props> = ({ reviewCase, onClose })
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-            <p className="text-[11px] text-slate-400 font-semibold">Customer Actually Paid</p>
+            <p className="text-[11px] text-slate-400 font-semibold">Paid at Gateway</p>
             <p className="text-base font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
               ₹{observed.toFixed(2)} ({reviewCase.observedCurrency})
             </p>
@@ -137,7 +137,7 @@ export const ResolveReviewCaseModal: React.FC<Props> = ({ reviewCase, onClose })
             <div className="text-xs">
               <p className="font-bold text-[#1F2B6D] dark:text-white flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Apply & Credit Customer/Driver Wallet</span>
+                <span>Apply & Credit Driver Wallet / Plan</span>
               </p>
               <p className="text-slate-500 mt-0.5">
                 {canCredit

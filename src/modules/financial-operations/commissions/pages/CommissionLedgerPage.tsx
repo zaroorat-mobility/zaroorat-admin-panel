@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Car, FileText, Percent, User } from 'lucide-react'
+import { Car, Download, FileText, Percent, User } from 'lucide-react'
+import { SHOW_LEGACY_PAYOUT_SURFACES } from '../../navigation'
+import { ExportService } from '../../services'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
@@ -11,6 +13,7 @@ import {
   FinanceSectionCard,
   FinanceServerPagination,
   FinanceStatusPill,
+  FINANCE_OUTLINE_BTN_CLASS,
   FINANCE_PAGE_WRAPPER_CLASS,
   formatFinanceTimestamp,
 } from '../../components'
@@ -105,7 +108,13 @@ export const CommissionLedgerPage: React.FC = () => {
         row.driverId ? (
           <button
             type="button"
-            onClick={() => navigate(`/financial-operations/settlements/drivers/${row.driverId}`)}
+            onClick={() =>
+              navigate(
+                SHOW_LEGACY_PAYOUT_SURFACES
+                  ? `/financial-operations/settlements/drivers/${row.driverId}`
+                  : `/financial-operations/driver-statement/${row.driverId}`,
+              )
+            }
             className="text-xs font-semibold text-slate-800 dark:text-slate-100 hover:text-[#1F2B6D] dark:hover:text-blue-400 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -161,6 +170,22 @@ export const CommissionLedgerPage: React.FC = () => {
     setSearchParams({})
   }
 
+  const handleExport = () => {
+    ExportService.exportToCSV(
+      'commission_ledger_report',
+      records.map((r) => ({
+        'Recorded At': r.createdAt,
+        'Ride Code': r.rideCode || r.referenceId || 'N/A',
+        'Reference Type': r.referenceType,
+        Driver: r.driverName || r.driverCode || 'N/A',
+        'Gross Fare (INR)': r.grossFare ?? '',
+        Direction: r.direction,
+        'Commission (INR)': r.commissionAmount,
+        Description: r.description,
+      })),
+    )
+  }
+
   return (
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
@@ -171,6 +196,17 @@ export const CommissionLedgerPage: React.FC = () => {
         lastUpdated={lastUpdated}
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
+        actions={
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={records.length === 0}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <Download className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Export CSV</span>
+          </button>
+        }
       />
 
       <InfoCardGrid cols={3} className="gap-4">

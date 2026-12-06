@@ -58,6 +58,9 @@ export function driverMarker(d: LiveDriver): LiveMapMarker | null {
     id: d.id,
     lat: d.location.lat,
     lng: d.location.lng,
+    kind: 'driver',
+    vehicleType: d.mode || d.vehicle?.typeCode || d.vehicle?.typeName || undefined,
+    iconUrl: d.vehicle?.iconUrl ?? undefined,
     color: status.color,
     // Freshness is the backend's verdict against gpsStaleAfterSec; no second threshold here.
     stale: d.gpsFreshness === 'STALE',

@@ -157,7 +157,25 @@ export const RideMonitorPage: React.FC = () => {
       key: 'status',
       label: 'Status',
       align: 'center',
-      render: (val) => <RideStatusBadge status={val} />,
+      render: (val, row) => (
+        <div className="inline-flex flex-col items-center gap-1">
+          <RideStatusBadge status={val} />
+          {row.isScheduled && (
+            <StatusPill
+              label={
+                row.scheduledFor
+                  ? `Scheduled ${new Date(row.scheduledFor).toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : 'Scheduled'
+              }
+              tone="blue"
+              showDot={false}
+            />
+          )}
+        </div>
+      ),
     },
     {
       key: 'finalFare',

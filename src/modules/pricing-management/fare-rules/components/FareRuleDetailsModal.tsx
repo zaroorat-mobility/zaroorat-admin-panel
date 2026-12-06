@@ -232,6 +232,15 @@ export const FareRuleDetailsModal: React.FC<FareRuleDetailsModalProps> = ({
           value={cityZoneLabel}
         />
         <DetailsSpecRow
+          icon={<Layers className="w-4 h-4" />}
+          label="Service Type"
+          value={
+            rule.serviceType?.toLowerCase() === 'scheduled'
+              ? 'Scheduled (Book Later)'
+              : 'Instant (Book Now)'
+          }
+        />
+        <DetailsSpecRow
           icon={<Clock className="w-4 h-4" />}
           label="Waiting Charges"
           value={

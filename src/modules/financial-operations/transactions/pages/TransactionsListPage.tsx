@@ -54,6 +54,9 @@ export const TransactionsListPage: React.FC = () => {
   const [gatewayFilter, setGatewayFilter] = useState(
     () => searchParams.get('gateway') || 'all',
   )
+  const [purposeFilter, setPurposeFilter] = useState(
+    () => searchParams.get('purpose') || 'all',
+  )
   const [fromDate, setFromDate] = useState(() => searchParams.get('from') || '')
   const [toDate, setToDate] = useState(() => searchParams.get('to') || '')
   const [page, setPage] = useState(1)
@@ -72,7 +75,11 @@ export const TransactionsListPage: React.FC = () => {
   }, [toDate])
 
   const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null)
-  const [refundRideId, setRefundRideId] = useState<string | null>(null)
+  const [refundTarget, setRefundTarget] = useState<{
+    transactionId?: string
+    rideId?: string
+    amount?: number
+  } | null>(null)
   const [disputeRideId, setDisputeRideId] = useState<string | null>(null)
   const [successNotice, setSuccessNotice] = useState<{
     title: string
@@ -87,6 +94,7 @@ export const TransactionsListPage: React.FC = () => {
     search,
     status: activeTab === 'refunded' ? 'all' : activeTab,
     gateway: gatewayFilter,
+    ...(purposeFilter !== 'all' ? { purpose: purposeFilter } : {}),
     ...(fromIso ? { from: fromIso } : {}),
     ...(toIso ? { to: toIso } : {}),
   })
@@ -119,7 +127,7 @@ export const TransactionsListPage: React.FC = () => {
   const netCollection = gtv - refundTotal
   const failedTotalAmount = allTxns
     .filter((t) => t.status === 'failed')
-    .reduce((sum, t) => sum + t.rideFare, 0)
+    .reduce((sum, t) => sum + (t.amountCharged || t.amount), 0)
   const averageValue = capturedCount > 0 ? gtv / capturedCount : null
   const successRate =
     allTxns.length > 0 ? Math.round((capturedCount / allTxns.length) * 100) : null
@@ -129,6 +137,8 @@ export const TransactionsListPage: React.FC = () => {
       'Transaction ID': t.transactionId,
       'Gateway Reference': t.gatewayReference || 'N/A',
       'Transaction Type': t.type,
+      Purpose: t.purpose || 'N/A',
+      'Account Holder': t.accountHolderName || 'N/A',
       'Payment Method': t.paymentMethod,
       'Linked Entity ID': t.entityId,
       'Linked Entity Type': t.entityType,
@@ -151,10 +161,13 @@ export const TransactionsListPage: React.FC = () => {
     setSelectedTxn(txn)
   }
 
-  const hasFilters = Boolean(search.trim() || gatewayFilter !== 'all' || fromDate || toDate)
+  const hasFilters = Boolean(
+    search.trim() || gatewayFilter !== 'all' || purposeFilter !== 'all' || fromDate || toDate,
+  )
   const handleResetFilters = () => {
     setSearch('')
     setGatewayFilter('all')
+    setPurposeFilter('all')
     setFromDate('')
     setToDate('')
     setActiveTab('all')
@@ -193,13 +206,20 @@ export const TransactionsListPage: React.FC = () => {
     },
     {
       key: 'type',
-      label: 'Type',
+      label: 'Type / Purpose',
       sortable: true,
       align: 'left',
-      render: (val: string) => (
-        <span className="font-semibold text-slate-800 dark:text-slate-200 capitalize text-xs whitespace-nowrap">
-          {val.replace(/_/g, ' ')}
-        </span>
+      render: (val: string, row) => (
+        <div className="flex flex-col">
+          <span className="font-semibold text-slate-800 dark:text-slate-200 capitalize text-xs whitespace-nowrap">
+            {val.replace(/_/g, ' ')}
+          </span>
+          {row.purpose ? (
+            <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+              {row.purpose}
+            </span>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -213,14 +233,21 @@ export const TransactionsListPage: React.FC = () => {
       label: 'Linked Entity',
       align: 'left',
       render: (val: string, row) => (
-        <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs">
-          {row.entityType === 'ride' ? (
-            <Activity className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-          ) : (
-            <Landmark className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-          )}
-          <span className="font-mono">{val}</span>
-        </span>
+        <div className="flex flex-col">
+          {row.accountHolderName ? (
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+              {row.accountHolderName}
+            </span>
+          ) : null}
+          <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs">
+            {row.entityType === 'ride' ? (
+              <Activity className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            ) : (
+              <Landmark className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            )}
+            <span className="font-mono">{val}</span>
+          </span>
+        </div>
       ),
     },
     {
@@ -324,6 +351,14 @@ export const TransactionsListPage: React.FC = () => {
           })
         }
 
+        if (row.driverId && !row.rideId) {
+          dropActions.push({
+            label: 'View Driver Statement',
+            icon: <Landmark className="h-3.5 w-3.5" />,
+            onClick: () => navigate(`/financial-operations/driver-statement/${row.driverId}`),
+          })
+        }
+
         if (row.linkedRefundId || row.entityType === 'refund') {
           const targetRefundId = row.linkedRefundId
           dropActions.push({
@@ -336,11 +371,28 @@ export const TransactionsListPage: React.FC = () => {
                   : `/financial-operations/refunds?search=${encodeURIComponent(row.transactionId)}`,
               ),
           })
-        } else if (row.status === 'captured') {
+        } else if (row.status === 'captured' && row.rideId) {
           dropActions.push({
             label: 'Create Refund Request',
             icon: <Landmark className="h-3.5 w-3.5" />,
-            onClick: () => setRefundRideId(row.rideId || ''),
+            onClick: () =>
+              setRefundTarget({ rideId: row.rideId, amount: row.amountCaptured || row.amountCharged }),
+          })
+        } else if (
+          row.status === 'captured' &&
+          !row.rideId &&
+          ['DRIVER_COMMISSION_RECHARGE', 'DRIVER_SUBSCRIPTION_PAYMENT', 'DRIVER_WALLET_RECHARGE'].includes(
+            row.purpose || row.type,
+          )
+        ) {
+          dropActions.push({
+            label: 'Create Gateway Refund',
+            icon: <Landmark className="h-3.5 w-3.5" />,
+            onClick: () =>
+              setRefundTarget({
+                transactionId: row.id,
+                amount: row.amountCaptured || row.amountCharged,
+              }),
           })
         }
 
@@ -350,7 +402,7 @@ export const TransactionsListPage: React.FC = () => {
             icon: <ShieldAlert className="h-3.5 w-3.5" />,
             onClick: () => navigate(`/financial-operations/disputes/${row.entityId}`),
           })
-        } else if (row.status === 'captured') {
+        } else if (row.status === 'captured' && row.rideId) {
           dropActions.push({
             label: 'Create Dispute',
             icon: <ShieldAlert className="h-3.5 w-3.5" />,
@@ -485,7 +537,22 @@ export const TransactionsListPage: React.FC = () => {
       {/* Filter Bar */}
       <FinanceFilterBar hasActiveFilters={hasFilters} onReset={handleResetFilters}>
         <FinanceFilterSelect
-          label="Payment Gateway"
+          label="Purpose"
+          value={purposeFilter}
+          onChange={(val) => {
+            setPurposeFilter(val)
+            setPage(1)
+          }}
+          options={[
+            { value: 'all', label: 'All Purposes' },
+            { value: 'DRIVER_COMMISSION_RECHARGE', label: 'Commission Recharge' },
+            { value: 'DRIVER_SUBSCRIPTION_PAYMENT', label: 'Subscription Payment' },
+            { value: 'CUSTOMER_WALLET_TOPUP', label: 'Historical Wallet Top-Up' },
+          ]}
+          className="lg:col-span-3"
+        />
+        <FinanceFilterSelect
+          label="Gateway"
           value={gatewayFilter}
           onChange={(val) => {
             setGatewayFilter(val)
@@ -496,7 +563,7 @@ export const TransactionsListPage: React.FC = () => {
             { value: 'razorpay', label: 'Razorpay' },
             { value: 'stripe', label: 'Stripe' },
           ]}
-          className="lg:col-span-3"
+          className="lg:col-span-2"
         />
         <div className="lg:col-span-2 flex flex-col gap-1">
           <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -533,8 +600,8 @@ export const TransactionsListPage: React.FC = () => {
             setSearch(val)
             setPage(1)
           }}
-          placeholder="Search Transaction ID, Gateway Ref, Ride ID..."
-          className="lg:col-span-5"
+          placeholder="Search Payment ID, Gateway Ref, or Holder..."
+          className="lg:col-span-3"
         />
       </FinanceFilterBar>
 
@@ -573,15 +640,23 @@ export const TransactionsListPage: React.FC = () => {
         txn={selectedTxn}
         onClose={() => setSelectedTxn(null)}
         onViewDetails={(id) => navigate(`/financial-operations/transactions/${id}`)}
-        onCreateRefund={(txn) => setRefundRideId(txn.rideId || '')}
+        onCreateRefund={(txn) =>
+          setRefundTarget(
+            txn.rideId
+              ? { rideId: txn.rideId, amount: txn.amountCaptured || txn.amountCharged }
+              : { transactionId: txn.id, amount: txn.amountCaptured || txn.amountCharged },
+          )
+        }
         onCreateDispute={(txn) => setDisputeRideId(txn.rideId || '')}
       />
 
       <CreateRefundModal
-        isOpen={refundRideId !== null}
-        initialRideId={refundRideId || ''}
+        isOpen={refundTarget !== null}
+        initialTransactionId={refundTarget?.transactionId || ''}
+        initialRideId={refundTarget?.rideId || ''}
+        initialAmount={refundTarget?.amount || 0}
         initialSource="manual"
-        onClose={() => setRefundRideId(null)}
+        onClose={() => setRefundTarget(null)}
         onCreated={(created) => {
           setSuccessNotice({
             title: 'Refund Request Created',

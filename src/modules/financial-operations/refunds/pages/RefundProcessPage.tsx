@@ -115,7 +115,7 @@ export const RefundProcessPage: React.FC = () => {
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
         title={`Process Refund Settlement #${request.refundId}`}
-        description="Verify gateway payout settlement batch codes and update ledger registers."
+        description="Dispatch approved refund to Razorpay and confirm gateway settlement status."
         backTo={`/financial-operations/refunds/${request.id}`}
         backTitle="Back to Refund Details"
         actions={
@@ -132,15 +132,18 @@ export const RefundProcessPage: React.FC = () => {
 
       <div className="max-w-3xl">
         <FinanceSectionCard
-          title="Payout Settlement Workflow"
+          title="Gateway Refund Dispatch Workflow"
           subtitle="Transition the approved refund value through gateway processing steps."
           icon={<CreditCard className="w-[18px] h-[18px]" />}
           bodyClassName="p-5 sm:p-6 space-y-5 text-xs"
         >
           <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl space-y-2 text-slate-600 dark:text-slate-300">
             <p>
-              <strong className="text-[#1F2B6D] dark:text-white">Passenger / Rider:</strong>{' '}
-              {request.riderName}
+              <strong className="text-[#1F2B6D] dark:text-white">
+                {request.rideId ? 'Passenger / Rider:' : 'Driver / Account Holder:'}
+              </strong>{' '}
+              {request.accountHolderName || request.riderName}
+              {request.driverCode ? ` (${request.driverCode})` : ''}
             </p>
             <p>
               <strong className="text-[#1F2B6D] dark:text-white">Approved Amount:</strong>{' '}
@@ -242,7 +245,7 @@ export const RefundProcessPage: React.FC = () => {
           navigate(`/financial-operations/refunds/${request.id}`)
         }}
         title="Refund Settlement Completed"
-        message={`Refund #${request.refundId} payout of ₹${(
+        message={`Refund #${request.refundId} of ₹${(
           request.approvedAmount ?? request.requestedAmount
         ).toFixed(2)} has been marked as Completed.`}
         primaryButtonText="Back to Refund Details"

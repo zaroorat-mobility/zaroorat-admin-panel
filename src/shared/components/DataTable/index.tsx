@@ -219,7 +219,10 @@ export function DataTable<T extends Record<string, any> = any>({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
-  const paged = useMemo(() => sorted.slice((page - 1) * pageSize, page * pageSize), [sorted, page, pageSize]);
+  const paged = useMemo(
+    () => (hidePagination ? sorted : sorted.slice((page - 1) * pageSize, page * pageSize)),
+    [sorted, page, pageSize, hidePagination],
+  );
 
   const resetPage = () => setPage(1);
   const handleSearch = (v: string) => { setSearch(v); resetPage(); };

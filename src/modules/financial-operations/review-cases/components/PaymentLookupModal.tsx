@@ -32,7 +32,7 @@ export const PaymentLookupModal: React.FC<Props> = ({
       onClose={onClose}
       badge={<Search className="w-5 h-5" />}
       title="Find Any Payment"
-      subtitle="Search by Ride ID, Razorpay Order ID (order_...), Payment ID (pay_...), Driver ID, or Customer ID."
+      subtitle="Search by Razorpay Order ID (order_...), Payment ID (pay_...), Driver ID, or User ID."
       maxWidthClass="max-w-3xl"
     >
       <div className="space-y-4">
@@ -41,7 +41,7 @@ export const PaymentLookupModal: React.FC<Props> = ({
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Paste Ride UUID, order_..., pay_..., Driver ID, or Customer ID"
+            placeholder="Paste order_..., pay_..., Intent UUID, or Driver ID"
             className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20"
           />
           <button

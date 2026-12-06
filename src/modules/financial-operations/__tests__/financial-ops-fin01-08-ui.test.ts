@@ -29,7 +29,14 @@ import { FareComparisonCard } from '../disputes/components/FareComparisonCard'
 import { PayoutsListPage } from '../payouts/pages/PayoutsListPage'
 import { DriverMonetizationPage } from '../monetization/pages/DriverMonetizationPage'
 import { FailedTransactionsPage } from '../transactions/pages/FailedTransactionsPage'
-import { financialOperationsNavGroup } from '../navigation'
+import { TransactionsListPage } from '../transactions/pages/TransactionsListPage'
+import { TransactionDetailsPage } from '../transactions/pages/TransactionDetailsPage'
+import { DisputesListPage } from '../disputes/pages/DisputesListPage'
+import { ResolveDisputeModal } from '../disputes/components/ResolveDisputeModal'
+import { CreateRefundModal } from '../refunds/components/CreateRefundModal'
+import { CommissionLedgerPage } from '../commissions/pages/CommissionLedgerPage'
+import { GstLedgerPage } from '../gst/pages/GstLedgerPage'
+import { buildFinancialOperationsNavGroup, financialOperationsNavGroup } from '../navigation'
 
 const readOnlyFinanceUser: User = {
   id: 'u-support',
@@ -159,13 +166,21 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
               totalDriverWalletLocked: 4500,
               driverWalletCount: 38,
               totalCommissionWalletBalance: 6400,
+              totalCommissionWalletReserved: 500,
+              totalCommissionWalletAvailable: 5900,
               commissionWalletCount: 11,
+              blockedCommissionDriversCount: 2,
+              commissionRechargeGtv: 85000,
+              subscriptionRevenueGtv: 24000,
               pendingFeeRecoveriesAmount: 275,
               activeSubscriptionsCount: 18,
+              expiringSubscriptionsCount: 3,
+              openChargebacksValue: 300,
             },
             actions: {
               failedTransactions: 1,
               openDisputes: 2,
+              openChargebacks: 1,
               refundsPendingReview: 3,
               settlementVariances: 2,
               unreconciledTransactions: 1,
@@ -177,6 +192,7 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
               deadLetterEvents: 0,
               pendingBankVerifications: 6,
               pendingFeeRecoveries: 4,
+              activeWalletReservationsCount: 2,
             },
             health: {
               successRate: 98.2,
@@ -206,6 +222,12 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
           meta: { currentPage: 1, totalPages: 1, pageSize: 4, totalCount: 0 },
         })
       }
+      if (url === API_ENDPOINTS.pricingGovernance.settlementFailures) {
+        return ok(config, {
+          data: [],
+          meta: { currentPage: 1, totalPages: 1, pageSize: 5, totalCount: 0 },
+        })
+      }
       if (url === API_ENDPOINTS.finance.refunds) {
         return ok(config, {
           data: [],
@@ -229,12 +251,16 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
       el.textContent?.includes('Click to View'),
     )
     assert.equal(clickCards.length, 14, 'Expected all 14 dashboard KPI cards to show Click to View')
+    assert.ok(container.textContent?.includes('Commission Recharges'))
+    assert.ok(container.textContent?.includes('Subscription Revenue'))
+    assert.ok(container.textContent?.includes('Net Gateway Revenue'))
+    assert.ok(container.textContent?.includes('Disputes & Chargebacks'))
     assert.ok(container.textContent?.includes('Outstanding Refunds'))
     assert.ok(container.textContent?.includes('Prepaid Commission Wallets'))
     assert.ok(container.textContent?.includes('Pending Fee Recoveries'))
     assert.ok(container.textContent?.includes('Active Driver Subscriptions'))
     assert.ok(container.textContent?.includes('Suspense & Ledger Health'))
-    assert.ok(container.textContent?.includes('Pending Bank Verifications'))
+    assert.ok(container.textContent?.includes('Blocked Zero-Balance Drivers'))
     assert.ok(container.textContent?.includes('Parked Payment Webhooks'))
     assert.ok(container.textContent?.includes('Transactions In-Flight'))
     assert.ok(container.textContent?.includes('Collection Variances'))
@@ -245,7 +271,16 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
     ])
     assert.ok(navHrefs.includes('/financial-operations/commissions'))
     assert.ok(navHrefs.includes('/financial-operations/gst'))
-    assert.ok(navHrefs.includes('/financial-operations/driver-wallets'))
+    assert.ok(navHrefs.includes('/financial-operations/monetization?tab=wallets'))
+    assert.ok(navHrefs.includes('/financial-operations/monetization?tab=recharge-packs'))
+    assert.ok(navHrefs.includes('/financial-operations/driver-statement'))
+    assert.equal(navHrefs.includes('/financial-operations/payouts'), false)
+
+    const legacyNavHrefs = (buildFinancialOperationsNavGroup(true).children ?? []).flatMap((group) => [
+      group.href,
+      ...(group.children ?? []).map((c) => c.href),
+    ])
+    assert.ok(legacyNavHrefs.includes('/financial-operations/driver-wallets'))
 
     const fromInput = container.querySelector('input[aria-label="Dashboard From Date"]') as HTMLInputElement
     const toInput = container.querySelector('input[aria-label="Dashboard To Date"]') as HTMLInputElement
@@ -389,9 +424,15 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
     assert.equal(deptRequests[0]?.concernedDepartment, 'Finance')
   })
 
-  it('FIN-04: hides refund approval/retry actions for read-only users and allows Retry Settlement Payout for failed refunds with finance:execute', async () => {
+  it('FIN-04: hides refund approval/retry actions for read-only users and allows Retry Gateway Refund for failed refunds with finance:execute', async () => {
     api.defaults.adapter = async (config) => {
       const url = config.url ?? ''
+      if (url === API_ENDPOINTS.pricingGovernance.settlementFailures) {
+        return ok(config, {
+          data: [],
+          meta: { currentPage: 1, totalPages: 1, pageSize: 5, totalCount: 0 },
+        })
+      }
       if (url === API_ENDPOINTS.finance.refunds) {
         return ok(config, {
           data: [
@@ -479,7 +520,7 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
       )
     })
     await settle()
-    assert.ok(container.textContent?.includes('Retry Settlement Payout'))
+    assert.ok(container.textContent?.includes('Retry Gateway Refund'))
   })
 
   it('FIN-08: renders DriverWalletBalancesPage with total and individual driver balances', async () => {
@@ -655,6 +696,634 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
       monetizationButtons.some((t) => t.includes('Waive')),
       false,
     )
+    assert.equal(
+      monetizationButtons.some((t) => t.includes('Adjust Balance')),
+      false,
+    )
+    assert.equal(
+      monetizationButtons.some((t) => t.includes('Create Plan')),
+      false,
+    )
+    assert.equal(
+      monetizationButtons.some((t) => t.includes('New Recharge Pack')),
+      false,
+    )
+  })
+
+  it('Prepaid Monetization, Transactions Purpose Filter, and Chargebacks UI render and gate actions properly', async () => {
+    useAuthStore.setState({ user: executeFinanceUser, isAuthenticated: true })
+    const txnParamsCalls: Array<Record<string, unknown>> = []
+    let chargebackRequested = false
+
+    api.defaults.adapter = async (config) => {
+      const url = config.url ?? ''
+      if (url === API_ENDPOINTS.finance.commissionWallets) {
+        return ok(config, {
+          data: [
+            {
+              driverId: 'drv-1',
+              driverCode: 'DRV-101',
+              driverName: 'Ramesh Kumar',
+              paymentModel: 'COMMISSION',
+              pendingPaymentModel: null,
+              balance: 450,
+              reservedBalance: 50,
+              availableBalance: 400,
+              currency: 'INR',
+              lastTransactionAt: '2026-12-03T07:00:00.000Z',
+              totals: { recharged: 1000, commissionDeducted: 500, gstRecovered: 50, refunded: 0, adminCredited: 0 },
+              canCoverCommission: true,
+            },
+          ],
+          meta: { currentPage: 1, pageSize: 20, totalPages: 1, totalCount: 1 },
+        })
+      }
+      if (url === API_ENDPOINTS.finance.commissionWalletReservations('drv-1')) {
+        return ok(config, {
+          data: [
+            {
+              id: 'res-1',
+              rideId: 'ride-canc-1',
+              rideCode: 'ZRD-CANC-1',
+              rideStatus: 'CANCELLED_BY_CUSTOMER',
+              commissionAmount: 45,
+              gstRecoveryAmount: 5,
+              totalReservedAmount: 50,
+              revision: 1,
+              status: 'ACTIVE',
+              createdAt: '2026-12-03T07:00:00.000Z',
+              resolvedAt: null,
+            },
+          ],
+        })
+      }
+      if (url === API_ENDPOINTS.finance.rechargeOptions) {
+        return ok(config, {
+          data: [
+            {
+              id: 'pack-1',
+              amount: 500,
+              label: 'Popular Pack',
+              sortOrder: 0,
+              status: 'ACTIVE',
+              createdAt: '2026-12-01T00:00:00.000Z',
+              updatedAt: '2026-12-01T00:00:00.000Z',
+            },
+          ],
+          bounds: { minRecharge: 100, maxRecharge: 10000 },
+        })
+      }
+      if (url === API_ENDPOINTS.finance.transactions) {
+        txnParamsCalls.push((config.params ?? {}) as Record<string, unknown>)
+        return ok(config, {
+          data: [
+            {
+              id: 't-1',
+              transactionId: 'pay_rzp_123',
+              rideId: 'wallet',
+              type: 'commission_recharge',
+              source: 'commission_wallet',
+              purpose: 'DRIVER_COMMISSION_RECHARGE',
+              accountHolderName: 'Ramesh Kumar',
+              direction: 'credit',
+              entityId: 'w-1',
+              entityType: 'commission_wallet',
+              paymentMethod: 'upi',
+              paymentGateway: 'razorpay',
+              gatewayReference: 'pay_rzp_123',
+              rideFare: 0,
+              amount: 500,
+              amountCharged: 500,
+              amountCaptured: 500,
+              refundAmount: 0,
+              settlementImpact: 500,
+              variance: 0,
+              varianceStatus: 'MATCHED',
+              status: 'captured',
+              createdAt: '2026-12-03T07:00:00.000Z',
+            },
+          ],
+          meta: { currentPage: 1, pageSize: 20, totalPages: 1, totalCount: 1 },
+        })
+      }
+      if (url === API_ENDPOINTS.finance.chargebacks) {
+        chargebackRequested = true
+        return ok(config, {
+          data: [
+            {
+              id: 'cb-1',
+              transactionId: 't-1',
+              gatewayTxnId: 'pay_rzp_123',
+              gateway: 'razorpay',
+              purpose: 'DRIVER_COMMISSION_RECHARGE',
+              userId: 'u-1',
+              accountHolderName: 'Ramesh Kumar',
+              rideId: null,
+              rideCode: null,
+              amount: 500,
+              reasonCode: 'FR2',
+              status: 'OPEN',
+              gatewayCaseId: 'disp_123',
+              evidenceDueAt: '2026-12-10T00:00:00.000Z',
+              resolvedAt: null,
+              createdAt: '2026-12-03T08:00:00.000Z',
+            },
+          ],
+          meta: { currentPage: 1, pageSize: 20, totalPages: 1, totalCount: 1 },
+        })
+      }
+      return ok(config, { data: [], meta: { currentPage: 1, pageSize: 20, totalPages: 1, totalCount: 0 } })
+    }
+
+    // 1. Authorized finance user sees Adjust Balance on Wallets tab and New Recharge Pack on recharge-packs tab
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'monetization-wallets' },
+          renderWithQueryAndRouter(
+            createElement(DriverMonetizationPage),
+            ['/financial-operations/monetization?tab=wallets'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('Adjust Balance'))
+    assert.ok(container.textContent?.includes('History & Holds'))
+
+    // Open History & Holds -> Active Ride Holds -> Release Hold button must show for CANCELLED_BY_CUSTOMER
+    const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('History & Holds'),
+    )
+    assert.ok(historyBtn)
+    await act(async () => {
+      historyBtn.click()
+    })
+    await settle()
+    const holdsTabBtn = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Active Ride Holds'),
+    )
+    assert.ok(holdsTabBtn)
+    await act(async () => {
+      holdsTabBtn.click()
+    })
+    await settle()
+    assert.ok(document.body.textContent?.includes('ZRD-CANC-1'))
+    assert.ok(document.body.textContent?.includes('Release Hold'))
+
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'monetization-packs' },
+          renderWithQueryAndRouter(
+            createElement(DriverMonetizationPage),
+            ['/financial-operations/monetization?tab=recharge-packs'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('New Recharge Pack'))
+    assert.ok(container.textContent?.includes('Popular Pack'))
+
+    // 2. TransactionsListPage exposes Purpose filter and displays Account Holder
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'txns-purpose' },
+          renderWithQueryAndRouter(
+            createElement(TransactionsListPage),
+            ['/financial-operations/transactions?purpose=DRIVER_COMMISSION_RECHARGE'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.equal(txnParamsCalls.at(-1)?.purpose, 'DRIVER_COMMISSION_RECHARGE')
+    assert.ok(container.textContent?.includes('Ramesh Kumar'))
+
+    // 3. DisputesListPage loads Gateway Chargebacks tab when opened
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'disputes-chargebacks' },
+          renderWithQueryAndRouter(
+            createElement(DisputesListPage),
+            ['/financial-operations/disputes?tab=chargebacks'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.equal(chargebackRequested, true)
+    assert.ok(container.textContent?.includes('disp_123'))
+
+    // 4. CommissionLedgerPage links drivers to Driver Statement and exposes Export CSV
+    api.defaults.adapter = async (config) => {
+      if (config.url === API_ENDPOINTS.finance.commissions) {
+        return ok(config, {
+          summary: { totalCommissionEarned: 80, entryCount: 1 },
+          data: [
+            {
+              id: 'c-1',
+              entryGroup: 'grp-1',
+              direction: 'CREDIT',
+              commissionAmount: 80,
+              grossFare: 400,
+              referenceType: 'COLLECTION_FAILURE',
+              referenceId: 'sf-1',
+              rideId: 'ride-1',
+              rideCode: 'ZRD-REC-1',
+              driverId: 'drv-1',
+              driverCode: 'DRV-101',
+              driverName: 'Ramesh Kumar',
+              description: 'Recovered commission',
+              createdAt: '2026-12-03T07:00:00.000Z',
+            },
+          ],
+          meta: { currentPage: 1, totalPages: 1, pageSize: 20, totalCount: 1 },
+        })
+      }
+      return ok(config, {})
+    }
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'commission-ledger-export' },
+          renderWithQueryAndRouter(
+            createElement(CommissionLedgerPage),
+            ['/financial-operations/commissions'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('Export CSV'))
+    const drvBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Ramesh Kumar'),
+    )
+    assert.ok(drvBtn)
+    await act(async () => {
+      drvBtn.click()
+    })
+    await settle()
+    assert.equal(
+      container.querySelector('[data-testid="location-probe"]')?.textContent,
+      '/financial-operations/driver-statement/drv-1',
+    )
+
+    // 5. TransactionDetailsPage hides Ride Fare / Fare Breakdown / Ride Details on Driver Commission Recharge
+    api.defaults.adapter = async (config) => {
+      if (config.url === API_ENDPOINTS.finance.transaction('t-comm-1')) {
+        return ok(config, {
+          data: {
+            id: 't-comm-1',
+            transactionId: 'pay_U8fegpKhmm1VVL',
+            payerUserId: 'u-drv-1',
+            driverId: 'drv-1',
+            driverCode: 'DRV-101',
+            type: 'commission_recharge',
+            source: 'commission_wallet',
+            purpose: 'DRIVER_COMMISSION_RECHARGE',
+            accountHolderName: 'saaa',
+            direction: 'credit',
+            entityId: 't-comm-1',
+            entityType: 'commission_wallet',
+            paymentMethod: 'upi',
+            paymentGateway: 'razorpay',
+            gatewayReference: 'pay_U8fegpKhmm1VVL',
+            gatewayStatus: 'CAPTURED',
+            gatewayFee: 2.9,
+            gatewayTax: 0.52,
+            rideFare: 0,
+            amount: 123,
+            amountCharged: 123,
+            amountCaptured: 123,
+            refundAmount: 0,
+            settlementImpact: 0,
+            variance: 0,
+            varianceStatus: 'matched',
+            status: 'captured',
+            createdAt: '2026-12-06T10:49:00.000Z',
+          },
+        })
+      }
+      return ok(config, { data: [], meta: { currentPage: 1, totalPages: 1, pageSize: 20, totalCount: 0 } })
+    }
+
+    await act(async () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      root.render(
+        createElement(
+          'div',
+          { key: 'txn-details-non-ride' },
+          createElement(
+            ToastProvider,
+            null,
+            createElement(
+              QueryClientProvider,
+              { client: qc },
+              createElement(
+                MemoryRouter,
+                { initialEntries: ['/financial-operations/transactions/t-comm-1'] },
+                createElement(
+                  Routes,
+                  null,
+                  createElement(Route, {
+                    path: '/financial-operations/transactions/:id',
+                    element: createElement(TransactionDetailsPage),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('Order Amount'))
+    assert.ok(container.textContent?.includes('PG Fee + Tax'))
+    assert.ok(container.textContent?.includes('DRV-101'))
+    assert.ok(container.textContent?.includes('Create Gateway Refund'))
+    assert.equal(container.textContent?.includes('Ride Fare'), false)
+    assert.equal(container.textContent?.includes('Fare Breakdown'), false)
+    assert.equal(container.textContent?.includes('Ride Details'), false)
+  })
+
+  it('E2E: supports driver gateway refund creation via Transaction ID, non-ride RefundDetailsPage, Chargebacks tab & Commission Resolve modal copy', async () => {
+    useAuthStore.setState({ user: executeFinanceUser, isAuthenticated: true })
+
+    // 1. CreateRefundModal prefilled with transactionId resolves DRIVER_COMMISSION_RECHARGE and submits without rideId
+    const submittedPayloads: Array<Record<string, unknown>> = []
+    api.defaults.adapter = async (config) => {
+      const method = (config.method ?? 'get').toLowerCase()
+      const url = config.url ?? ''
+      if (method === 'get' && url === API_ENDPOINTS.finance.transaction('t-comm-1')) {
+        return ok(config, {
+          data: {
+            id: 't-comm-1',
+            transactionId: 'pay_U8fegpKhmm1VVL',
+            payerUserId: 'u-drv-1',
+            driverId: 'drv-1',
+            driverCode: 'DRV-101',
+            type: 'commission_recharge',
+            source: 'commission_wallet',
+            purpose: 'DRIVER_COMMISSION_RECHARGE',
+            accountHolderName: 'saaa',
+            direction: 'credit',
+            entityId: 't-comm-1',
+            entityType: 'commission_wallet',
+            paymentMethod: 'upi',
+            paymentGateway: 'razorpay',
+            gatewayReference: 'pay_U8fegpKhmm1VVL',
+            gatewayStatus: 'CAPTURED',
+            rideFare: 0,
+            amount: 123,
+            amountCharged: 123,
+            amountCaptured: 123,
+            refundAmount: 0,
+            settlementImpact: 0,
+            variance: 0,
+            varianceStatus: 'matched',
+            status: 'captured',
+            createdAt: '2026-12-06T10:49:00.000Z',
+          },
+        })
+      }
+      if (method === 'post' && url === API_ENDPOINTS.finance.refunds) {
+        const body = JSON.parse(String(config.data ?? '{}')) as Record<string, unknown>
+        submittedPayloads.push(body)
+        return ok(config, {
+          data: {
+            id: 'ref-e2e-1',
+            refundId: 'REF-2026-1009',
+            transactionId: 't-comm-1',
+            gatewayTxnId: 'pay_U8fegpKhmm1VVL',
+            accountHolderName: 'saaa',
+            driverId: 'drv-1',
+            driverCode: 'DRV-101',
+            riderId: '',
+            riderName: 'saaa',
+            refundType: 'WALLET_RECHARGE_REFUND',
+            requestedAmount: 123,
+            reason: String(body.reason ?? ''),
+            status: 'requested',
+            approvalLevel: 'support',
+            refundSource: 'manual',
+            purpose: 'DRIVER_COMMISSION_RECHARGE',
+            requestedAt: '2026-12-06T11:05:00.000Z',
+            timeline: [],
+            createdAt: '2026-12-06T11:05:00.000Z',
+            updatedAt: '2026-12-06T11:05:00.000Z',
+          },
+        })
+      }
+      return ok(config, { data: [] })
+    }
+
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'e2e-create-gateway-refund' },
+          renderWithQueryAndRouter(
+            createElement(CreateRefundModal, {
+              isOpen: true,
+              initialTransactionId: 't-comm-1',
+              initialAmount: 123,
+              onClose: () => {},
+            }),
+            ['/financial-operations/refunds'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(document.body.textContent?.includes('pay_U8fegpKhmm1VVL'))
+    assert.ok(document.body.textContent?.includes('DRV-101'))
+
+    const reasonInput = document.body.querySelector('textarea') as HTMLTextAreaElement
+    assert.ok(reasonInput)
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(reasonInput, 'Driver duplicate UPI top-up')
+      reasonInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+      reasonInput.dispatchEvent(new window.Event('change', { bubbles: true }))
+    })
+    const form = document.body.querySelector('form') as HTMLFormElement
+    await act(async () => {
+      form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await settle()
+    assert.equal(submittedPayloads.length, 1)
+    assert.equal(submittedPayloads[0]?.transactionId, 't-comm-1')
+    assert.equal(submittedPayloads[0]?.rideId, undefined)
+    assert.equal(submittedPayloads[0]?.refundType, 'WALLET_RECHARGE_REFUND')
+
+    // 2. RefundDetailsPage for non-ride driver recharge hides Ride Details & Dispute Context tabs and renders Gateway Financials
+    api.defaults.adapter = async (config) => {
+      const url = config.url ?? ''
+      if (url === API_ENDPOINTS.finance.refund('ref-e2e-1')) {
+        return ok(config, {
+          data: {
+            id: 'ref-e2e-1',
+            refundId: 'REF-2026-1009',
+            transactionId: 't-comm-1',
+            gateway: 'razorpay',
+            gatewayTxnId: 'pay_U8fegpKhmm1VVL',
+            amountCaptured: 123,
+            accountHolderName: 'saaa',
+            driverId: 'drv-1',
+            driverCode: 'DRV-101',
+            riderId: '',
+            riderName: 'saaa',
+            refundType: 'WALLET_RECHARGE_REFUND',
+            requestedAmount: 123,
+            approvedAmount: 123,
+            reason: 'Driver duplicate UPI top-up',
+            status: 'approved',
+            approvalLevel: 'support',
+            refundSource: 'manual',
+            purpose: 'DRIVER_COMMISSION_RECHARGE',
+            isGatewayRefundable: true,
+            remainingRefundable: 0,
+            requestedAt: '2026-12-06T11:05:00.000Z',
+            timeline: [],
+            createdAt: '2026-12-06T11:05:00.000Z',
+            updatedAt: '2026-12-06T11:05:00.000Z',
+          },
+        })
+      }
+      return ok(config, { data: [], meta: { currentPage: 1, totalPages: 1, pageSize: 20, totalCount: 0 } })
+    }
+
+    await act(async () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      root.render(
+        createElement(
+          'div',
+          { key: 'e2e-refund-details' },
+          createElement(
+            ToastProvider,
+            null,
+            createElement(
+              QueryClientProvider,
+              { client: qc },
+              createElement(
+                MemoryRouter,
+                { initialEntries: ['/financial-operations/refunds/ref-e2e-1'] },
+                createElement(
+                  Routes,
+                  null,
+                  createElement(Route, {
+                    path: '/financial-operations/refunds/:id',
+                    element: createElement(RefundDetailsPage),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('DRV-101'))
+    assert.ok(container.textContent?.includes('pay_U8fegpKhmm1VVL'))
+    assert.equal(container.textContent?.includes('Ride Details'), false)
+    assert.equal(container.textContent?.includes('Dispute Context'), false)
+
+    const financialsTab = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Financials'),
+    )
+    assert.ok(financialsTab)
+    await act(async () => {
+      financialsTab.click()
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('Gateway Refund Financials'))
+    assert.ok(container.textContent?.includes('pay_U8fegpKhmm1VVL'))
+    assert.equal(container.textContent?.includes('Estimated Upfront Fare'), false)
+
+    // 3. DisputesListPage Gateway Chargebacks tab + ResolveDisputeModal Commission Wallet wording
+    api.defaults.adapter = async (config) => {
+      const url = config.url ?? ''
+      if (url === API_ENDPOINTS.finance.chargebacks) {
+        return ok(config, {
+          data: [
+            {
+              id: 'cb-1',
+              transactionId: 't-comm-1',
+              gatewayTxnId: 'pay_U8fegpKhmm1VVL',
+              gateway: 'razorpay',
+              purpose: 'DRIVER_COMMISSION_RECHARGE',
+              userId: 'u-drv-1',
+              accountHolderName: 'saaa',
+              rideId: null,
+              rideCode: null,
+              amount: 123,
+              reasonCode: 'fraud',
+              status: 'OPEN',
+              gatewayCaseId: 'disp_rzp_100',
+              evidenceDueAt: '2026-12-08T00:00:00.000Z',
+              resolvedAt: null,
+              createdAt: '2026-12-06T11:10:00.000Z',
+            },
+          ],
+          meta: { currentPage: 1, totalPages: 1, pageSize: 20, totalCount: 1 },
+        })
+      }
+      return ok(config, { data: [], meta: { currentPage: 1, totalPages: 1, pageSize: 20, totalCount: 0 } })
+    }
+
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'e2e-chargebacks' },
+          renderWithQueryAndRouter(
+            createElement(DisputesListPage),
+            ['/financial-operations/disputes?tab=chargebacks'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('disp_rzp_100'))
+    assert.ok(container.textContent?.includes('DRIVER_COMMISSION_RECHARGE'))
+
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'e2e-resolve-modal' },
+          renderWithQueryAndRouter(
+            createElement(ResolveDisputeModal, {
+              isOpen: true,
+              isSubmitting: false,
+              defaultAmount: 50,
+              onClose: () => {},
+              onConfirm: () => {},
+            }),
+            ['/financial-operations/disputes'],
+          ),
+        ),
+      )
+    })
+    await settle()
+    const resSelect = Array.from(document.body.querySelectorAll('select')).find((s) =>
+      s.textContent?.includes('Reverse Driver Due'),
+    ) as HTMLSelectElement
+    assert.ok(resSelect, 'Expected resolution type select inside ResolveDisputeModal')
+    await act(async () => {
+      setSelectValue(resSelect, 'Reverse Driver Due')
+    })
+    await settle()
+    assert.ok(document.body.textContent?.includes('driver commission wallet'))
   })
 
   it('Hardening: FinancialDashboardPage and FailedTransactionsPage surface error banners with Retry when API fails', async () => {
@@ -687,5 +1356,142 @@ describe('FIN-01..FIN-08 Financial Operations UI Tests', () => {
     const failedAlert = container.querySelector('[role="alert"]')
     assert.ok(failedAlert, 'Expected error alert banner on FailedTransactionsPage')
     assert.match(failedAlert.textContent ?? '', /Retry/i)
+  })
+
+  it('allows creating Subscription Plans without premature submit disabling and surfaces GstLedgerPage data & error banner', async () => {
+    useAuthStore.setState({ user: executeFinanceUser, isAuthenticated: true })
+    let createdPlanPayload: Record<string, unknown> | null = null
+
+    api.defaults.adapter = async (config) => {
+      const url = config.url ?? ''
+      const method = (config.method ?? 'get').toLowerCase()
+      if (url === API_ENDPOINTS.finance.subscriptionPlans && method === 'post') {
+        createdPlanPayload = JSON.parse(String(config.data ?? '{}')) as Record<string, unknown>
+        return ok(
+          config,
+          {
+            data: {
+              id: 'plan-new-1',
+              name: createdPlanPayload.name,
+              billingPeriod: createdPlanPayload.billingPeriod,
+              price: createdPlanPayload.price,
+              currency: 'INR',
+              status: 'ACTIVE',
+              activeSubscribers: 0,
+              createdAt: '2026-12-06T12:00:00.000Z',
+              updatedAt: '2026-12-06T12:00:00.000Z',
+            },
+          },
+          201,
+        )
+      }
+      if (url === API_ENDPOINTS.finance.subscriptionPlans) {
+        return ok(config, { data: [] })
+      }
+      if (url === API_ENDPOINTS.finance.gst) {
+        return ok(config, {
+          summary: {
+            totalGst: 35,
+            ledgerGst: 25,
+            unpostedRideGst: 10,
+            ledgerCount: 1,
+            unpostedCount: 1,
+          },
+          data: [
+            {
+              id: 'gst-1',
+              source: 'ledger',
+              gstAmount: 25,
+              grossFare: 425,
+              referenceType: 'RIDE',
+              referenceId: 'ride-gst-1',
+              rideCode: 'R-GST-1',
+              description: 'Posted GST recovery for ride',
+              createdAt: '2026-12-06T12:00:00.000Z',
+            },
+          ],
+          meta: { currentPage: 1, pageSize: 20, totalPages: 1, totalCount: 1 },
+        })
+      }
+      return ok(config, { data: [], meta: { currentPage: 1, pageSize: 20, totalPages: 1, totalCount: 0 } })
+    }
+
+    await act(async () => {
+      root.render(
+        renderWithQueryAndRouter(
+          createElement(DriverMonetizationPage),
+          ['/financial-operations/monetization?tab=subscriptions'],
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('No subscription plans configured yet'))
+
+    const openPlanBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Create Plan'),
+    )
+    assert.ok(openPlanBtn && !openPlanBtn.disabled, 'Expected Create Plan trigger enabled')
+    await act(async () => {
+      openPlanBtn.click()
+    })
+    await settle()
+
+    const dialog = document.body.querySelector('[role="dialog"]')
+    assert.ok(dialog, 'Expected Create Subscription Plan dialog')
+    const modalSubmit = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.getAttribute('type') === 'submit',
+    ) as HTMLButtonElement | undefined
+    assert.ok(modalSubmit, 'Expected modal submit button')
+    assert.equal(modalSubmit.disabled, false, 'Submit button must not be disabled on empty form')
+
+    // Submitting empty form surfaces clear inline validation instead of appearing frozen
+    await act(async () => {
+      modalSubmit.click()
+    })
+    await settle()
+    assert.ok(dialog.textContent?.includes('Plan name must be at least 2 characters.'))
+
+    const nameInput = dialog.querySelector('input[type="text"]') as HTMLInputElement
+    const priceInput = dialog.querySelector('input[type="number"]') as HTMLInputElement
+    assert.ok(nameInput && priceInput)
+    await act(async () => {
+      setInputValue(nameInput, 'Weekly Unlimited Pass')
+      setInputValue(priceInput, '499')
+    })
+    await settle()
+
+    await act(async () => {
+      modalSubmit.click()
+    })
+    await settle()
+    assert.deepEqual(createdPlanPayload, {
+      name: 'Weekly Unlimited Pass',
+      billingPeriod: 'WEEKLY',
+      price: 499,
+    })
+
+    // Close/clear dialog & render GstLedgerPage
+    await act(async () => {
+      root.render(
+        renderWithQueryAndRouter(createElement(GstLedgerPage), ['/financial-operations/gst']),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('R-GST-1'))
+    assert.ok(container.textContent?.includes('₹35.00'))
+
+    // GstLedgerPage failure state renders explicit retry banner
+    api.defaults.adapter = async () => Promise.reject(new Error('500 SQL failure'))
+    await act(async () => {
+      root.render(
+        createElement(
+          'div',
+          { key: 'gst-error' },
+          renderWithQueryAndRouter(createElement(GstLedgerPage), ['/financial-operations/gst']),
+        ),
+      )
+    })
+    await settle()
+    assert.ok(container.textContent?.includes('Unable to load GST & Tax Ledger records'))
   })
 })

@@ -80,7 +80,7 @@ export const TransactionTimeline: React.FC<Props> = ({ txn }) => {
     items.push({
       title: 'Payment Reversed',
       timestamp: formatTime(txn.completedAt || txn.createdAt),
-      description: 'Transaction chargeback reversed to rider balance.',
+      description: 'Transaction chargeback / reversal recorded on gateway account.',
       icon: <ArrowRightLeft className="w-4 h-4" />,
       nodeBgClass: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
     })

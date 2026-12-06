@@ -114,7 +114,7 @@ export const RefundDetailsModal: React.FC<RefundDetailsModalProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>Process Payout</span>
+              <span>Process Gateway Refund</span>
             </button>
           )}
         </>
@@ -158,9 +158,21 @@ export const RefundDetailsModal: React.FC<RefundDetailsModalProps> = ({
         />
         <FinanceSpecRow
           icon={<User className="w-4 h-4" />}
-          label="Rider / Passenger"
-          value={`${request.riderName} (${request.riderId})`}
+          label={request.rideId ? 'Rider / Passenger' : 'Driver / Account Holder'}
+          value={
+            request.driverCode
+              ? `${request.accountHolderName || request.riderName} (${request.driverCode})`
+              : `${request.accountHolderName || request.riderName}${request.payerUserId ? ` (${request.payerUserId})` : ''}`
+          }
         />
+        {request.gatewayTxnId && (
+          <FinanceSpecRow
+            icon={<Tag className="w-4 h-4" />}
+            label="Gateway Payment Ref"
+            value={request.gatewayTxnId}
+            valueClassName="font-mono"
+          />
+        )}
         {request.rideId && (
           <FinanceSpecRow
             icon={<Car className="w-4 h-4" />}

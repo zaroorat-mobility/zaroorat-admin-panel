@@ -307,11 +307,20 @@ export const useComplaints = (params?: QueryParams) => {
   })
 }
 
-export const useComplaint = (id: string) => {
+export const useComplaint = (id: string, refetchInterval?: number | false) => {
   return useQuery({
     queryKey: OK.complaint(id),
     queryFn: () => OperationsService.getComplaintById(id),
-    enabled: !!id
+    enabled: !!id,
+    refetchInterval,
+  })
+}
+
+export const useTicketAgents = () => {
+  return useQuery({
+    queryKey: ['operations', 'ticket-agents'] as const,
+    queryFn: () => OperationsService.getTicketAgents(),
+    staleTime: 60_000,
   })
 }
 

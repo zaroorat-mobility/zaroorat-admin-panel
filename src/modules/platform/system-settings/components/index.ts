@@ -1,6 +1,7 @@
 export * from './SettingsFormComponents'
 export * from './LogoUploadField'
 export * from './GeneralBrandingModal'
+export * from './HomeRideTilesModal'
 export * from './GeneralSupportModal'
 export * from './GeneralPlatformModal'
 export * from './RideSettingsEditModal'

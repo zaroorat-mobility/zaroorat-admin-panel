@@ -743,7 +743,7 @@ export const DisputeDetailsPage: React.FC = () => {
                       <span>View</span>
                     </button>
                   </div>
-                ) : canCreateRefund ? (
+                ) : canCreateRefund && latestRidePaymentRef ? (
                   <div className="space-y-2">
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                       Create a refund request if a wallet credit or gateway reversal is required.
@@ -757,6 +757,14 @@ export const DisputeDetailsPage: React.FC = () => {
                       <span>Create Refund Request</span>
                     </button>
                   </div>
+                ) : canCreateRefund ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    No Razorpay gateway payment is linked to this ride. Use{' '}
+                    <span className="font-semibold text-[#1F2B6D] dark:text-slate-200">
+                      Resolve Dispute → Reverse Driver Due
+                    </span>{' '}
+                    for driver commission wallet adjustments.
+                  </p>
                 ) : (
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                     No refund request linked. Finance execution permission is required to initiate refunds.

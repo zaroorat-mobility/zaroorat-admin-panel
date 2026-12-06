@@ -112,6 +112,16 @@ export const API_ENDPOINTS = {
     deactivate: (id: string) => `/admin/fare-rules/${id}/deactivate`,
     delete: (id: string) => `/admin/fare-rules/${id}`,
   },
+  rentals: {
+    packages: '/admin/rentals/packages',
+    packageDetail: (id: string) => `/admin/rentals/packages/${id}`,
+    fares: '/admin/rentals/fares',
+    fareDetail: (id: string) => `/admin/rentals/fares/${id}`,
+  },
+  outstation: {
+    plans: '/admin/outstation/plans',
+    planDetail: (id: string) => `/admin/outstation/plans/${id}`,
+  },
   serviceZones: {
     list: '/admin/service-zones',
   },
@@ -427,16 +437,29 @@ export const API_ENDPOINTS = {
     commissionWallets: '/admin/finance/commission-wallets',
     commissionWalletTransactions: (driverId: string) =>
       `/admin/finance/commission-wallets/${driverId}/transactions`,
+    commissionWalletAdjust: (driverId: string) =>
+      `/admin/finance/commission-wallets/${driverId}/adjust`,
+    commissionWalletReservations: (driverId: string) =>
+      `/admin/finance/commission-wallets/${driverId}/reservations`,
+    commissionWalletReleaseReservation: (driverId: string, rideId: string) =>
+      `/admin/finance/commission-wallets/${driverId}/reservations/${rideId}/release`,
+    rechargeOptions: '/admin/finance/recharge-options',
+    rechargeOption: (id: string) => `/admin/finance/recharge-options/${id}`,
+    rechargeOptionStatus: (id: string) => `/admin/finance/recharge-options/${id}/status`,
     subscriptionPlans: '/admin/finance/subscription-plans',
+    subscriptionPlan: (id: string) => `/admin/finance/subscription-plans/${id}`,
+    subscriptionPlanStatus: (id: string) => `/admin/finance/subscription-plans/${id}/status`,
     driverSubscriptions: '/admin/finance/driver-subscriptions',
     outboxDeadLetters: '/admin/payments/outbox/dead-letters',
     outboxRequeue: (eventId: string) => `/admin/payments/outbox/${eventId}/requeue`,
     driverSearch: '/admin/finance/drivers/search',
+    driverSummary: (id: string) => `/admin/finance/drivers/${id}/summary`,
     driverLedger: (id: string) => `/admin/finance/drivers/${id}/ledger`,
     driverBreakdown: (id: string) => `/admin/finance/drivers/${id}/breakdown`,
     driverWallets: '/admin/finance/driver-wallets',
     commissions: '/admin/finance/commissions',
     gst: '/admin/finance/gst',
+    chargebacks: '/admin/finance/chargebacks',
     disputes: '/admin/finance/disputes',
     dispute: (id: string) => `/admin/finance/disputes/${id}`,
     disputeAssign: (id: string) => `/admin/finance/disputes/${id}/assign`,

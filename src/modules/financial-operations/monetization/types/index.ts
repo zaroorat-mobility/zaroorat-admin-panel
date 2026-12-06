@@ -12,10 +12,44 @@ export interface CommissionWalletItem {
   totals: {
     recharged: number
     commissionDeducted: number
+    gstRecovered?: number
     refunded: number
     adminCredited: number
+    adminDebited?: number
   }
   canCoverCommission: boolean
+}
+
+export interface DriverWalletReservationItem {
+  id: string
+  rideId: string
+  rideCode: string
+  rideStatus: string
+  commissionAmount: number
+  gstRecoveryAmount: number
+  totalReservedAmount: number
+  revision: number
+  status: 'ACTIVE' | 'CONSUMED' | 'RELEASED' | string
+  createdAt: string
+  resolvedAt: string | null
+}
+
+export interface WalletRechargeOptionItem {
+  id: string
+  amount: number
+  label: string | null
+  sortOrder: number
+  status: 'ACTIVE' | 'INACTIVE'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WalletRechargeListResponse {
+  data: WalletRechargeOptionItem[]
+  bounds: {
+    minRecharge: number
+    maxRecharge: number
+  }
 }
 
 export interface CommissionWalletTxnItem {
@@ -66,7 +100,17 @@ export interface DriverSubscriptionItem {
 export interface SettlementFailureItem {
   id: string
   rideId: string
+  rideCode?: string | null
+  rideCompletedAt?: string | null
+  rideTotalFare?: number | null
   driverId: string
+  driverCode?: string | null
+  driverName?: string | null
+  driverPhone?: string | null
+  driverStatus?: string | null
+  currentWalletBalance?: number
+  currentAvailableBalance?: number
+  canCollectNow?: boolean
   kind: 'COMMISSION' | 'GST_RECOVERY' | string
   amount: number
   balanceAtAttempt: number

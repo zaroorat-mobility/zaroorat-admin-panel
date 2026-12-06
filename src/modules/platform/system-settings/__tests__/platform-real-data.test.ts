@@ -4,11 +4,13 @@ import assert from 'node:assert/strict'
 import { act, createElement, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { api } from '@/infrastructure/api'
 import { ToastProvider } from '@/shared/context/toast'
 import { useAuthStore, type User } from '@/store/auth.store'
 import { PlatformPageActionsProvider } from '@/modules/platform/layout/platform-page-context'
+import { platformChildRoutes } from '@/modules/platform/routes/routes'
 import { FeatureFlagEditModal } from '../components/FeatureFlagEditModal'
 import { PushIntegrationEditModal } from '../integrations/components/PushIntegrationEditModal'
 import { EmailIntegrationEditModal } from '../integrations/components/EmailIntegrationEditModal'
@@ -17,7 +19,8 @@ import { OnboardingSettingsPage } from '../platform/pages/OnboardingSettingsPage
 import { FeatureFlagsPage } from '../platform/pages/FeatureFlagsPage'
 import { MaintenanceSettingsPage } from '../platform/pages/MaintenanceSettingsPage'
 import { MapSettingsPage } from '../map/pages/MapSettingsPage'
-import { GeneralSettingsPage } from '../platform/pages/GeneralSettingsPage'
+import { GeneralSettingsPage, resolveInitialGeneralSection } from '../platform/pages/GeneralSettingsPage'
+import { RideSettingsPage } from '../platform/pages/RideSettingsPage'
 import type {
   FeatureFlag,
   FeatureFlagStatus,
@@ -490,6 +493,85 @@ describe('Platform Settings real-data fixes & RBAC parity', () => {
 
     assert.equal(savedBodies.length, 1)
     assert.equal(savedBodies[0]?.currency, 'USD')
+    await mounted.cleanup()
+  })
+
+  it('keeps GeneralSettingsPage focused on platform branding/support/regional and redirects legacy ?section=home_tiles to Fleet Services', async () => {
+    assert.equal(resolveInitialGeneralSection('?section=home_tiles'), 'brand')
+    assert.equal(resolveInitialGeneralSection('?section=regional'), 'regional')
+    assert.equal(resolveInitialGeneralSection('?section=unknown'), 'brand')
+    assert.equal(resolveInitialGeneralSection(''), 'brand')
+
+    api.defaults.adapter = (config) => {
+      const url = config.url ?? ''
+      if (url.includes('/settings/general')) return jsonOk(config, sampleGeneral)
+      if (url.includes('/settings/integrations/payment')) return jsonOk(config, { defaultCurrency: 'INR' })
+      return jsonOk(config, {})
+    }
+
+    useAuthStore.setState({ user: settingsReader })
+
+    const mounted = mountPage(createElement(GeneralSettingsPage))
+    await settle()
+    const generalText = mounted.host.textContent ?? ''
+    assert.ok(generalText.includes('Brand & Identity'))
+    assert.ok(!generalText.includes('Default vector / fleet icon'))
+    assert.ok(!generalText.includes('Home "Book a ride" Tiles'))
+    await mounted.cleanup()
+
+    const TargetProbe = () => {
+      const loc = useLocation()
+      return createElement('div', { 'data-testid': 'redirect-target' }, `${loc.pathname}${loc.search}`)
+    }
+
+    const redirectMount = mountPage(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/platform/settings/general?section=home_tiles'] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, { path: '/platform/*' }, platformChildRoutes),
+          createElement(Route, {
+            path: '/vehicle-management/services',
+            element: createElement(TargetProbe),
+          }),
+        ),
+      ),
+    )
+    await settle()
+    const target = redirectMount.host.querySelector('[data-testid="redirect-target"]')
+    assert.equal(target?.textContent, '/vehicle-management/services?tab=home_tiles')
+    await redirectMount.cleanup()
+  })
+
+  it('renders Min Scheduled Lead Time and Max Advance Booking Window on RideSettingsPage', async () => {
+    api.defaults.adapter = (config) => {
+      const url = config.url ?? ''
+      if (url.includes('/settings/ride')) {
+        return jsonOk(config, {
+          requestExpiryMinutes: { value: 5, source: 'default' },
+          dispatchTimeoutSeconds: { value: 10, source: 'default' },
+          dispatchBatchSize: { value: 3, source: 'default' },
+          searchRadiusMeters: { value: 3000, source: 'default' },
+          maxSearchRadiusMeters: { value: 10000, source: 'default' },
+          cancellationGraceMinutes: { value: 2, source: 'default' },
+          defaultCancellationFee: { value: 50, source: 'default' },
+          scheduledMinLeadMinutes: { value: 45, source: 'database' },
+          scheduledMaxAdvanceDays: { value: 14, source: 'database' },
+        })
+      }
+      if (url.includes('/settings/integrations/payment')) return jsonOk(config, { defaultCurrency: 'INR' })
+      return jsonOk(config, {})
+    }
+
+    const mounted = mountPage(createElement(RideSettingsPage))
+    await settle()
+    const text = mounted.host.textContent ?? ''
+    assert.ok(text.includes('Min Scheduled Lead Time'), `Unexpected rendered text: ${text.slice(0, 400)}`)
+    assert.ok(text.includes('45 min'))
+    assert.ok(text.includes('Max Advance Booking Window'))
+    assert.ok(text.includes('14 days'))
     await mounted.cleanup()
   })
 })

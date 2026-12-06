@@ -46,6 +46,22 @@ import type { SettingSource } from '@/modules/platform/system-settings/types'
 
 type GeneralSection = 'brand' | 'support' | 'regional'
 
+const VALID_GENERAL_SECTIONS: ReadonlySet<GeneralSection> = new Set([
+  'brand',
+  'support',
+  'regional',
+])
+
+export function resolveInitialGeneralSection(search?: string): GeneralSection {
+  const query = search ?? (typeof window !== 'undefined' ? window.location.search : '')
+  if (!query) return 'brand'
+  const candidate = new URLSearchParams(query).get('section')
+  if (candidate && VALID_GENERAL_SECTIONS.has(candidate as GeneralSection)) {
+    return candidate as GeneralSection
+  }
+  return 'brand'
+}
+
 interface PlatformRegionalRow {
   id: 'platformName' | 'defaultLanguage' | 'timezone' | 'currency'
   label: string
@@ -61,7 +77,9 @@ export const GeneralSettingsPage: React.FC = () => {
   const { data: paymentData } = usePaymentSettings()
   const { mutateAsync: saveAsync, isPending } = useUpdateGeneralSettings()
 
-  const [activeSection, setActiveSection] = useState<GeneralSection>('brand')
+  const [activeSection, setActiveSection] = useState<GeneralSection>(() =>
+    resolveInitialGeneralSection(),
+  )
   const [previewTarget, setPreviewTarget] = useState<AppTarget>('customer')
   const [brandingModalOpen, setBrandingModalOpen] = useState(false)
   const [brandingFocusApp, setBrandingFocusApp] = useState<BrandingAppTarget | null>(null)

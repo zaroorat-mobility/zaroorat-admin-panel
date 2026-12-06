@@ -23,6 +23,24 @@ export type IntegrationKind = 'payment' | 'sms' | 'push' | 'email' | 'maps'
 
 export type IntegrationHealthStatus = 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'DOWN'
 
+export type CanonicalHomeRideTileKey =
+  | 'auto'
+  | 'bike'
+  | 'car'
+  | 'outstation'
+  | 'rentals'
+  | 'scheduled'
+
+export type HomeRideTileKey = CanonicalHomeRideTileKey | (string & {})
+
+export interface HomeRideTileSetting {
+  key: HomeRideTileKey
+  label: string
+  iconUrl: string
+  enabled: boolean
+  displayOrder: number
+}
+
 export interface GeneralSettings {
   platformName: SettingField<string>
   customerAppName?: SettingField<string>
@@ -30,6 +48,7 @@ export interface GeneralSettings {
   logoUrl: SettingField<string>
   customerLogoUrl?: SettingField<string>
   driverLogoUrl?: SettingField<string>
+  homeRideTiles?: SettingField<HomeRideTileSetting[]>
   supportPhone: SettingField<string>
   supportEmail: SettingField<string>
   defaultLanguage: SettingField<string>
@@ -44,6 +63,7 @@ export interface UpdateGeneralSettingsBody {
   logoUrl?: string
   customerLogoUrl?: string
   driverLogoUrl?: string
+  homeRideTiles?: HomeRideTileSetting[]
   supportPhone?: string
   supportEmail?: string
   defaultLanguage?: string
@@ -66,6 +86,8 @@ export interface RideSettings {
   dispatchMaxRounds?: SettingField<number>
   dispatchMaxAttemptedDrivers?: SettingField<number>
   commissionMinOnlineBalance?: SettingField<number>
+  scheduledMinLeadMinutes?: SettingField<number>
+  scheduledMaxAdvanceDays?: SettingField<number>
 }
 
 export interface UpdateRideSettingsBody {
@@ -83,6 +105,8 @@ export interface UpdateRideSettingsBody {
   dispatchMaxRounds?: number
   dispatchMaxAttemptedDrivers?: number
   commissionMinOnlineBalance?: number
+  scheduledMinLeadMinutes?: number
+  scheduledMaxAdvanceDays?: number
 }
 
 export interface OtpSettings {

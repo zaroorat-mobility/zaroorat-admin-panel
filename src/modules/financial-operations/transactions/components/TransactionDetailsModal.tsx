@@ -78,20 +78,28 @@ export const TransactionDetailsModal: React.FC<TransactionDetailsModalProps> = (
             <Eye className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
             <span>Investigate Full Ledger</span>
           </button>
-          {txn.status === 'captured' && onCreateRefund && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onCreateRefund(txn)
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Create Refund</span>
-            </button>
-          )}
-          {txn.status === 'captured' && onCreateDispute && (
+          {txn.status === 'captured' &&
+            !txn.linkedRefundId &&
+            (Boolean(txn.rideId) ||
+              [
+                'DRIVER_COMMISSION_RECHARGE',
+                'DRIVER_SUBSCRIPTION_PAYMENT',
+                'DRIVER_WALLET_RECHARGE',
+              ].includes(txn.purpose || txn.type)) &&
+            onCreateRefund && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onCreateRefund(txn)
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{txn.rideId ? 'Create Refund' : 'Create Gateway Refund'}</span>
+              </button>
+            )}
+          {txn.status === 'captured' && txn.rideId && onCreateDispute && (
             <button
               type="button"
               onClick={() => {
@@ -113,13 +121,21 @@ export const TransactionDetailsModal: React.FC<TransactionDetailsModalProps> = (
           icon={<DollarSign className="w-3.5 h-3.5" />}
           label="Amount Captured"
           value={`₹${txn.amountCaptured.toFixed(2)}`}
-          sublabel={`Ride Fare ₹${txn.rideFare.toFixed(2)}`}
+          sublabel={
+            txn.rideId
+              ? `Ride Fare ₹${txn.rideFare.toFixed(2)}`
+              : `Order ₹${txn.amountCharged.toFixed(2)}`
+          }
         />
         <FinanceDetailsKpiCard
           icon={<RefreshCw className="w-3.5 h-3.5" />}
           label="Refund Impact"
           value={`-₹${txn.refundAmount.toFixed(2)}`}
-          sublabel={`Settlement ₹${txn.settlementImpact.toFixed(2)}`}
+          sublabel={
+            txn.rideId
+              ? `Settlement ₹${txn.settlementImpact.toFixed(2)}`
+              : formatStatusLabel(txn.purpose || txn.type)
+          }
         />
         <FinanceDetailsKpiCard
           icon={<Scale className="w-3.5 h-3.5" />}
@@ -156,8 +172,15 @@ export const TransactionDetailsModal: React.FC<TransactionDetailsModalProps> = (
         <FinanceSpecRow
           icon={<Activity className="w-4 h-4" />}
           label="Source Origin"
-          value={formatStatusLabel(txn.source)}
+          value={txn.purpose ? `${formatStatusLabel(txn.source)} · ${txn.purpose}` : formatStatusLabel(txn.source)}
         />
+        {txn.accountHolderName && (
+          <FinanceSpecRow
+            icon={<Tag className="w-4 h-4" />}
+            label="Account Holder"
+            value={txn.accountHolderName}
+          />
+        )}
         <FinanceSpecRow
           icon={<Calendar className="w-4 h-4" />}
           label="Created At"

@@ -11,6 +11,12 @@ import { useMapClientConfig } from '@/shared/hooks/useMapClientConfig'
 import { OSM_TILE_LAYER, resolveMapTileLayer, type MapTileLayerConfig } from '@/shared/utils/map-tiles'
 import { isStraightLinePath, isValidCoordinate } from '@/shared/utils/polyline'
 import { GoogleLiveMap } from './google/GoogleLiveMap'
+import {
+  createDriverVehicleSvgMarkup,
+  createUploadedVehicleMarkerHtml,
+  resolveAbsoluteVehicleIconUrl,
+  resolveDriverVehicleGlyph,
+} from './vehicle-icons'
 
 // @ts-expect-error leaflet icon patch
 delete L.Icon.Default.prototype._getIconUrl
@@ -29,6 +35,10 @@ export interface LiveMapMarker {
   /** Accessible name and hover title of the marker. */
   label?: string
   kind?: LiveMapMarkerKind
+  /** Vehicle mode/type used to render a distinct vehicle icon for driver markers (e.g. Auto, Bike, Car). */
+  vehicleType?: string | null
+  /** Optional Fleet Service top-view vehicle icon URL or relative asset path. */
+  iconUrl?: string | null
   /** Overrides the kind colour. */
   color?: string
   /** Drawn as a dashed hollow ring: the position is older than its freshness threshold. */
@@ -127,12 +137,40 @@ export function dotIcon(color: string, stale = false): L.DivIcon {
   return icon
 }
 
+export function driverVehicleIcon(
+  color: string,
+  vehicleType?: string | null,
+  stale = false,
+  iconUrl?: string | null,
+): L.DivIcon {
+  const resolvedCustomUrl = resolveAbsoluteVehicleIconUrl(iconUrl)
+  const glyph = resolveDriverVehicleGlyph(vehicleType)
+  const key = resolvedCustomUrl
+    ? `custom|${resolvedCustomUrl}|${color}|${stale}`
+    : `vehicle|${color}|${glyph}|${stale}`
+  let icon = iconCache.get(key)
+  if (!icon) {
+    icon = L.divIcon({
+      className: '',
+      html: resolvedCustomUrl
+        ? createUploadedVehicleMarkerHtml(resolvedCustomUrl, color, stale, 40)
+        : createDriverVehicleSvgMarkup(color, vehicleType, stale, 34),
+      iconSize: resolvedCustomUrl ? [40, 40] : [34, 34],
+      iconAnchor: resolvedCustomUrl ? [20, 20] : [17, 17],
+    })
+    iconCache.set(key, icon)
+  }
+  return icon
+}
+
 function sameMarker(a: LiveMapMarker, b: LiveMapMarker): boolean {
   return (
     a.id === b.id &&
     a.lat === b.lat &&
     a.lng === b.lng &&
     a.kind === b.kind &&
+    a.vehicleType === b.vehicleType &&
+    a.iconUrl === b.iconUrl &&
     a.color === b.color &&
     a.stale === b.stale &&
     a.label === b.label &&
@@ -172,7 +210,11 @@ const MapMarker = memo(
   function MapMarker({ marker, selected, onSelect, onDeselect }: MapMarkerProps) {
     const { id, lat, lng, label } = marker
     const position = useMemo<[number, number]>(() => [lat, lng], [lat, lng])
-    const icon = dotIcon(marker.color ?? MARKER_COLORS[marker.kind ?? 'default'], marker.stale)
+    const color = marker.color ?? MARKER_COLORS[marker.kind ?? 'default']
+    const icon =
+      marker.kind === 'driver'
+        ? driverVehicleIcon(color, marker.vehicleType, marker.stale, marker.iconUrl)
+        : dotIcon(color, marker.stale)
     const ref = useRef<L.Marker | null>(null)
     const eventHandlers = useMemo(
       () => ({
@@ -460,10 +502,9 @@ const LeafletLiveMap: React.FC<LiveMapProps> = ({
               <Marker position={[route.pickup.lat, route.pickup.lng]} icon={dotIcon(MARKER_COLORS.pickup)} />
               <Marker position={[route.drop.lat, route.drop.lng]} icon={dotIcon(MARKER_COLORS.drop)} />
               {route.driverLocation ? (
-                <CircleMarker
-                  center={[route.driverLocation.lat, route.driverLocation.lng]}
-                  radius={8}
-                  pathOptions={{ color: MARKER_COLORS.driver, fillColor: MARKER_COLORS.driver, fillOpacity: 0.9 }}
+                <Marker
+                  position={[route.driverLocation.lat, route.driverLocation.lng]}
+                  icon={driverVehicleIcon(MARKER_COLORS.driver)}
                 />
               ) : null}
             </React.Fragment>

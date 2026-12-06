@@ -582,4 +582,137 @@ describe('Pricing Management Consistent Filters', () => {
 
     assert.match(container.textContent ?? '', /Gapless Document Series \(0\)/)
   })
+
+  it('supports Instant and Scheduled service types in FareRuleWizardForm and FareRulesListPage', async () => {
+    const { FareRulesListPage } = await import('../fare-rules/pages/FareRulesListPage')
+    const { FareRuleWizardForm } = await import('../fare-rules/components/FareRuleWizardForm')
+    const submittedRules: Array<Record<string, unknown>> = []
+
+    api.defaults.adapter = async (config) => {
+      if (config.url === API_ENDPOINTS.fareRules.list) {
+        return ok(config, {
+          data: [
+            {
+              id: 'fr-1',
+              ruleName: 'CAB_MINI · SGR · instant',
+              version: 1,
+              vehicleType: 'CAB_MINI',
+              vehicleTypeCode: 'CAB_MINI',
+              vehicleTypeId: 'vt-cab-1',
+              vehicleTypeName: 'Cab Mini',
+              cityCode: 'SGR',
+              serviceType: 'instant',
+              serviceZoneId: null,
+              serviceZoneName: null,
+              baseFare: 50,
+              minimumFare: 60,
+              perKmRate: 12,
+              perMinuteRate: 1.5,
+              freeWaitingMinutes: 3,
+              waitingChargePerMinute: 2,
+              bookingFee: 0,
+              platformFeePct: 0,
+              taxRatePct: null,
+              commissionRatePct: null,
+              status: 'active',
+              effectiveFrom: '2026-12-01',
+              createdAt: '2026-12-01T00:00:00Z',
+              updatedAt: '2026-12-01T00:00:00Z',
+            },
+            {
+              id: 'fr-2',
+              ruleName: 'CAB_MINI · SGR · scheduled',
+              version: 1,
+              vehicleType: 'CAB_MINI',
+              vehicleTypeCode: 'CAB_MINI',
+              vehicleTypeId: 'vt-cab-1',
+              vehicleTypeName: 'Cab Mini',
+              cityCode: 'SGR',
+              serviceType: 'scheduled',
+              serviceZoneId: null,
+              serviceZoneName: null,
+              baseFare: 90,
+              minimumFare: 120,
+              perKmRate: 16,
+              perMinuteRate: 2,
+              freeWaitingMinutes: 5,
+              waitingChargePerMinute: 2,
+              bookingFee: 10,
+              platformFeePct: 0,
+              taxRatePct: null,
+              commissionRatePct: null,
+              status: 'active',
+              effectiveFrom: '2026-12-01',
+              createdAt: '2026-12-01T00:00:00Z',
+              updatedAt: '2026-12-01T00:00:00Z',
+            },
+          ],
+          meta: { currentPage: 1, totalPages: 1, pageSize: 50, totalCount: 2 },
+        })
+      }
+      if (config.url === API_ENDPOINTS.vehicleTypes.adminList || (config.url ?? '').includes('vehicle-types')) {
+        return ok(config, {
+          data: [{ id: 'vt-cab-1', code: 'CAB_MINI', name: 'Cab Mini', category: 'car', hasAc: true, isActive: true }],
+        })
+      }
+      if ((config.url ?? '').includes('cities')) {
+        return ok(config, {
+          data: [
+            { id: 'city-1', code: 'SGR', name: 'Srinagar', state: 'JK', isActive: true },
+            { id: 'city-2', code: 'JMU', name: 'Jammu', state: 'JK', isActive: true },
+          ],
+        })
+      }
+      return ok(config, { data: [] })
+    }
+
+    await renderWithProviders(createElement(FareRulesListPage))
+    await settle()
+    assert.match(container.textContent ?? '', /Scheduled/)
+
+    await act(async () => root.render(null))
+    await renderWithProviders(
+      createElement(FareRuleWizardForm, {
+        initialValues: {
+          id: 'fr-init',
+          ruleName: 'CAB_MINI · JMU · scheduled',
+          version: 1,
+          vehicleType: 'CAB_MINI',
+          vehicleTypeId: 'vt-cab-1',
+          cityCode: 'JMU',
+          serviceType: 'scheduled',
+          serviceZoneId: null,
+          serviceZoneName: null,
+          baseFare: 90,
+          minimumFare: 120,
+          perKmRate: 16,
+          perMinuteRate: 2,
+          freeWaitingMinutes: 5,
+          waitingChargePerMinute: 2,
+          bookingFee: 10,
+          platformFeePct: 0,
+          taxRatePct: null,
+          commissionRatePct: null,
+          status: 'active',
+          effectiveFrom: '2026-12-01',
+          createdAt: '',
+          updatedAt: '',
+        },
+        mode: 'create',
+        onSubmit: (payload) => submittedRules.push(payload as unknown as Record<string, unknown>),
+      }),
+    )
+    await settle()
+
+    const svcSelect = container.querySelector('select[aria-label="Service Type"]') as HTMLSelectElement | null
+    assert.ok(svcSelect, 'Expected Service Type select control inside FareRuleWizardForm')
+    assert.equal(svcSelect.value, 'scheduled')
+
+    const form = container.querySelector('form')!
+    await act(async () => {
+      form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await settle()
+    assert.equal(submittedRules[0]?.serviceType, 'scheduled')
+  })
 })

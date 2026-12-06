@@ -66,3 +66,22 @@ export interface PaymentDispute extends BaseEntity {
   version?: number
   timeline: DisputeTimelineEvent[]
 }
+
+export interface GatewayChargeback {
+  id: string
+  transactionId: string
+  gatewayTxnId: string | null
+  gateway: string | null
+  purpose: string
+  userId: string
+  accountHolderName: string
+  rideId: string | null
+  rideCode: string | null
+  amount: number
+  reasonCode: string | null
+  status: string
+  gatewayCaseId: string | null
+  evidenceDueAt: string | null
+  resolvedAt: string | null
+  createdAt: string
+}

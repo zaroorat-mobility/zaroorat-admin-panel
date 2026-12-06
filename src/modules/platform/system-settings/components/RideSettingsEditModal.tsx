@@ -200,6 +200,34 @@ export const RideSettingsEditModal: React.FC<RideSettingsEditModalProps> = ({
                   unit="drivers"
                 />
               </SettingFieldRow>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <SettingFieldRow
+                  label="Min Scheduled Lead Time"
+                  hint="Earliest a customer can schedule a future pickup from now."
+                >
+                  <SettingsUnitNumberInput
+                    value={draft.scheduledMinLeadMinutes}
+                    onChange={setNum('scheduledMinLeadMinutes')}
+                    min={5}
+                    max={1440}
+                    unit="min"
+                  />
+                </SettingFieldRow>
+
+                <SettingFieldRow
+                  label="Max Advance Window"
+                  hint="How many days ahead customers may book scheduled rides."
+                >
+                  <SettingsUnitNumberInput
+                    value={draft.scheduledMaxAdvanceDays}
+                    onChange={setNum('scheduledMaxAdvanceDays')}
+                    min={1}
+                    max={30}
+                    unit="days"
+                  />
+                </SettingFieldRow>
+              </div>
             </div>
           )}
 

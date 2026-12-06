@@ -2,6 +2,7 @@ import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import type { QueryParams, PaginatedResponse } from '@/shared/types'
 import type {
   PaymentDispute,
+  GatewayChargeback,
   DisputeDepartment,
   DisputeStatus,
   DisputeResolutionType,
@@ -98,8 +99,17 @@ const closeDispute = async (id: string, notes?: string): Promise<PaymentDispute>
   return response.data.data
 }
 
+const getChargebacks = async (params?: QueryParams): Promise<PaginatedResponse<GatewayChargeback>> => {
+  const response = await api.get<PaginatedResponse<GatewayChargeback>>(
+    API_ENDPOINTS.finance.chargebacks,
+    { params },
+  )
+  return response.data
+}
+
 export const FinancialService = {
   getDisputes,
+  getChargebacks,
   getDisputeById,
   createDispute,
   assignDispute,

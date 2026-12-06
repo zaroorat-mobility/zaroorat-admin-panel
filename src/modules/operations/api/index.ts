@@ -242,6 +242,7 @@ export interface BackendLiveMap {
     lng: number
     heading: number | null
     vehicleType: string | null
+    vehicleIconUrl?: string | null
     currentRideId: string | null
   }>
 }
@@ -262,6 +263,7 @@ export interface BackendLiveDriver {
     licensePlate: string | null
     model: string | null
     type: string
+    iconUrl?: string | null
   } | null
   location: {
     lat: number

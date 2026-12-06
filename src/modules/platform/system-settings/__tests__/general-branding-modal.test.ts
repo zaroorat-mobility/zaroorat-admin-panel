@@ -14,10 +14,13 @@ import {
   buildBrandingTableRows,
   buildGeneralBrandingUpdatePayload,
   buildGeneralSupportUpdatePayload,
+  buildHomeRideTilesUpdatePayload,
   buildSupportTableRows,
+  normalizeAdminHomeRideTiles,
 } from '../services/general-branding.service'
 import { GeneralBrandingModal } from '../components/GeneralBrandingModal'
 import { GeneralSupportModal } from '../components/GeneralSupportModal'
+import { HomeRideTilesModal } from '../components/HomeRideTilesModal'
 import { GeneralSettingsPage } from '../platform/pages/GeneralSettingsPage'
 import type { GeneralSettings } from '../types'
 
@@ -589,5 +592,72 @@ describe('GeneralSettings branding & support schemas, modals, and DataTable page
     assert.ok(editBtns.every((b) => b.disabled))
 
     queryClient.clear()
+  })
+
+  it('normalizes and saves dynamic Home Ride Tiles via HomeRideTilesModal cleanly', async () => {
+    const normalized = normalizeAdminHomeRideTiles([
+      { key: 'rentals', label: '  Hourly Cab  ', iconUrl: 'https://cdn.example.invalid/rentals.png', enabled: true, displayOrder: 1 },
+      { key: 'outstation', label: 'Intercity', iconUrl: '', enabled: false, displayOrder: 2 },
+    ])
+    assert.equal(normalized.length, 6)
+    assert.equal(normalized[0]?.key, 'rentals')
+    assert.equal(normalized[0]?.label, 'Hourly Cab')
+    assert.equal(normalized[1]?.enabled, false)
+
+    const payload = buildHomeRideTilesUpdatePayload(normalized)
+    assert.equal(payload.homeRideTiles?.length, 6)
+
+    let submittedTiles: unknown = null
+    await act(async () => {
+      root.render(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(HomeRideTilesModal, {
+            isOpen: true,
+            initialTiles: normalized,
+            focusKey: 'auto',
+            onClose: () => {},
+            onSubmit: async (tiles) => {
+              submittedTiles = tiles
+            },
+          }),
+        ),
+      )
+    })
+    await settle()
+
+    assert.ok(document.body.textContent?.includes('Edit Home Ride Tiles'))
+    const autoLabelInput = document.body.querySelector('input[name="home-tile-label-auto"]') as HTMLInputElement
+    assert.ok(autoLabelInput)
+    await act(async () => {
+      setInputValue(autoLabelInput, 'TukTuk')
+    })
+    await settle()
+
+    const saveChangesBtns = [...document.body.querySelectorAll('button')].filter((b) =>
+      b.textContent?.includes('Save Changes'),
+    ) as HTMLButtonElement[]
+    const saveChangesBtn = saveChangesBtns[saveChangesBtns.length - 1]
+    assert.ok(saveChangesBtn)
+    await act(async () => {
+      saveChangesBtn.click()
+    })
+    await settle()
+
+    const publishBtn = [...document.body.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Save & Publish'),
+    ) as HTMLButtonElement | undefined
+    assert.ok(publishBtn)
+    await act(async () => {
+      publishBtn.click()
+    })
+    await settle()
+
+    assert.ok(Array.isArray(submittedTiles))
+    const autoTile = (submittedTiles as Array<{ key: string; label: string }>).find(
+      (t) => t.key === 'auto',
+    )
+    assert.equal(autoTile?.label, 'TukTuk')
   })
 })

@@ -83,6 +83,7 @@ export const TransactionReconciliationPage: React.FC = () => {
   }
 
   const [gatewayFilter, setGatewayFilter] = useState('all')
+  const [purposeFilter, setPurposeFilter] = useState('all')
   const [varianceOnly, setVarianceOnly] = useState(searchParams.get('variance') === 'true')
   const [search, setSearch] = useState('')
   const [reviewStatusFilter, setReviewStatusFilter] = useState('OPEN')
@@ -92,6 +93,7 @@ export const TransactionReconciliationPage: React.FC = () => {
 
   const { data, isLoading, isFetching, isError, refetch } = useReconciliation({
     gateway: gatewayFilter,
+    ...(purposeFilter !== 'all' ? { purpose: purposeFilter } : {}),
     varianceOnly,
     search,
   })
@@ -107,6 +109,7 @@ export const TransactionReconciliationPage: React.FC = () => {
   const records = data?.data || []
   const summary = data?.summary || {
     totalRecords: 0,
+    serverTotalCount: 0,
     matchedRecords: 0,
     varianceRecords: 0,
     varianceAmount: 0,
@@ -135,11 +138,11 @@ export const TransactionReconciliationPage: React.FC = () => {
       'Transaction ID': r.transactionId,
       'Ride ID': r.rideId || 'N/A',
       Purpose: r.purpose || r.type,
-      'Expected Amount': r.rideFare,
+      'Expected Amount': r.rideId ? r.rideFare : r.amountCharged,
       'PG Amount Charged': r.amountCharged,
       'PG Amount Captured': r.amountCaptured,
       'Refund Amount': r.refundAmount,
-      'Driver / Net Settlement Impact': r.settlementImpact,
+      'Net Captured': Math.max(0, r.amountCaptured - r.refundAmount),
       'Variance Mismatch': r.variance,
       'Reconciliation Status': r.varianceStatus,
       'Reconciled By': r.reconciledBy || 'N/A',
@@ -162,9 +165,12 @@ export const TransactionReconciliationPage: React.FC = () => {
     })
   }
 
-  const hasFilters = Boolean(search.trim() || gatewayFilter !== 'all' || varianceOnly)
+  const hasFilters = Boolean(
+    search.trim() || gatewayFilter !== 'all' || purposeFilter !== 'all' || varianceOnly,
+  )
   const handleReset = () => {
     setGatewayFilter('all')
+    setPurposeFilter('all')
     setVarianceOnly(false)
     setSearch('')
   }
@@ -201,12 +207,17 @@ export const TransactionReconciliationPage: React.FC = () => {
     },
     {
       key: 'purpose',
-      label: 'Purpose',
+      label: 'Purpose / Holder',
       align: 'left',
       render: (val: string | undefined, row) => (
-        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-          {(val || row.type).replace(/_/g, ' ')}
-        </span>
+        <div className="flex flex-col">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+            {(val || row.type).replace(/_/g, ' ')}
+          </span>
+          {row.accountHolderName ? (
+            <span className="text-[10px] text-slate-400">{row.accountHolderName}</span>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -214,9 +225,9 @@ export const TransactionReconciliationPage: React.FC = () => {
       label: 'Expected',
       sortable: true,
       align: 'right',
-      render: (val: number) => (
+      render: (val: number, row) => (
         <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
-          ₹{val.toFixed(2)}
+          ₹{(row.rideId ? val : row.amountCharged).toFixed(2)}
         </span>
       ),
     },
@@ -255,12 +266,12 @@ export const TransactionReconciliationPage: React.FC = () => {
     },
     {
       key: 'settlementImpact',
-      label: 'Net Impact',
+      label: 'Net Captured',
       sortable: true,
       align: 'right',
-      render: (val: number) => (
+      render: (val: number, row) => (
         <span className="font-mono text-xs text-emerald-600 dark:text-emerald-400 font-bold">
-          ₹{val.toFixed(2)}
+          ₹{(row.rideId ? val : Math.max(0, row.amountCaptured - row.refundAmount)).toFixed(2)}
         </span>
       ),
     },
@@ -323,7 +334,7 @@ export const TransactionReconciliationPage: React.FC = () => {
     },
     {
       key: 'observedAmount',
-      label: 'Customer Paid',
+      label: 'Paid at Gateway',
       align: 'right',
       render: (val: string | number, row) => (
         <span className="font-mono font-bold text-xs text-[#1F2B6D] dark:text-white">
@@ -481,7 +492,11 @@ export const TransactionReconciliationPage: React.FC = () => {
               icon={DollarSign}
               variant="blue"
               loading={isLoading}
-              subtitle="Across rides, wallets & plans"
+              subtitle={
+                summary.serverTotalCount > summary.totalRecords
+                  ? `Showing latest ${summary.totalRecords} of ${summary.serverTotalCount} server records`
+                  : 'Across wallets, plans & rides'
+              }
             />
             <InfoCard
               label="Exact Matches"
@@ -511,7 +526,19 @@ export const TransactionReconciliationPage: React.FC = () => {
 
           <FinanceFilterBar hasActiveFilters={hasFilters} onReset={handleReset}>
             <FinanceFilterSelect
-              label="Payment Gateway"
+              label="Purpose"
+              value={purposeFilter}
+              onChange={setPurposeFilter}
+              options={[
+                { value: 'all', label: 'All Purposes' },
+                { value: 'DRIVER_COMMISSION_RECHARGE', label: 'Commission Recharge' },
+                { value: 'DRIVER_SUBSCRIPTION_PAYMENT', label: 'Subscription Payment' },
+                { value: 'CUSTOMER_WALLET_TOPUP', label: 'Historical Wallet Top-Up' },
+              ]}
+              className="lg:col-span-3"
+            />
+            <FinanceFilterSelect
+              label="Gateway"
               value={gatewayFilter}
               onChange={setGatewayFilter}
               options={[
@@ -520,14 +547,14 @@ export const TransactionReconciliationPage: React.FC = () => {
                 { value: 'stripe', label: 'Stripe' },
                 { value: 'mock', label: 'Mock' },
               ]}
-              className="lg:col-span-3"
+              className="lg:col-span-2"
             />
             <FinanceSearchInput
               label="Search Payments"
               value={search}
               onChange={setSearch}
-              placeholder="Search Txn ID or Ride ID..."
-              className="lg:col-span-6"
+              placeholder="Search Txn ID, Gateway Ref, or Holder..."
+              className="lg:col-span-4"
             />
             <div className="lg:col-span-3 flex items-center h-9">
               <label className="inline-flex items-center gap-2 px-3 h-9 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">

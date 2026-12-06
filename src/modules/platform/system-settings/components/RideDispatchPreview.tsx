@@ -28,6 +28,8 @@ export interface RidePreviewDraft {
   dispatchMaxRounds: number
   dispatchMaxAttemptedDrivers: number
   commissionMinOnlineBalance: number
+  scheduledMinLeadMinutes: number
+  scheduledMaxAdvanceDays: number
 }
 
 interface RideDispatchPreviewProps {
@@ -314,6 +316,12 @@ export const RideDispatchPreview: React.FC<RideDispatchPreviewProps> = ({
           icon={<ShieldAlert className="w-3.5 h-3.5" />}
           label="Free Cancel / Fee"
           value={`${draft.cancellationGraceMinutes} min · ${currencyPrefix}${draft.defaultCancellationFee}`}
+          valueClassName="font-mono"
+        />
+        <SpecRow
+          icon={<Clock className="w-3.5 h-3.5" />}
+          label="Scheduled Lead / Window"
+          value={`≥${draft.scheduledMinLeadMinutes}m · ${draft.scheduledMaxAdvanceDays}d max`}
           valueClassName="font-mono"
         />
         <SpecRow

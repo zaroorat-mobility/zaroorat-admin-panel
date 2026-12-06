@@ -7,9 +7,12 @@ export interface RevenueOverview {
   todayCollection: number
   weeklyCollection: number
   monthlyCollection: number
+  commissionRechargeGtv?: number
+  subscriptionRevenueGtv?: number
   outstandingRefunds: number
   outstandingSettlements: number
   openDisputesValue: number
+  openChargebacksValue?: number
   suspenseBalance?: number
   pendingPayoutsAmount?: number
   totalCommissionEarned?: number
@@ -23,9 +26,13 @@ export interface RevenueOverview {
   totalDriverWalletLocked?: number
   driverWalletCount?: number
   totalCommissionWalletBalance?: number
+  totalCommissionWalletReserved?: number
+  totalCommissionWalletAvailable?: number
   commissionWalletCount?: number
+  blockedCommissionDriversCount?: number
   pendingFeeRecoveriesAmount?: number
   activeSubscriptionsCount?: number
+  expiringSubscriptionsCount?: number
 }
 
 export interface CommissionLedgerRecord {
@@ -104,6 +111,7 @@ export interface DriverWalletsResponse extends PaginatedResponse<DriverWalletBal
 export interface ActionRequiredMetrics {
   failedTransactions: number
   openDisputes: number
+  openChargebacks?: number
   refundsPendingReview: number
   settlementVariances: number
   unreconciledTransactions: number
@@ -115,6 +123,7 @@ export interface ActionRequiredMetrics {
   deadLetterEvents?: number
   pendingBankVerifications?: number
   pendingFeeRecoveries?: number
+  activeWalletReservationsCount?: number
 }
 
 export interface TransactionHealth {

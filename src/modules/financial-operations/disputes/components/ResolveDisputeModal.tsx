@@ -104,7 +104,7 @@ export const ResolveDisputeModal: React.FC<ResolveDisputeModalProps> = ({
         {resolutionType === 'Adjust Fare' &&
           'Credits the adjustment amount to the rider wallet as a fare difference refund.'}
         {resolutionType === 'Reverse Driver Due' &&
-          'Credits the adjustment amount back to the driver earnings wallet.'}
+          'Credits the adjustment amount back to the driver commission wallet (or earnings wallet for legacy drivers) and posts a balanced ledger entry.'}
         {resolutionType === 'Write Off' &&
           'Records the unpaid disputed amount as bad debt expense in the general ledger.'}
         {(resolutionType === 'Reject Claim' || resolutionType === 'Mark Paid') &&

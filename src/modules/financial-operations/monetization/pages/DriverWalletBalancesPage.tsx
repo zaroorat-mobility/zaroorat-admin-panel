@@ -19,6 +19,7 @@ import {
   type FinanceTabItem,
 } from '../../components'
 import { useDriverWalletBalances } from '../../transactions/hooks'
+import { SHOW_LEGACY_PAYOUT_SURFACES } from '../../navigation'
 import type { DriverWalletBalanceRecord } from '../../services/financeAnalytics.service'
 
 export const DriverWalletBalancesPage: React.FC = () => {
@@ -156,7 +157,13 @@ export const DriverWalletBalancesPage: React.FC = () => {
       render: (_val, row) => (
         <button
           type="button"
-          onClick={() => navigate(`/financial-operations/settlements/drivers/${row.driverId}`)}
+          onClick={() =>
+            navigate(
+              SHOW_LEGACY_PAYOUT_SURFACES
+                ? `/financial-operations/settlements/drivers/${row.driverId}`
+                : `/financial-operations/driver-statement/${row.driverId}`,
+            )
+          }
           className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#1F2B6D] dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center gap-1 cursor-pointer"
         >
           <Eye className="w-3 h-3" />

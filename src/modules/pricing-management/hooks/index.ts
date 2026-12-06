@@ -26,6 +26,17 @@ const QK = {
   fiscalDocuments: (params?: unknown) => ['pricing-management', 'fiscal-documents', params],
   documentSeries: () => ['pricing-management', 'document-series'],
   complianceTemplates: (docType?: string) => ['pricing-management', 'compliance-templates', docType],
+  rentalPackages: (params?: { cityCode?: string; status?: string; search?: string }) => [
+    'pricing-management',
+    'rental-packages',
+    params,
+  ],
+  outstationPlans: (params?: {
+    originCityCode?: string
+    vehicleTypeId?: string
+    status?: string
+    search?: string
+  }) => ['pricing-management', 'outstation-plans', params],
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -666,6 +677,152 @@ export const useDeleteComplianceTemplate = () => {
     mutationFn: (id: string) => PricingManagementService.deleteComplianceTemplate(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['pricing-management', 'compliance-templates'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RENTAL PACKAGES & FARES HOOKS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const useRentalPackages = (params?: {
+  cityCode?: string
+  status?: 'all' | 'active' | 'inactive'
+  search?: string
+}) =>
+  useQuery({
+    queryKey: QK.rentalPackages(params),
+    queryFn: () => PricingManagementService.getRentalPackages(params),
+  })
+
+export const useCreateRentalPackage = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: PricingManagementService.createRentalPackage,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'rental-packages'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useUpdateRentalPackage = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      updates,
+    }: {
+      id: string
+      updates: Parameters<typeof PricingManagementService.updateRentalPackage>[1]
+    }) => PricingManagementService.updateRentalPackage(id, updates),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'rental-packages'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useDeleteRentalPackage = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deleteRentalPackage(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'rental-packages'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useCreateRentalFare = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: PricingManagementService.createRentalFare,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'rental-packages'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useUpdateRentalFare = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      updates,
+    }: {
+      id: string
+      updates: Parameters<typeof PricingManagementService.updateRentalFare>[1]
+    }) => PricingManagementService.updateRentalFare(id, updates),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'rental-packages'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useDeleteRentalFare = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deleteRentalFare(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'rental-packages'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OUTSTATION INTERCITY PLANS HOOKS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const useOutstationPlans = (params?: {
+  originCityCode?: string
+  vehicleTypeId?: string
+  status?: 'all' | 'active' | 'inactive'
+  search?: string
+}) =>
+  useQuery({
+    queryKey: QK.outstationPlans(params),
+    queryFn: () => PricingManagementService.getOutstationPlans(params),
+  })
+
+export const useCreateOutstationPlan = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: PricingManagementService.createOutstationPlan,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'outstation-plans'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useUpdateOutstationPlan = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      updates,
+    }: {
+      id: string
+      updates: Parameters<typeof PricingManagementService.updateOutstationPlan>[1]
+    }) => PricingManagementService.updateOutstationPlan(id, updates),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'outstation-plans'] })
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
+    },
+  })
+}
+
+export const useDeleteOutstationPlan = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => PricingManagementService.deleteOutstationPlan(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pricing-management', 'outstation-plans'] })
       qc.invalidateQueries({ queryKey: ['pricing-management', 'history'] })
     },
   })

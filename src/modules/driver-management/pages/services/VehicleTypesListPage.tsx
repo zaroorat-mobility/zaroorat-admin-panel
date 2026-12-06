@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -21,6 +23,15 @@ import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
 import { VehicleTypeModal, type VehicleTypeFormData } from './VehicleTypeModal'
 import { VehicleTypeDetailsModal } from './VehicleTypeDetailsModal'
+import { CustomerHomeTilesSection } from './CustomerHomeTilesSection'
+import {
+  getGeneralSettings,
+  updateGeneralSettings,
+} from '@/modules/platform/system-settings/api'
+import {
+  buildHomeRideTilesUpdatePayload,
+  normalizeAdminHomeRideTiles,
+} from '@/modules/platform/system-settings/services/general-branding.service'
 import {
   classifyVehicleService,
   formatCategoryLabel,
@@ -96,9 +107,16 @@ const VehicleImageThumbnail: React.FC<{
 }
 
 export const VehicleTypesListPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const queryClient = useQueryClient()
   const toast = useToast()
   const user = useAuthStore((state) => state.user)
   const canWrite = hasPermission(user, 'vehicles:write')
+  const canViewSettings = hasPermission(user, 'settings:read')
+  const canWriteSettings = hasPermission(user, 'settings:write')
+  const [workspaceView, setWorkspaceView] = useState<'fleet' | 'home_tiles'>(() =>
+    searchParams.get('tab') === 'home_tiles' ? 'home_tiles' : 'fleet',
+  )
   const [services, setServices] = useState<VehicleTypeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -141,6 +159,23 @@ export const VehicleTypesListPage: React.FC = () => {
   useEffect(() => {
     void fetchServices()
   }, [])
+
+  useEffect(() => {
+    if (canViewSettings && searchParams.get('tab') === 'home_tiles') {
+      setWorkspaceView('home_tiles')
+    }
+  }, [canViewSettings, searchParams])
+
+  const switchWorkspaceView = (nextView: 'fleet' | 'home_tiles') => {
+    setWorkspaceView(nextView)
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextView === 'home_tiles') {
+      nextParams.set('tab', 'home_tiles')
+    } else {
+      nextParams.delete('tab')
+    }
+    setSearchParams(nextParams, { replace: true })
+  }
 
   const stats = useMemo(() => {
     let ac = 0
@@ -571,40 +606,42 @@ export const VehicleTypesListPage: React.FC = () => {
     <PageWrapper className={EXECUTIVE_PAGE_WRAPPER_CLASS}>
       <ExecutivePageHeader
         title="Fleet Services & Vehicle Types"
-        description="Manage vehicle service tiers, passenger and luggage capacities, pricing summaries, and app availability."
+        description="Manage dispatchable vehicle tiers, passenger capacities, pricing summaries, and Customer Home Book a ride tiles in one place."
         lastUpdated={lastUpdated}
         onRefresh={() => void fetchServices()}
         isRefreshing={loading}
         actions={
-          <div className="flex items-center gap-2.5">
-            <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={cn(
-                  'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
-                  viewMode === 'grid'
-                    ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
-                )}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={cn(
-                  'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
-                  viewMode === 'table'
-                    ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
-                )}
-              >
-                <TableIcon className="w-3.5 h-3.5" />
-                Table
-              </button>
-            </div>
+          <div className="flex items-center gap-2.5 flex-wrap justify-end">
+            {workspaceView === 'fleet' && (
+              <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
+                    viewMode === 'grid'
+                      ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+                  )}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  Grid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
+                    viewMode === 'table'
+                      ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+                  )}
+                >
+                  <TableIcon className="w-3.5 h-3.5" />
+                  Table
+                </button>
+              </div>
+            )}
 
             {canWrite && (
               <Button
@@ -620,6 +657,49 @@ export const VehicleTypesListPage: React.FC = () => {
           </div>
         }
       />
+
+      {canViewSettings && (
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="inline-flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => switchWorkspaceView('fleet')}
+              className={cn(
+                'px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
+                workspaceView === 'fleet'
+                  ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+              )}
+            >
+              <Car className="w-3.5 h-3.5" />
+              Fleet Services ({services.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => switchWorkspaceView('home_tiles')}
+              className={cn(
+                'px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer',
+                workspaceView === 'home_tiles'
+                  ? 'bg-white dark:bg-slate-900 text-[#1F2B6D] dark:text-blue-400 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+              )}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              Home Ride Tiles
+            </button>
+          </div>
+        </div>
+      )}
+
+      {workspaceView === 'home_tiles' && canViewSettings ? (
+        <CustomerHomeTilesSection
+          fleetServices={services}
+          canWriteSettings={canWriteSettings}
+          canEditFleet={canWrite}
+          onEditFleetService={handleEdit}
+        />
+      ) : (
+        <>
 
       {/* ───── METRIC STATS (Single-Color Brand Navy) ───── */}
       <InfoCardGrid cols={4} className="gap-3.5">
@@ -977,6 +1057,8 @@ export const VehicleTypesListPage: React.FC = () => {
           </div>
         </SectionCard>
       )}
+        </>
+      )}
 
       <VehicleTypeDetailsModal
         isOpen={Boolean(detailsService)}
@@ -995,6 +1077,36 @@ export const VehicleTypesListPage: React.FC = () => {
         existingCodes={services.map((s) => s.code)}
         onSuccess={(info) => {
           void fetchServices()
+          if (
+            canWriteSettings &&
+            info?.hasImage &&
+            (info.category === 'auto' || info.category === 'bike')
+          ) {
+            const targetKey = info.category
+            const singleMatchInCategory =
+              services.filter((s) => normalizeCategoryKey(s.category) === targetKey).length <= 1
+            if (singleMatchInCategory) {
+              void (async () => {
+                try {
+                  const general = await getGeneralSettings()
+                  const normalizedTiles = normalizeAdminHomeRideTiles(general?.homeRideTiles?.value)
+                  const matchingTile = normalizedTiles.find((t) => t.key === targetKey)
+                  if (matchingTile && (matchingTile.iconUrl.trim() || matchingTile.label.trim())) {
+                    const synced = normalizedTiles.map((t) =>
+                      t.key === targetKey ? { ...t, label: '', iconUrl: '' } : t,
+                    )
+                    const updated = await updateGeneralSettings(
+                      buildHomeRideTilesUpdatePayload(synced),
+                    )
+                    queryClient.setQueryData(['settings', 'general'], updated)
+                    void queryClient.invalidateQueries({ queryKey: ['settings', 'general'] })
+                  }
+                } catch {
+                  // Non-fatal sync cleanup; Home tab shows manual Reset option if needed
+                }
+              })()
+            }
+          }
           setSuccessNotice({
             title: info?.isEditing ? 'Fleet Service Updated' : 'Fleet Service Created',
             message: info?.name

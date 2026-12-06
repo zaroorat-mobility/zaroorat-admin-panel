@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
-import { useDisputes, useResolveDispute } from '../../hooks'
+import { useChargebacks, useDisputes, useResolveDispute } from '../../hooks'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -41,12 +41,14 @@ import {
   DISPUTE_DEPARTMENTS,
   type DisputeDepartment,
   type DisputeResolutionType,
+  type GatewayChargeback,
   type PaymentDispute,
 } from '../types'
 
 export const DisputesListPage: React.FC = () => {
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const disputesBasePath = location.pathname.startsWith('/operations/disputes')
     ? '/operations/disputes'
@@ -56,11 +58,16 @@ export const DisputesListPage: React.FC = () => {
     hasPermission(user, 'operations:write') ||
     hasPermission(user, 'support:write')
   const canResolveDisputes = hasPermission(user, 'finance:execute')
+  const canViewChargebacks =
+    !location.pathname.startsWith('/operations/disputes') && hasPermission(user, 'finance:read')
 
   const [search, setSearch] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState<'all' | DisputeDepartment>('all')
-  const [activeTab, setActiveTab] = useState<'all' | 'active' | 'resolved'>('all')
+  const [activeTab, setActiveTab] = useState<'all' | 'active' | 'resolved' | 'chargebacks'>(() =>
+    searchParams.get('tab') === 'chargebacks' && canViewChargebacks ? 'chargebacks' : 'all',
+  )
   const [page, setPage] = useState(1)
+  const [chargebackPage, setChargebackPage] = useState(1)
   const [limit] = useState(20)
   const [lastUpdated, setLastUpdated] = useState(() => formatFinanceTimestamp())
 
@@ -80,11 +87,19 @@ export const DisputesListPage: React.FC = () => {
     search,
     ...(departmentFilter !== 'all' ? { concernedDepartment: departmentFilter } : {}),
   })
+  const {
+    data: chargebackRes,
+    isLoading: isChargebacksLoading,
+    isFetching: isChargebacksFetching,
+    isError: isChargebacksError,
+    refetch: refetchChargebacks,
+  } = useChargebacks({ page: chargebackPage, limit, search }, canViewChargebacks)
   const { mutate: resolveDispute, isPending: isResolving } = useResolveDispute()
   const allDisputes = data?.data || []
+  const chargebacks = chargebackRes?.data || []
 
   const handleRefresh = async () => {
-    await refetch()
+    await Promise.all([refetch(), canViewChargebacks ? refetchChargebacks() : Promise.resolve()])
     setLastUpdated(formatFinanceTimestamp())
   }
 
@@ -324,20 +339,122 @@ export const DisputesListPage: React.FC = () => {
     )
   }
 
+  const chargebackColumns: DataTableColumn<GatewayChargeback>[] = [
+    {
+      key: 'gatewayCaseId',
+      label: 'Gateway Case',
+      align: 'left',
+      render: (val: string | null, row) => (
+        <div className="flex flex-col">
+          <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
+            {val || row.id.slice(0, 12)}
+          </span>
+          {row.gateway ? (
+            <span className="text-[10px] uppercase text-slate-400">{row.gateway}</span>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'accountHolderName',
+      label: 'Account Holder',
+      align: 'left',
+      render: (val: string, row) => (
+        <div className="flex flex-col">
+          <span className="font-semibold text-slate-800 dark:text-slate-100 text-xs">{val}</span>
+          <span className="font-mono text-[10px] text-slate-400">{row.purpose}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'gatewayTxnId',
+      label: 'Gateway Txn ID',
+      align: 'left',
+      render: (val: string | null, row) => (
+        <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+          {val || row.transactionId}
+        </span>
+      ),
+    },
+    {
+      key: 'amount',
+      label: 'Amount',
+      sortable: true,
+      align: 'right',
+      render: (val: number) => (
+        <span className="font-mono font-bold text-slate-900 dark:text-white text-xs whitespace-nowrap">
+          ₹{val.toFixed(2)}
+        </span>
+      ),
+    },
+    {
+      key: 'reasonCode',
+      label: 'Reason Code',
+      align: 'center',
+      render: (val: string | null) => (
+        <span className="font-mono text-xs text-slate-500">{val || '—'}</span>
+      ),
+    },
+    {
+      key: 'evidenceDueAt',
+      label: 'Evidence Due',
+      align: 'center',
+      render: (val: string | null) => (
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          {val ? new Date(val).toLocaleDateString('en-IN') : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      align: 'center',
+      render: (val: string) => (
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+          {val}
+        </span>
+      ),
+    },
+    {
+      key: 'createdAt',
+      label: 'Created',
+      sortable: true,
+      align: 'center',
+      render: (val: string) => (
+        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          {new Date(val).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}
+        </span>
+      ),
+    },
+  ]
+
   const tabs: FinanceTabItem[] = [
     { id: 'all', label: 'All Disputes', count: allDisputes.length },
     { id: 'active', label: 'Active Queue', count: activeDisputes.length },
     { id: 'resolved', label: 'Resolved Today', count: resolvedToday.length },
+    ...(canViewChargebacks
+      ? [
+          {
+            id: 'chargebacks',
+            label: 'Gateway Chargebacks',
+            count: chargebackRes?.meta?.totalCount ?? chargebacks.length,
+          },
+        ]
+      : []),
   ]
 
   return (
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
-        title="Payment Disputes Center"
-        description="Investigate upfront estimate vs. final fare mismatches, uncollected driver cash reports, double debits, and cancel fee disputes."
+        title="Payment Disputes & Chargebacks"
+        description="Investigate fare disputes, driver-charge gateway disputes, and Razorpay chargebacks across recharges and subscriptions."
         lastUpdated={lastUpdated}
         onRefresh={handleRefresh}
-        isRefreshing={isFetching}
+        isRefreshing={isFetching || isChargebacksFetching}
         actions={
           canTriageDisputes ? (
             <button
@@ -412,73 +529,121 @@ export const DisputesListPage: React.FC = () => {
         tabs={tabs}
         activeTab={activeTab}
         onChange={(id) => {
-          setActiveTab(id as 'all' | 'active' | 'resolved')
+          const next = id as 'all' | 'active' | 'resolved' | 'chargebacks'
+          setActiveTab(next)
           setPage(1)
+          setChargebackPage(1)
+          if (next === 'chargebacks') {
+            setSearchParams({ tab: 'chargebacks' })
+          } else if (searchParams.get('tab')) {
+            setSearchParams({})
+          }
         }}
       />
 
       <FinanceFilterBar
-        hasActiveFilters={Boolean(search.trim() || departmentFilter !== 'all')}
+        hasActiveFilters={Boolean(
+          search.trim() || (activeTab !== 'chargebacks' && departmentFilter !== 'all'),
+        )}
         onReset={() => {
           setSearch('')
           setDepartmentFilter('all')
           setPage(1)
+          setChargebackPage(1)
         }}
       >
-        <FinanceFilterSelect
-          label="Concerned Department"
-          value={departmentFilter}
-          onChange={(v) => {
-            setDepartmentFilter(v as 'all' | DisputeDepartment)
-            setPage(1)
-          }}
-          options={[
-            { value: 'all', label: 'All Departments' },
-            ...DISPUTE_DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
-          ]}
-          className="lg:col-span-4"
-        />
+        {activeTab !== 'chargebacks' && (
+          <FinanceFilterSelect
+            label="Concerned Department"
+            value={departmentFilter}
+            onChange={(v) => {
+              setDepartmentFilter(v as 'all' | DisputeDepartment)
+              setPage(1)
+            }}
+            options={[
+              { value: 'all', label: 'All Departments' },
+              ...DISPUTE_DEPARTMENTS.map((dept) => ({ value: dept, label: dept })),
+            ]}
+            className="lg:col-span-4"
+          />
+        )}
         <FinanceSearchInput
-          label="Search Disputes"
+          label={activeTab === 'chargebacks' ? 'Search Chargebacks' : 'Search Disputes'}
           value={search}
           onChange={(val) => {
             setSearch(val)
             setPage(1)
+            setChargebackPage(1)
           }}
-          placeholder="Search Dispute ID, Ride ID, Rider, Driver or Type..."
-          className="lg:col-span-8"
+          placeholder={
+            activeTab === 'chargebacks'
+              ? 'Search Gateway Case ID, Reason Code, or Gateway Txn ID...'
+              : 'Search Dispute ID, Ride ID, Rider, Driver or Type...'
+          }
+          className={activeTab === 'chargebacks' ? 'lg:col-span-12' : 'lg:col-span-8'}
         />
       </FinanceFilterBar>
 
-      <FinanceSectionCard
-        title={`PAYMENT DISPUTES (${data?.meta?.totalCount ?? disputes.length})`}
-        subtitle="Click any row to review fare comparison telemetry, linked rides, and resolution options."
-        icon={<ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />}
-      >
-        <DataTable
-          columns={columns}
-          data={disputes}
-          compact={true}
-          isLoading={isLoading}
-          isError={isError}
-          onRetry={() => void refetch()}
-          selectable={false}
-          hideToolbar={true}
-          hidePagination={true}
-          className="border-0 shadow-none rounded-none bg-transparent"
-          onRowClick={(row) => setDetailDispute(row)}
-          resultLabel="disputes"
-          pageSizeOptions={[5, 10, 25, 50]}
-        />
-        <FinanceServerPagination
-          currentPage={data?.meta?.currentPage ?? page}
-          pageSize={data?.meta?.pageSize ?? limit}
-          totalCount={data?.meta?.totalCount ?? disputes.length}
-          totalPages={data?.meta?.totalPages ?? 1}
-          onPageChange={setPage}
-          label="disputes"
-        />
-      </FinanceSectionCard>
+      {activeTab === 'chargebacks' && canViewChargebacks ? (
+        <FinanceSectionCard
+          title={`GATEWAY CHARGEBACKS (${chargebackRes?.meta?.totalCount ?? chargebacks.length})`}
+          subtitle="Razorpay chargeback cases raised on driver commission recharges, subscription payments, or rider top-ups."
+          icon={<CreditCard className="w-[18px] h-[18px]" strokeWidth={2} />}
+        >
+          <DataTable
+            columns={chargebackColumns}
+            data={chargebacks}
+            compact={true}
+            isLoading={isChargebacksLoading}
+            isError={isChargebacksError}
+            onRetry={() => void refetchChargebacks()}
+            selectable={false}
+            hideToolbar={true}
+            hidePagination={true}
+            className="border-0 shadow-none rounded-none bg-transparent"
+            resultLabel="chargebacks"
+            pageSizeOptions={[5, 10, 25, 50]}
+          />
+          <FinanceServerPagination
+            currentPage={chargebackRes?.meta?.currentPage ?? chargebackPage}
+            pageSize={chargebackRes?.meta?.pageSize ?? limit}
+            totalCount={chargebackRes?.meta?.totalCount ?? chargebacks.length}
+            totalPages={chargebackRes?.meta?.totalPages ?? 1}
+            onPageChange={setChargebackPage}
+            label="chargebacks"
+          />
+        </FinanceSectionCard>
+      ) : (
+        <FinanceSectionCard
+          title={`PAYMENT DISPUTES (${data?.meta?.totalCount ?? disputes.length})`}
+          subtitle="Click any row to review fare comparison telemetry, linked rides, and resolution options."
+          icon={<ShieldAlert className="w-[18px] h-[18px]" strokeWidth={2} />}
+        >
+          <DataTable
+            columns={columns}
+            data={disputes}
+            compact={true}
+            isLoading={isLoading}
+            isError={isError}
+            onRetry={() => void refetch()}
+            selectable={false}
+            hideToolbar={true}
+            hidePagination={true}
+            className="border-0 shadow-none rounded-none bg-transparent"
+            onRowClick={(row) => setDetailDispute(row)}
+            resultLabel="disputes"
+            pageSizeOptions={[5, 10, 25, 50]}
+          />
+          <FinanceServerPagination
+            currentPage={data?.meta?.currentPage ?? page}
+            pageSize={data?.meta?.pageSize ?? limit}
+            totalCount={data?.meta?.totalCount ?? disputes.length}
+            totalPages={data?.meta?.totalPages ?? 1}
+            onPageChange={setPage}
+            label="disputes"
+          />
+        </FinanceSectionCard>
+      )}
 
       <CreateDisputeModal
         isOpen={isCreateOpen}

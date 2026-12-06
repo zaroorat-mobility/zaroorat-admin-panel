@@ -3,7 +3,10 @@ import { Modal } from '@/shared/components/ui/Modal'
 import { Button } from '@/shared/components/ui/Button'
 import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { api, API_ENDPOINTS } from '@/infrastructure/api'
-import { uploadFile } from '@/shared/services/file-upload.service'
+import {
+  ACCEPTED_VECTOR_OR_RASTER_IMAGE_TYPES,
+  uploadImageAssetFile,
+} from '@/shared/services/image-upload.service'
 import { useToast } from '@/shared/context/toast'
 import { APP_CONFIG } from '@/app/config'
 import { cn } from '@/shared/utils'
@@ -53,7 +56,12 @@ interface VehicleTypeModalProps {
   vehicleType?: VehicleTypeFormData | null
   servicesCount?: number
   existingCodes?: string[]
-  onSuccess: (info?: { isEditing: boolean; name: string }) => void
+  onSuccess: (info?: {
+    isEditing: boolean
+    name: string
+    category?: string
+    hasImage?: boolean
+  }) => void
 }
 
 type ImageSourceMode = 'upload' | 'url'
@@ -68,6 +76,7 @@ interface StarterPreset {
   seats: number
   luggage: number
   icon: string
+  description?: string
 }
 
 const STARTER_PRESETS: StarterPreset[] = [
@@ -77,6 +86,54 @@ const STARTER_PRESETS: StarterPreset[] = [
   { key: 'cab_xl_ac', label: 'Cab XL (AC)', name: 'Cab XL', category: 'car', hasAc: true, badge: 'AC', seats: 6, luggage: 4, icon: 'cab-xl' },
   { key: 'cab_mini_non_ac', label: 'Cab Mini (Non-AC)', name: 'Cab Mini', category: 'car', hasAc: false, badge: 'NON AC', seats: 4, luggage: 2, icon: 'cab-mini' },
   { key: 'cab_economy_non_ac', label: 'Cab Economy (Non-AC)', name: 'Cab Economy', category: 'car', hasAc: false, badge: 'NON AC', seats: 4, luggage: 2, icon: 'cab-economy' },
+  {
+    key: 'rental_city_cab_ac',
+    label: 'Rental City Cab (AC) — Hourly Template',
+    name: 'Rental City Cab',
+    category: 'car',
+    hasAc: true,
+    badge: 'AC',
+    seats: 4,
+    luggage: 2,
+    icon: 'cab-economy',
+    description: 'Dedicated city cab tier for hourly Rental Packages.',
+  },
+  {
+    key: 'outstation_sedan_ac',
+    label: 'Outstation Sedan (AC) — Intercity Template',
+    name: 'Outstation Sedan',
+    category: 'car',
+    hasAc: true,
+    badge: 'AC',
+    seats: 4,
+    luggage: 3,
+    icon: 'cab-premium',
+    description: 'Comfortable inter-city Outstation sedan with highway luggage boot.',
+  },
+  {
+    key: 'outstation_suv_ac',
+    label: 'Outstation SUV (AC) — Highway Template',
+    name: 'Outstation SUV',
+    category: 'car',
+    hasAc: true,
+    badge: 'AC',
+    seats: 6,
+    luggage: 4,
+    icon: 'cab-xl',
+    description: 'Spacious 6-seater SUV for family Outstation trips.',
+  },
+  {
+    key: 'scheduled_executive_ac',
+    label: 'Scheduled Pickup / Airport Sedan (AC)',
+    name: 'Scheduled Executive',
+    category: 'car',
+    hasAc: true,
+    badge: 'AC',
+    seats: 4,
+    luggage: 3,
+    icon: 'cab-premium',
+    description: 'Pre-booked advance pickup & airport transfer sedan.',
+  },
   { key: 'auto', label: 'Auto Rickshaw', name: 'Auto', category: 'auto', hasAc: false, badge: '', seats: 3, luggage: 1, icon: 'auto' },
   { key: 'bike', label: 'Bike / Motorcycle', name: 'Bike', category: 'bike', hasAc: false, badge: '', seats: 1, luggage: 0, icon: 'bike' },
 ]
@@ -116,28 +173,44 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
   const [customCategoryMode, setCustomCategoryMode] = useState(false)
   const [imageMode, setImageMode] = useState<ImageSourceMode>('upload')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(null)
+  const [imageLoadError, setImageLoadError] = useState(false)
   const [mapIconMode, setMapIconMode] = useState<ImageSourceMode>('upload')
   const [uploadingMapIcon, setUploadingMapIcon] = useState(false)
   const mapFileInputRef = useRef<HTMLInputElement>(null)
+  const [uploadedMapIconPreviewUrl, setUploadedMapIconPreviewUrl] = useState<string | null>(null)
+  const [mapIconLoadError, setMapIconLoadError] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const isEditing = Boolean(vehicleType?.id)
 
   useEffect(() => {
+    setUploadedPreviewUrl(null)
+    setUploadedMapIconPreviewUrl(null)
+    setImageLoadError(false)
+    setMapIconLoadError(false)
+
     if (vehicleType) {
       const normalizedCat = normalizeCategoryKey(vehicleType.category)
       setCustomCategoryMode(!STANDARD_CATEGORIES.includes(normalizedCat as 'car' | 'auto' | 'bike'))
       setSelectedPreset('custom')
 
-      if (
-        vehicleType.imageUrl &&
-        !vehicleType.imageUrl.includes('/files/') &&
-        vehicleType.imageUrl.startsWith('http')
-      ) {
-        setImageMode('url')
-      } else {
-        setImageMode('upload')
-      }
+      const rawImageUrl = (vehicleType.imageUrl || '').trim()
+      const isUploadedServiceImage =
+        Boolean(vehicleType.imageFileId) ||
+        !rawImageUrl ||
+        rawImageUrl.includes('/files/') ||
+        rawImageUrl.includes('/vehicle-types/images/') ||
+        !/^https?:\/\//i.test(rawImageUrl)
+      setImageMode(isUploadedServiceImage ? 'upload' : 'url')
+
+      const rawIcon = (vehicleType.icon || '').trim()
+      const isExternalMapIconUrl =
+        /^https?:\/\//i.test(rawIcon) &&
+        !rawIcon.includes('/files/') &&
+        !rawIcon.includes('/vehicle-types/images/') &&
+        !rawIcon.includes('X-Amz-')
+      setMapIconMode(isExternalMapIconUrl ? 'url' : 'upload')
 
       setFormData({
         ...INITIAL_FORM,
@@ -193,63 +266,89 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
           : preset.icon,
       passengerCapacity: preset.seats,
       luggageCapacity: preset.luggage,
+      ...(preset.description ? { description: preset.description } : {}),
     }))
   }
 
-  // ───── 3. FILE UPLOAD HANDLER ─────
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // ───── 3. FILE UPLOAD HANDLERS (PNG / JPG / WebP / SVG->PNG) ─────
+  const uploadVehicleAsset = async ({
+    e,
+    setBusy,
+    onSuccessUploaded,
+    successTitle,
+    successMessage,
+    fallbackError,
+  }: {
+    e: React.ChangeEvent<HTMLInputElement>
+    setBusy: (busy: boolean) => void
+    onSuccessUploaded: (result: { fileId: string; readUrl: string }) => void
+    successTitle: string
+    successMessage: string
+    fallbackError: string
+  }) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
 
-    setUploading(true)
+    setBusy(true)
     setError(null)
     try {
-      const result = await uploadFile(file, 'VEHICLE_IMAGE')
-      handleChange('imageFileId', result.fileId)
-      // Direct S3 URL so mobile apps download directly without depending on dev server origin
-      handleChange('imageUrl', result.readUrl || `/api/v1/vehicle-types/images/${result.fileId}`)
-      toast.success('Image Uploaded', 'Vehicle image uploaded and ready.')
+      const result = await uploadImageAssetFile(file, 'VEHICLE_IMAGE')
+      onSuccessUploaded(result)
+      toast.success(successTitle, successMessage)
     } catch (err: any) {
-      const msg = err?.message || 'Failed to upload image.'
+      const msg = err?.message || fallbackError
       setError(msg)
       toast.error('Upload Failed', msg)
     } finally {
-      setUploading(false)
+      setBusy(false)
     }
   }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    uploadVehicleAsset({
+      e,
+      setBusy: setUploading,
+      onSuccessUploaded: (result) => {
+        handleChange('imageFileId', result.fileId)
+        // Always persist permanent backend proxy path (avoids saving short-lived presigned URLs in DB)
+        handleChange('imageUrl', `/api/v1/vehicle-types/images/${result.fileId}`)
+        setUploadedPreviewUrl(result.readUrl || null)
+        setImageLoadError(false)
+      },
+      successTitle: 'Image Uploaded',
+      successMessage: 'Vehicle image uploaded and ready.',
+      fallbackError: 'Failed to upload image.',
+    })
 
   const handleClearImage = () => {
     handleChange('imageFileId', '')
     handleChange('imageUrl', '')
+    setUploadedPreviewUrl(null)
+    setImageLoadError(false)
   }
 
-  // ───── 3b. MAP TOP-VIEW ICON UPLOAD HANDLER ─────
-  const handleMapIconFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-
-    setUploadingMapIcon(true)
-    setError(null)
-    try {
-      const result = await uploadFile(file, 'VEHICLE_IMAGE')
-      if (result.fileId) {
-        // Always store permanent backend proxy path (avoids S3 presigned URL expiration)
-        handleChange('icon', `/api/v1/vehicle-types/images/${result.fileId}`)
-      }
-      toast.success('Map Icon Uploaded', 'Top-view marker icon ready for live maps.')
-    } catch (err: any) {
-      const msg = err?.message || 'Failed to upload map icon.'
-      setError(msg)
-      toast.error('Upload Failed', msg)
-    } finally {
-      setUploadingMapIcon(false)
-    }
-  }
+  const handleMapIconFileChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    uploadVehicleAsset({
+      e,
+      setBusy: setUploadingMapIcon,
+      onSuccessUploaded: (result) => {
+        if (result.fileId) {
+          // Always store permanent backend proxy path (avoids S3 presigned URL expiration)
+          handleChange('icon', `/api/v1/vehicle-types/images/${result.fileId}`)
+          setUploadedMapIconPreviewUrl(result.readUrl || null)
+          setMapIconLoadError(false)
+        }
+      },
+      successTitle: 'Map Icon Uploaded',
+      successMessage: 'Top-view marker icon ready for live maps.',
+      fallbackError: 'Failed to upload map icon.',
+    })
 
   const handleClearMapIcon = () => {
     handleChange('icon', '')
+    setUploadedMapIconPreviewUrl(null)
+    setMapIconLoadError(false)
   }
 
   // ───── 4. SUBMIT HANDLER ─────
@@ -343,7 +442,12 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
         })
       }
 
-      onSuccess({ isEditing: editingExisting, name: formData.name.trim() })
+      onSuccess({
+        isEditing: editingExisting,
+        name: formData.name.trim(),
+        category: cleanCategory,
+        hasImage: Boolean(basePayload.imageUrl),
+      })
       onClose()
     } catch (err: any) {
       const errorMsg =
@@ -360,6 +464,9 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
 
   // ───── 5. RESOLVE PREVIEW IMAGE ─────
   const previewIconSrc = useMemo(() => {
+    if (uploadedPreviewUrl) {
+      return uploadedPreviewUrl
+    }
     if (formData.imageUrl) {
       if (formData.imageUrl.startsWith('http') || formData.imageUrl.startsWith('data:')) {
         return formData.imageUrl
@@ -368,7 +475,11 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
       return `${apiHost}${formData.imageUrl.startsWith('/') ? '' : '/'}${formData.imageUrl}`
     }
     return null
-  }, [formData.imageUrl])
+  }, [uploadedPreviewUrl, formData.imageUrl])
+
+  useEffect(() => {
+    setImageLoadError(false)
+  }, [previewIconSrc])
 
   // Check if formData.icon is a custom uploaded image or URL (not just a preset keyword like 'auto')
   const isCustomMapIcon = useMemo(() => {
@@ -385,6 +496,9 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
 
   // Resolve preview for Map Top-View Icon
   const previewMapIconSrc = useMemo(() => {
+    if (uploadedMapIconPreviewUrl) {
+      return uploadedMapIconPreviewUrl
+    }
     if (!isCustomMapIcon) return null
     const val = formData.icon.trim()
     if (val.startsWith('http') || val.startsWith('data:')) {
@@ -395,7 +509,11 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
       : val.startsWith('/') ? val : `/${val}`
     const apiHost = APP_CONFIG.api.baseUrl.replace(/\/api\/v1\/?$/, '')
     return `${apiHost}${clean}`
-  }, [formData.icon, isCustomMapIcon])
+  }, [uploadedMapIconPreviewUrl, formData.icon, isCustomMapIcon])
+
+  useEffect(() => {
+    setMapIconLoadError(false)
+  }, [previewMapIconSrc])
 
   const currentCategoryLabel = formatCategoryLabel(formData.category)
 
@@ -992,45 +1110,82 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept={ACCEPTED_VECTOR_OR_RASTER_IMAGE_TYPES}
                   className="hidden"
                   onChange={handleFileChange}
                 />
 
                 {formData.imageFileId || formData.imageUrl ? (
-                  <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-11 h-9 rounded-lg border border-[#D4DAE9] dark:border-slate-700 bg-[#F4F6FB] dark:bg-slate-800 overflow-hidden flex items-center justify-center shrink-0">
-                        <img
-                          src={previewIconSrc || ''}
-                          alt="Uploaded preview"
-                          className="w-full h-full object-contain p-0.5"
-                        />
+                  previewIconSrc && !imageLoadError ? (
+                    <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-11 h-9 rounded-lg border border-[#D4DAE9] dark:border-slate-700 bg-slate-200 dark:bg-slate-800 overflow-hidden flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundImage:
+                              'repeating-conic-gradient(rgba(15,23,42,0.14) 0% 25%, rgba(255,255,255,0.22) 0% 50%)',
+                            backgroundSize: '10px 10px',
+                          }}
+                        >
+                          <img
+                            src={previewIconSrc}
+                            alt="Uploaded preview"
+                            onError={() => setImageLoadError(true)}
+                            className="w-full h-full object-contain p-0.5"
+                          />
+                        </div>
+                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                          Image attached
+                        </span>
                       </div>
-                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
-                        Image attached
-                      </span>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={uploading}
-                        className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
-                      >
-                        {uploading ? 'Uploading...' : 'Replace'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleClearImage}
-                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
-                        title="Remove image"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploading}
+                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
+                        >
+                          {uploading ? 'Uploading...' : 'Replace'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearImage}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                          title="Remove image"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-center justify-between p-2.5 bg-amber-50/70 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-800/60">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span className="text-xs font-semibold text-amber-800 dark:text-amber-300 truncate">
+                          Image missing in bucket — re-upload
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploading}
+                          className="px-2.5 py-1 text-xs font-semibold text-[#1F2B6D] bg-white hover:bg-slate-100 border border-slate-200 dark:text-slate-200 dark:bg-slate-800 dark:border-slate-700 rounded-lg transition"
+                        >
+                          {uploading ? 'Uploading...' : 'Upload'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearImage}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                          title="Clear broken image reference"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <div
                     onClick={() => fileInputRef.current?.click()}
@@ -1048,7 +1203,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                           Upload vehicle image
                         </span>
                         <span className="text-[10.5px] text-slate-400 mt-0.5">
-                          PNG, JPG, or WebP
+                          PNG, JPG, WebP, or SVG
                         </span>
                       </>
                     )}
@@ -1062,7 +1217,9 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                 onChange={(e) => {
                   const url = e.target.value
                   handleChange('imageUrl', url)
-                  if (url && !url.includes('/files/')) {
+                  setUploadedPreviewUrl(null)
+                  setImageLoadError(false)
+                  if (url && !url.includes('/files/') && !url.includes('/vehicle-types/images/')) {
                     handleChange('imageFileId', '')
                   }
                 }}
@@ -1114,45 +1271,75 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                 <input
                   ref={mapFileInputRef}
                   type="file"
-                  accept="image/png,image/webp,image/svg+xml"
+                  accept={ACCEPTED_VECTOR_OR_RASTER_IMAGE_TYPES}
                   className="hidden"
                   onChange={handleMapIconFileChange}
                 />
 
                 {isCustomMapIcon ? (
-                  <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-10 h-9 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/40 flex items-center justify-center p-1 shrink-0">
-                        <img
-                          src={previewMapIconSrc || ''}
-                          alt="Map icon"
-                          className="w-full h-full object-contain"
-                        />
+                  previewMapIconSrc && !mapIconLoadError ? (
+                    <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-9 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/40 flex items-center justify-center p-1 shrink-0">
+                          <img
+                            src={previewMapIconSrc}
+                            alt="Map icon"
+                            onError={() => setMapIconLoadError(true)}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                          Custom marker active
+                        </span>
                       </div>
-                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 truncate">
-                        Custom marker active
-                      </span>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => mapFileInputRef.current?.click()}
-                        disabled={uploadingMapIcon}
-                        className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
-                      >
-                        {uploadingMapIcon ? 'Uploading...' : 'Replace'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleClearMapIcon}
-                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
-                        title="Remove custom map icon"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => mapFileInputRef.current?.click()}
+                          disabled={uploadingMapIcon}
+                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-lg transition"
+                        >
+                          {uploadingMapIcon ? 'Uploading...' : 'Replace'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearMapIcon}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                          title="Remove custom map icon"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-center justify-between p-2.5 bg-amber-50/70 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-800/60">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span className="text-xs font-semibold text-amber-800 dark:text-amber-300 truncate">
+                          Map icon missing in bucket — re-upload
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => mapFileInputRef.current?.click()}
+                          disabled={uploadingMapIcon}
+                          className="px-2.5 py-1 text-xs font-semibold text-[#1F2B6D] bg-white hover:bg-slate-100 border border-slate-200 dark:text-slate-200 dark:bg-slate-800 dark:border-slate-700 rounded-lg transition"
+                        >
+                          {uploadingMapIcon ? 'Uploading...' : 'Upload'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearMapIcon}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                          title="Remove custom map icon"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <div
                     onClick={() => mapFileInputRef.current?.click()}
@@ -1170,7 +1357,7 @@ export const VehicleTypeModal: React.FC<VehicleTypeModalProps> = ({
                           Upload top-down icon (optional)
                         </span>
                         <span className="text-[10.5px] text-slate-400 mt-0.5">
-                          PNG, WebP, or SVG
+                          PNG, JPG, WebP, or SVG
                         </span>
                       </>
                     )}

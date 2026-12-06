@@ -36,6 +36,8 @@ import {
   Eye,
   ToggleLeft,
   ToggleRight,
+  Clock,
+  Compass,
 } from 'lucide-react'
 import type { FareRule } from '../types'
 import { FareRuleDetailsModal } from '../components/FareRuleDetailsModal'
@@ -46,6 +48,7 @@ interface DisplayFareRule {
   code: string
   ruleName: string
   cityZone: string
+  serviceType: 'instant' | 'scheduled'
   vehicleCategory: string
   vehicleTypeId?: string
   baseFare: string
@@ -75,6 +78,7 @@ export function toDisplayFareRule(r: FareRule): DisplayFareRule {
       code,
       ruleName: r.ruleName,
       cityZone: cityLabel,
+      serviceType: r.serviceType?.toLowerCase() === 'scheduled' ? 'scheduled' : 'instant',
       vehicleCategory: vLabel,
       vehicleTypeId: r.vehicleTypeId,
       baseFare: `₹${r.baseFare.toFixed(2)}`,
@@ -163,7 +167,7 @@ export const FareRulesListPage: React.FC = () => {
       }
       // Service Type filter (matches live backend serviceType)
       if (appliedFilters.serviceType) {
-        if ((r.rawRule?.serviceType ?? '') !== appliedFilters.serviceType) return false
+        if (r.serviceType !== appliedFilters.serviceType) return false
       }
       // Status filter
       if (appliedFilters.status && r.status !== appliedFilters.status) {
@@ -354,6 +358,23 @@ export const FareRulesListPage: React.FC = () => {
         render: (v: string) => (
           <span className="font-medium text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap">
             {v}
+          </span>
+        ),
+      },
+      {
+        key: 'serviceType',
+        label: 'Service Type',
+        sortable: true,
+        align: 'center',
+        render: (v: 'instant' | 'scheduled') => (
+          <span
+            className={
+              v === 'scheduled'
+                ? 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-300 whitespace-nowrap'
+                : 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap'
+            }
+          >
+            {v === 'scheduled' ? 'Scheduled' : 'Instant'}
           </span>
         ),
       },
@@ -581,6 +602,24 @@ export const FareRulesListPage: React.FC = () => {
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           <button
             type="button"
+            onClick={() => navigate('/pricing-management/rentals')}
+            className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Rental Packages</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/pricing-management/outstation')}
+            className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-[#1F2B6D] dark:text-slate-200 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>Outstation Plans</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExport}
             className="px-3.5 py-2 rounded-[10px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
           >
@@ -725,7 +764,7 @@ export const FareRulesListPage: React.FC = () => {
                   <p className="text-2xl font-extrabold text-[#1F2B6D] dark:text-white tracking-tight leading-none">
                     {serviceTypesCovered.length}
                   </p>
-                  <span title="Instant booking supported" className="inline-flex items-center">
+                  <span title="Instant and Scheduled booking supported" className="inline-flex items-center">
                     <Info className="w-3.5 h-3.5 text-slate-400 cursor-pointer" />
                   </span>
                 </div>
@@ -736,7 +775,7 @@ export const FareRulesListPage: React.FC = () => {
             </div>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-            Instant point-to-point
+            Instant &amp; Scheduled rides
           </p>
         </div>
       </div>
@@ -782,6 +821,7 @@ export const FareRulesListPage: React.FC = () => {
           options={[
             { value: '', label: 'All Services' },
             { value: 'instant', label: 'Instant' },
+            { value: 'scheduled', label: 'Scheduled' },
           ]}
           className="lg:col-span-2"
         />

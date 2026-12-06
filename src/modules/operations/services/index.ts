@@ -225,6 +225,7 @@ const updateComplaintStatus = async (
     open: 'OPEN',
     assigned: 'IN_PROGRESS',
     investigating: 'IN_PROGRESS',
+    waiting_customer: 'WAITING_CUSTOMER',
     resolved: 'RESOLVED',
     closed: 'CLOSED',
   }
@@ -331,6 +332,7 @@ export const OperationsService = {
   resolveComplaint,
   closeComplaint,
   addComplaintMessage,
+  getTicketAgents: () => operationsApi.getTicketAgents(),
 }
 
 export default OperationsService

@@ -19,6 +19,7 @@ export const CreateRefundPage: React.FC = () => {
   const [createdRefund, setCreatedRefund] = useState<RefundRequest | null>(null)
 
   const queryParams = new URLSearchParams(location.search)
+  const defaultTransactionId = queryParams.get('transactionId') || ''
   const defaultRideId = queryParams.get('rideId') || ''
   const defaultDisputeId = queryParams.get('disputeId') || ''
   const defaultSource = (queryParams.get('source') as RefundSource) || 'manual'
@@ -26,6 +27,7 @@ export const CreateRefundPage: React.FC = () => {
   const defaultReason = queryParams.get('reason') || ''
 
   const form = useCreateRefundForm({
+    initialTransactionId: defaultTransactionId,
     initialRideId: defaultRideId,
     initialDisputeId: defaultDisputeId,
     initialSource: defaultSource,
@@ -37,8 +39,8 @@ export const CreateRefundPage: React.FC = () => {
   return (
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
-        title="Create Refund Request"
-        description="Initiate gateway credit adjustments, wallet deposit compensations, and cancel waivers."
+        title="Create Gateway Refund Request"
+        description="Reverse a driver commission wallet recharge or subscription plan payment on Razorpay."
         backTo="/financial-operations/refunds"
         backTitle="Back to Refunds"
         actions={
@@ -72,7 +74,7 @@ export const CreateRefundPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={form.isPending || form.isLoadingRide}
+              disabled={form.isPending || form.isLoadingRide || form.isLoadingTxn}
               className={FINANCE_PRIMARY_BTN_CLASS}
             >
               <Save className="w-4 h-4" />

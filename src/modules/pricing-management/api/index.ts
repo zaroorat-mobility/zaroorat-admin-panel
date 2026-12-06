@@ -357,7 +357,7 @@ export interface SimulatePricingInput {
   vehicleTypeId?: string
   vehicleType?: string
   cityCode: string
-  serviceType?: 'instant' | null
+  serviceType?: 'instant' | 'scheduled' | null
   serviceZoneId?: string | null
   pickupLat?: number
   pickupLng?: number

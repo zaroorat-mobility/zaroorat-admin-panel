@@ -30,9 +30,28 @@ export const RefundSummaryCard: React.FC<RefundSummaryCardProps> = ({ request })
         />
         <FinanceSpecRow
           icon={<User className="w-3.5 h-3.5" />}
-          label="Rider / Passenger"
-          value={request.riderName}
+          label={request.rideId ? 'Rider / Passenger' : 'Driver / Account Holder'}
+          value={
+            request.driverCode
+              ? `${request.accountHolderName || request.riderName} (${request.driverCode})`
+              : request.accountHolderName || request.riderName
+          }
         />
+        {request.purpose && (
+          <FinanceSpecRow
+            icon={<Tag className="w-3.5 h-3.5" />}
+            label="Payment Purpose"
+            value={formatStatusLabel(request.purpose)}
+          />
+        )}
+        {request.gatewayTxnId && (
+          <FinanceSpecRow
+            icon={<Tag className="w-3.5 h-3.5" />}
+            label="Gateway Payment Ref"
+            value={request.gatewayTxnId}
+            valueClassName="font-mono"
+          />
+        )}
         <FinanceSpecRow
           icon={<Calendar className="w-3.5 h-3.5" />}
           label="Requested Date"

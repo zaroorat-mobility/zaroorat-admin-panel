@@ -52,6 +52,9 @@ export interface ExecutiveFilterSelectProps {
   className?: string
 }
 
+const hasColSpanClass = (className?: string) =>
+  /\b(?:sm:|md:|lg:|xl:)?col-span-/.test(className ?? '')
+
 export const ExecutiveFilterSelect: React.FC<ExecutiveFilterSelectProps> = ({
   label,
   value,
@@ -59,7 +62,7 @@ export const ExecutiveFilterSelect: React.FC<ExecutiveFilterSelectProps> = ({
   options,
   className,
 }) => (
-  <div className={cn('lg:col-span-3', className)}>
+  <div className={cn(!hasColSpanClass(className) && 'lg:col-span-3', className)}>
     {label && (
       <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 mb-1">
         {label}
@@ -99,7 +102,7 @@ export const ExecutiveSearchInput: React.FC<ExecutiveSearchInputProps> = ({
   className,
   inputClassName,
 }) => (
-  <div className={cn('lg:col-span-5', className)}>
+  <div className={cn(!hasColSpanClass(className) && 'lg:col-span-5', className)}>
     {label && (
       <label className="block text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300 mb-1">
         {label}
@@ -131,7 +134,7 @@ export const ExecutiveDateInput: React.FC<ExecutiveDateInputProps> = ({
   clearable = true,
   ...props
 }) => (
-  <div className={cn('lg:col-span-2', className)}>
+  <div className={cn(!hasColSpanClass(className) && 'lg:col-span-2', className)}>
     <DatePicker compact clearable={clearable} {...props} />
   </div>
 )

@@ -65,7 +65,7 @@ export const CreateDisputePage: React.FC = () => {
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
         title="Log Payment Dispute"
-        description="Initiate financial adjustments, fare review audits, and customer wallet chargebacks."
+        description="Initiate ride billing investigations, commission adjustments, and dispute resolutions."
         backTo={disputesBasePath}
         backTitle="Back to Disputes"
         actions={

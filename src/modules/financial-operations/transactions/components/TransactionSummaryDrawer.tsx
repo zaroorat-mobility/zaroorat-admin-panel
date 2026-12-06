@@ -87,16 +87,21 @@ export const TransactionSummaryDrawer: React.FC<Props> = ({
               label="Payment Method"
               value={<PaymentMethodBadge method={txn.paymentMethod} />}
             />
-            <FinanceSpecRow
-              label="Rider ID"
-              value={txn.riderId || 'None'}
-              valueClassName="font-mono"
-            />
+            {txn.accountHolderName && (
+              <FinanceSpecRow label="Account Holder" value={txn.accountHolderName} />
+            )}
             <FinanceSpecRow
               label="Driver ID"
-              value={txn.driverId || 'None'}
+              value={txn.driverCode || txn.driverId || 'None'}
               valueClassName="font-mono"
             />
+            {txn.rideId && (
+              <FinanceSpecRow
+                label="Rider ID"
+                value={txn.riderId || 'None'}
+                valueClassName="font-mono"
+              />
+            )}
           </FinanceSpecList>
         </div>
 
@@ -108,8 +113,8 @@ export const TransactionSummaryDrawer: React.FC<Props> = ({
           </h4>
           <FinanceSpecList>
             <FinanceSpecRow
-              label="Ride Fare"
-              value={`₹${txn.rideFare.toFixed(2)}`}
+              label={txn.rideId ? 'Ride Fare' : 'Order Amount'}
+              value={`₹${(txn.rideId ? txn.rideFare : txn.amountCharged).toFixed(2)}`}
               valueClassName="font-mono"
             />
             <FinanceSpecRow
@@ -122,11 +127,13 @@ export const TransactionSummaryDrawer: React.FC<Props> = ({
               value={`-₹${txn.refundAmount.toFixed(2)}`}
               valueClassName="font-mono text-rose-600 dark:text-rose-400"
             />
-            <FinanceSpecRow
-              label="Settlement Impact"
-              value={`₹${txn.settlementImpact.toFixed(2)}`}
-              valueClassName="font-mono"
-            />
+            {txn.rideId && (
+              <FinanceSpecRow
+                label="Settlement Impact"
+                value={`₹${txn.settlementImpact.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+            )}
             <FinanceSpecRow
               highlight={txn.variance !== 0}
               label="Variance Charge Difference"

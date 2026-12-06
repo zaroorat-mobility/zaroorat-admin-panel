@@ -1,5 +1,6 @@
 import React from 'react'
 import { AlertCircle } from 'lucide-react'
+import { FileImage } from '@/shared/components/FileImage'
 import { isValidCoordinate } from '@/shared/utils/polyline'
 import { useNavigate } from 'react-router-dom'
 import type { LiveDriver, DashboardErrorStatus } from '../types'
@@ -143,17 +144,22 @@ export const LiveDriversTable: React.FC<LiveDriversTableProps> = ({
                     <td className="py-2.5 pl-5 pr-1.5 overflow-hidden">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="relative w-8 h-8 flex-shrink-0">
-                          {drv.avatarUrl ? (
-                            <img
-                              src={drv.avatarUrl}
-                              alt={drv.fullName}
-                              className="w-8 h-8 rounded-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center font-bold text-slate-700 dark:text-slate-300 text-xs shadow-2xs">
-                              {drv.fullName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
+                          {(() => {
+                            const initialBadge = (
+                              <span className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center font-bold text-slate-700 dark:text-slate-300 text-xs shadow-2xs">
+                                {(drv.fullName?.trim()?.charAt(0) || 'D').toUpperCase()}
+                              </span>
+                            )
+                            return (
+                              <FileImage
+                                src={drv.avatarUrl}
+                                alt={drv.fullName}
+                                className="w-8 h-8 rounded-full object-cover border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
+                                fallback={initialBadge}
+                                errorFallback={initialBadge}
+                              />
+                            )
+                          })()}
                           <span
                             aria-hidden="true"
                             className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-slate-900 ${drv.status === 'ONLINE'

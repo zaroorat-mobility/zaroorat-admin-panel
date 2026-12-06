@@ -10,13 +10,22 @@ import type {
 
 const QK = {
   disputes: (params?: QueryParams) => ['financial', 'disputes', params || {}] as const,
-  dispute: (id: string) => ['financial', 'dispute', id] as const
+  dispute: (id: string) => ['financial', 'dispute', id] as const,
+  chargebacks: (params?: QueryParams) => ['financial', 'chargebacks', params || {}] as const,
 }
 
 export const useDisputes = (params?: QueryParams) => {
   return useQuery({
     queryKey: QK.disputes(params),
     queryFn: () => FinancialService.getDisputes(params)
+  })
+}
+
+export const useChargebacks = (params?: QueryParams, enabled = true) => {
+  return useQuery({
+    queryKey: QK.chargebacks(params),
+    queryFn: () => FinancialService.getChargebacks(params),
+    enabled,
   })
 }
 

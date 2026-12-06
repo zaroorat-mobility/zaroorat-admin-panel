@@ -4,6 +4,7 @@ import { TransactionLedgerService } from './transactionLedger.service'
 
 export interface ReconciliationSummary {
   totalRecords: number
+  serverTotalCount: number
   matchedRecords: number
   varianceRecords: number
   varianceAmount: number
@@ -33,6 +34,7 @@ const getReconciliationRecords = async (
   }
 
   const totalRecords = filtered.length
+  const serverTotalCount = res.meta?.totalCount ?? totalRecords
   const matchedRecords = filtered.filter((t) => t.variance === 0).length
   const varianceRecords = filtered.filter((t) => t.variance !== 0).length
   const varianceAmount = filtered.reduce((sum, t) => sum + Math.abs(t.variance), 0)
@@ -41,6 +43,7 @@ const getReconciliationRecords = async (
     data: filtered,
     summary: {
       totalRecords,
+      serverTotalCount,
       matchedRecords,
       varianceRecords,
       varianceAmount,

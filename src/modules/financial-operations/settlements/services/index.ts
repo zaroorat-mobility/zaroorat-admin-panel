@@ -4,6 +4,7 @@ import type {
   SettlementBatch,
   DriverSettlement,
   DriverLedgerEntry,
+  DriverFinancialSummary,
   SettlementStatus,
 } from '../types'
 
@@ -79,12 +80,20 @@ const getDriverLedger = async (driverId: string): Promise<DriverLedgerEntry[]> =
   return response.data.data
 }
 
+const getDriverSummary = async (driverId: string): Promise<DriverFinancialSummary> => {
+  const response = await api.get<{ data: DriverFinancialSummary }>(
+    API_ENDPOINTS.finance.driverSummary(driverId),
+  )
+  return response.data.data
+}
+
 export const SettlementService = {
   getSettlements,
   getSettlementById,
   generateSettlementBatch,
   updateSettlementStatus,
   getDriverLedger,
+  getDriverSummary,
   searchDrivers,
   getDriverBreakdown,
 }

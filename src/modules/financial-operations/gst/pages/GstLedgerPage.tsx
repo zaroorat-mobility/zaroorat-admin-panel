@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Car, FileText, Receipt, Scale } from 'lucide-react'
+import { Car, Download, FileText, Receipt, Scale } from 'lucide-react'
+import { ExportService } from '../../services'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
@@ -12,6 +13,7 @@ import {
   FinanceSectionCard,
   FinanceServerPagination,
   FinanceStatusPill,
+  FINANCE_OUTLINE_BTN_CLASS,
   FINANCE_PAGE_WRAPPER_CLASS,
   formatFinanceTimestamp,
   type FinanceTabItem,
@@ -158,6 +160,20 @@ export const GstLedgerPage: React.FC = () => {
     setSearchParams({})
   }
 
+  const handleExport = () => {
+    ExportService.exportToCSV(
+      'gst_tax_ledger_report',
+      records.map((r) => ({
+        'Recorded At': r.createdAt,
+        'Ride / Ref': r.rideCode || r.referenceId || 'N/A',
+        'Accounting Source': r.source,
+        'Gross Fare (INR)': r.grossFare ?? '',
+        'GST Amount (INR)': r.gstAmount,
+        Description: r.description,
+      })),
+    )
+  }
+
   return (
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
@@ -168,6 +184,17 @@ export const GstLedgerPage: React.FC = () => {
         lastUpdated={lastUpdated}
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
+        actions={
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={records.length === 0}
+            className={FINANCE_OUTLINE_BTN_CLASS}
+          >
+            <Download className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+            <span>Export CSV</span>
+          </button>
+        }
       />
 
       <InfoCardGrid cols={3} className="gap-4">
@@ -252,6 +279,20 @@ export const GstLedgerPage: React.FC = () => {
         subtitle="Rides already posted to TAX_PAYABLE are excluded from unposted ride fares to guarantee zero double counting."
         icon={<Receipt className="w-[18px] h-[18px]" strokeWidth={2} />}
       >
+        {isError && (
+          <div className="mx-4 mt-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-3 flex items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+              Unable to load GST & Tax Ledger records from the server.
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         <DataTable
           columns={columns}
           data={records}

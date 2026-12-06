@@ -37,6 +37,7 @@ import {
   Scale,
   ShieldAlert,
   Send,
+  Clock,
 } from "lucide-react";
 import { useAppStore } from "@/store/app.store";
 import { useAuthStore } from "@/store/auth.store";
@@ -135,6 +136,8 @@ const navItems: NavItem[] = [
         matchActive: (path: string) => path === "/pricing-management" || path === "/pricing-management/overview",
       },
       { href: "/pricing-management/fare-rules", label: "Fare Rules", icon: DollarSign },
+      { href: "/pricing-management/rentals", label: "Rental Packages", icon: Clock, permission: "pricing:read" },
+      { href: "/pricing-management/outstation", label: "Outstation Plans", icon: Compass, permission: "pricing:read" },
       { href: "/pricing-management/surge-rules", label: "Surge Rules", icon: Activity },
       { href: "/pricing-management/cancellation-rules", label: "Cancellation Rules", icon: ShieldCheck },
       { href: "/pricing-management/pricing-history", label: "Pricing History", icon: FileText },

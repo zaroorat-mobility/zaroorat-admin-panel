@@ -2,8 +2,11 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Loader2, RotateCcw, Upload } from 'lucide-react'
 import { Button } from '@/shared/components/ui/Button'
 import { useToast } from '@/shared/context/toast'
-import { uploadFile } from '@/shared/services/file-upload.service'
 import { cn } from '@/shared/utils'
+import {
+  uploadBrandingAssetFile,
+  validateBrandingImageFile,
+} from '../services/branding-image-upload'
 
 export interface LogoUploadFieldProps {
   value: string
@@ -14,91 +17,6 @@ export interface LogoUploadFieldProps {
   brandLabel?: string
   platformName?: string
   disabled?: boolean
-}
-
-async function convertSvgToPng(file: File): Promise<File> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      try {
-        let svgText = (e.target?.result as string) || ''
-
-        if (!svgText.includes('xmlns=')) {
-          svgText = svgText.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
-        }
-
-        const hasWidth = /<svg[^>]*\bwidth\s*=/i.test(svgText)
-        const hasHeight = /<svg[^>]*\bheight\s*=/i.test(svgText)
-        if (!hasWidth || !hasHeight) {
-          svgText = svgText.replace(/<svg\b/i, '<svg width="1024" height="1024"')
-        }
-
-        const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
-        const url = URL.createObjectURL(blob)
-        const img = new Image()
-
-        img.onload = () => {
-          try {
-            const MAX_DIM = 1024
-            let width = img.naturalWidth || img.width || MAX_DIM
-            let height = img.naturalHeight || img.height || MAX_DIM
-
-            if (width > MAX_DIM || height > MAX_DIM) {
-              const scale = Math.min(MAX_DIM / width, MAX_DIM / height)
-              width = Math.round(width * scale)
-              height = Math.round(height * scale)
-            }
-
-            const canvas = document.createElement('canvas')
-            canvas.width = width
-            canvas.height = height
-
-            const ctx = canvas.getContext('2d')
-            if (!ctx) {
-              URL.revokeObjectURL(url)
-              reject(new Error('Failed to obtain canvas context'))
-              return
-            }
-
-            ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(img, 0, 0, width, height)
-
-            canvas.toBlob(
-              (pngBlob) => {
-                URL.revokeObjectURL(url)
-                if (!pngBlob) {
-                  reject(new Error('PNG conversion failed'))
-                  return
-                }
-                const convertedFile = new File(
-                  [pngBlob],
-                  file.name.replace(/\.svg$/i, '.png'),
-                  { type: 'image/png' },
-                )
-                resolve(convertedFile)
-              },
-              'image/png',
-              1.0,
-            )
-          } catch (err) {
-            URL.revokeObjectURL(url)
-            reject(err)
-          }
-        }
-
-        img.onerror = () => {
-          URL.revokeObjectURL(url)
-          reject(new Error('Invalid SVG content cannot be rendered'))
-        }
-
-        img.src = url
-      } catch (err) {
-        reject(err)
-      }
-    }
-    reader.onerror = () => reject(new Error('Failed to read SVG file'))
-    reader.readAsText(file)
-  })
 }
 
 export const LogoUploadField: React.FC<LogoUploadFieldProps> = ({
@@ -140,15 +58,9 @@ export const LogoUploadField: React.FC<LogoUploadFieldProps> = ({
   }
 
   const handleFileProcess = async (file: File) => {
-    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml', 'image/webp']
-    const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')
-    if (!validTypes.includes(file.type.toLowerCase()) && !isSvg) {
-      error('Invalid format', 'Please upload a PNG, WebP, JPEG, or SVG image.')
-      return
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      error('File too large', 'Logo file size must be less than 5 MB.')
+    const validationError = validateBrandingImageFile(file)
+    if (validationError) {
+      error('Invalid file', validationError)
       return
     }
 
@@ -162,11 +74,7 @@ export const LogoUploadField: React.FC<LogoUploadFieldProps> = ({
 
     try {
       setIsUploading(true)
-      let fileToUpload = file
-      if (isSvg) {
-        fileToUpload = await convertSvgToPng(file)
-      }
-      const { readUrl } = await uploadFile(fileToUpload, 'PROMO_BANNER')
+      const readUrl = await uploadBrandingAssetFile(file)
       onChange(readUrl)
       success('Logo Uploaded', 'New icon stored on CDN. Click "Save Changes" to apply.')
     } catch (err: unknown) {

@@ -8,6 +8,7 @@ import {
   History,
   Landmark,
   LayoutDashboard,
+  Package,
   Percent,
   Receipt,
   RefreshCw,
@@ -18,6 +19,12 @@ import {
 } from 'lucide-react'
 import { hasPermission } from '@/infrastructure/permissions'
 import type { User } from '@/store/auth.store'
+
+export const SHOW_LEGACY_PAYOUT_SURFACES =
+  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_LEGACY_PAYOUTS ===
+  'true'
+
+const isLegacyPayoutsEnabled = () => SHOW_LEGACY_PAYOUT_SURFACES
 
 export interface SidebarNavItem {
   icon: ElementType
@@ -42,7 +49,87 @@ export const FINANCIAL_OPERATIONS_GROUP_IDS = [
   'financial-operations-audit-monitoring',
 ] as const
 
-export const financialOperationsNavGroup: SidebarNavItem = {
+export function buildFinancialOperationsNavGroup(
+  includeLegacy = isLegacyPayoutsEnabled(),
+): SidebarNavItem {
+  const driverFinanceChildren: SidebarNavItem[] = [
+    {
+      href: '/financial-operations/monetization?tab=wallets',
+      label: 'Prepaid Commission Wallets',
+      icon: Wallet,
+      matchActive: (pathname, search) => {
+        if (pathname !== '/financial-operations/monetization') return false
+        const tab = getQueryParam(search, 'tab')
+        return !tab || tab === 'wallets'
+      },
+    },
+    {
+      href: '/financial-operations/monetization?tab=recoveries',
+      label: 'Pending Fee Recoveries',
+      icon: AlertTriangle,
+      matchActive: (pathname, search) =>
+        pathname === '/financial-operations/monetization' &&
+        getQueryParam(search, 'tab') === 'recoveries',
+    },
+    {
+      href: '/financial-operations/monetization?tab=subscriptions',
+      label: 'Subscriptions & Plans',
+      icon: CreditCard,
+      matchActive: (pathname, search) =>
+        pathname === '/financial-operations/monetization' &&
+        getQueryParam(search, 'tab') === 'subscriptions',
+    },
+    {
+      href: '/financial-operations/monetization?tab=recharge-packs',
+      label: 'Recharge Packs',
+      icon: Package,
+      matchActive: (pathname, search) =>
+        pathname === '/financial-operations/monetization' &&
+        getQueryParam(search, 'tab') === 'recharge-packs',
+    },
+    {
+      href: '/financial-operations/driver-statement',
+      label: 'Driver Statement',
+      icon: FileText,
+      matchActive: (pathname) =>
+        pathname === '/financial-operations/driver-statement' ||
+        pathname.startsWith('/financial-operations/driver-statement/') ||
+        pathname === '/financial-operations/settlements/drivers' ||
+        pathname.startsWith('/financial-operations/settlements/drivers/'),
+    },
+  ]
+
+  if (includeLegacy) {
+    driverFinanceChildren.push(
+      {
+        href: '/financial-operations/settlements',
+        label: 'Settlements',
+        icon: Landmark,
+        matchActive: (pathname) =>
+          pathname === '/financial-operations/settlements' ||
+          (pathname.startsWith('/financial-operations/settlements/') &&
+            !pathname.startsWith('/financial-operations/settlements/drivers')),
+      },
+      {
+        href: '/financial-operations/payouts',
+        label: 'Driver Payouts',
+        icon: CreditCard,
+        matchActive: (pathname) =>
+          pathname === '/financial-operations/payouts' ||
+          pathname.startsWith('/financial-operations/payouts/'),
+      },
+      {
+        href: '/financial-operations/driver-wallets',
+        label: 'Driver Earnings Wallets',
+        icon: Wallet,
+        matchActive: (pathname) =>
+          pathname === '/financial-operations/driver-wallets' ||
+          pathname.startsWith('/financial-operations/driver-wallets/'),
+      },
+    )
+  }
+
+  return {
   label: 'Financial Operations',
   href: 'financial-operations',
   icon: DollarSign,
@@ -104,49 +191,7 @@ export const financialOperationsNavGroup: SidebarNavItem = {
       href: 'financial-operations-driver-finance',
       icon: Landmark,
       permission: 'finance:read',
-      children: [
-        {
-          href: '/financial-operations/settlements',
-          label: 'Settlements',
-          icon: Landmark,
-          matchActive: (pathname) =>
-            pathname === '/financial-operations/settlements' ||
-            (pathname.startsWith('/financial-operations/settlements/') &&
-              !pathname.startsWith('/financial-operations/settlements/drivers')),
-        },
-        {
-          href: '/financial-operations/payouts',
-          label: 'Driver Payouts',
-          icon: CreditCard,
-          matchActive: (pathname) =>
-            pathname === '/financial-operations/payouts' ||
-            pathname.startsWith('/financial-operations/payouts/'),
-        },
-        {
-          href: '/financial-operations/settlements/drivers',
-          label: 'Driver Ledger',
-          icon: FileText,
-          matchActive: (pathname) =>
-            pathname === '/financial-operations/settlements/drivers' ||
-            pathname.startsWith('/financial-operations/settlements/drivers/'),
-        },
-        {
-          href: '/financial-operations/driver-wallets',
-          label: 'Driver Earnings Wallets',
-          icon: Wallet,
-          matchActive: (pathname) =>
-            pathname === '/financial-operations/driver-wallets' ||
-            pathname.startsWith('/financial-operations/driver-wallets/'),
-        },
-        {
-          href: '/financial-operations/monetization',
-          label: 'Driver Wallets & Plans',
-          icon: Wallet,
-          matchActive: (pathname) =>
-            pathname === '/financial-operations/monetization' ||
-            pathname.startsWith('/financial-operations/monetization/'),
-        },
-      ],
+      children: driverFinanceChildren,
     },
     // 4. Reconciliation
     {
@@ -201,7 +246,7 @@ export const financialOperationsNavGroup: SidebarNavItem = {
         },
         {
           href: '/financial-operations/disputes',
-          label: 'Disputes',
+          label: 'Disputes & Chargebacks',
           icon: ShieldAlert,
           matchActive: (pathname) =>
             pathname === '/financial-operations/disputes' ||
@@ -239,7 +284,10 @@ export const financialOperationsNavGroup: SidebarNavItem = {
       ],
     },
   ],
+  }
 }
+
+export const financialOperationsNavGroup: SidebarNavItem = buildFinancialOperationsNavGroup()
 
 const basePathOf = (href: string): string => href.split('?')[0] ?? href
 

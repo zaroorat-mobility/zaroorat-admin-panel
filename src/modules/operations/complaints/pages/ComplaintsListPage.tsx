@@ -55,7 +55,7 @@ export const ComplaintsListPage: React.FC = () => {
 
   const [detailTicket, setDetailTicket] = useState<Complaint | null>(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [createdTicketId, setCreatedTicketId] = useState<string | null>(null)
+  const [createdTicket, setCreatedTicket] = useState<{ id: string; label: string } | null>(null)
 
   const { data, isLoading, isFetching, isError, refetch } = useComplaints({
     search: search.trim() || undefined,
@@ -73,7 +73,13 @@ export const ComplaintsListPage: React.FC = () => {
     [allComplaints],
   )
   const investigatingCount = useMemo(
-    () => allComplaints.filter((c) => c.status === 'assigned' || c.status === 'investigating').length,
+    () =>
+      allComplaints.filter(
+        (c) =>
+          c.status === 'assigned' ||
+          c.status === 'investigating' ||
+          c.status === 'waiting_customer',
+      ).length,
     [allComplaints],
   )
   const resolvedCount = useMemo(
@@ -104,7 +110,12 @@ export const ComplaintsListPage: React.FC = () => {
   const filteredComplaints = useMemo(() => {
     return allComplaints.filter((c) => {
       if (activeTab === 'open' && c.status !== 'open') return false
-      if (activeTab === 'in_progress' && c.status !== 'assigned' && c.status !== 'investigating') {
+      if (
+        activeTab === 'in_progress' &&
+        c.status !== 'assigned' &&
+        c.status !== 'investigating' &&
+        c.status !== 'waiting_customer'
+      ) {
         return false
       }
       if (activeTab === 'resolved' && c.status !== 'resolved' && c.status !== 'closed') {
@@ -127,20 +138,35 @@ export const ComplaintsListPage: React.FC = () => {
   const columns: DataTableColumn<Complaint>[] = [
     {
       key: 'id',
-      label: 'Ticket ID',
+      label: 'Ticket',
       sortable: true,
       align: 'left',
-      render: (val: string) => (
-        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs">
-          #{val}
-        </span>
+      render: (val: string, row) => (
+        <div className="space-y-0.5 text-left">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/operations/complaints/${row.id}`)
+            }}
+            className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs hover:underline cursor-pointer"
+          >
+            {row.ticketNumber || `#${val.slice(0, 8)}`}
+          </button>
+          {row.subject && (
+            <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate max-w-[190px]">
+              {row.subject}
+            </div>
+          )}
+          <div className="text-[10px] font-mono text-slate-400 truncate max-w-[190px]">{val}</div>
+        </div>
       ),
     },
     {
       key: 'rideId',
-      label: 'Ride ID',
+      label: 'Ride',
       align: 'left',
-      render: (val: string | undefined) =>
+      render: (val: string | undefined, row) =>
         val ? (
           <button
             type="button"
@@ -150,7 +176,7 @@ export const ComplaintsListPage: React.FC = () => {
             }}
             className="font-mono font-semibold text-xs text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
           >
-            #{val}
+            {row.rideCode || `#${val}`}
           </button>
         ) : (
           <span className="text-xs text-slate-400">General</span>
@@ -163,9 +189,12 @@ export const ComplaintsListPage: React.FC = () => {
       render: (val: string, row) => (
         <div className="space-y-0.5 text-left text-xs">
           <div className="font-semibold text-[#1F2B6D] dark:text-white">{val}</div>
-          <span className="inline-block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            {row.raisedBy}
-          </span>
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <span>{row.raisedBy}</span>
+            {row.userPhoneNumber && (
+              <span className="font-mono normal-case text-slate-400">· {row.userPhoneNumber}</span>
+            )}
+          </div>
         </div>
       ),
     },
@@ -309,11 +338,11 @@ export const ComplaintsListPage: React.FC = () => {
           subtitle="Awaiting initial triage"
         />
         <InfoCard
-          label="Investigating"
+          label="In Progress"
           value={investigatingCount}
           icon={Clock}
           variant="blue"
-          subtitle="Assigned to specialists"
+          subtitle="Investigating or awaiting customer"
         />
         <InfoCard
           label="Resolved & Closed"
@@ -388,7 +417,7 @@ export const ComplaintsListPage: React.FC = () => {
           label="Search Tickets"
           value={search}
           onChange={setSearch}
-          placeholder="Search Ticket ID, Ride ID, Raiser Name, or Driver Name..."
+          placeholder="Search TKT-..., Ticket UUID, Ride, Raiser, Phone, or Driver..."
           className="lg:col-span-6"
         />
       </ExecutiveFilterBar>
@@ -419,7 +448,10 @@ export const ComplaintsListPage: React.FC = () => {
         onClose={() => setIsCreateOpen(false)}
         onCreated={(created) => {
           void handleRefresh()
-          setCreatedTicketId(created.id)
+          setCreatedTicket({
+            id: created.id,
+            label: created.ticketNumber || `#${created.id}`,
+          })
         }}
       />
 
@@ -431,18 +463,18 @@ export const ComplaintsListPage: React.FC = () => {
       />
 
       <SuccessModal
-        isOpen={Boolean(createdTicketId)}
-        onClose={() => setCreatedTicketId(null)}
+        isOpen={Boolean(createdTicket)}
+        onClose={() => setCreatedTicket(null)}
         title="Complaint Ticket Logged"
-        message={`Support ticket #${createdTicketId} is now queued with SLA timers active.`}
+        message={`Support ticket ${createdTicket?.label ?? ''} is now queued with SLA timers active.`}
         primaryButtonText="Inspect Ticket"
         onPrimaryAction={() => {
-          const id = createdTicketId
-          setCreatedTicketId(null)
+          const id = createdTicket?.id
+          setCreatedTicket(null)
           if (id) navigate(`/operations/complaints/${id}`)
         }}
         secondaryButtonText="Stay on Desk"
-        onSecondaryAction={() => setCreatedTicketId(null)}
+        onSecondaryAction={() => setCreatedTicket(null)}
       />
     </PageWrapper>
   )

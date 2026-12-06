@@ -1,6 +1,10 @@
 import type { BaseEntity } from '@/shared/types'
 
 export type RefundType =
+  | 'WALLET_RECHARGE_REFUND'
+  | 'SUBSCRIPTION_PLAN_REFUND'
+  | 'DUPLICATE_RECHARGE'
+  | 'PLAN_CANCELLATION'
   | 'RIDE_CANCELLED'
   | 'FARE_OVERCHARGED'
   | 'DOUBLE_PAYMENT'
@@ -32,8 +36,16 @@ export interface RefundTimelineEvent {
 
 export interface RefundRequest extends BaseEntity {
   refundId: string
+  transactionId?: string
+  gateway?: string
+  gatewayTxnId?: string
+  amountCaptured?: number
   rideId?: string
   disputeId?: string
+  payerUserId?: string
+  accountHolderName?: string
+  driverId?: string
+  driverCode?: string
   riderId: string
   riderName: string
   refundType: RefundType

@@ -168,6 +168,7 @@ export interface LiveDriverVehicle {
   model: string | null
   typeCode: string
   typeName: string
+  iconUrl?: string | null
 }
 
 export interface LiveDriverLocation {

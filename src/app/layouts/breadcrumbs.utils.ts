@@ -17,11 +17,14 @@ const ROUTE_LABELS: Record<string, string> = {
   'failed-transactions': 'Failed Payments',
   payouts: 'Driver Payouts',
   monetization: 'Driver Wallets & Plans',
+  'driver-statement': 'Driver Statement',
   'review-cases': 'Stuck / Mismatched Payments',
   'audit-logs': 'Audit & Monitoring',
   'service-zones': 'Service Zones',
   'surge-zones': 'Surge Zones',
   'fare-rules': 'Fare Rules',
+  rentals: 'Rental Packages',
+  outstation: 'Outstation Plans',
   'surge-rules': 'Surge Rules',
   'cancellation-rules': 'Cancellation Rules',
   'pricing-history': 'Pricing History',
@@ -43,6 +46,13 @@ const RECONCILIATION_TAB_LABELS: Record<string, string> = {
 const AUDIT_TAB_LABELS: Record<string, string> = {
   history: 'Change History',
   'dead-letters': 'Failed Sync Event Retries',
+}
+
+const MONETIZATION_TAB_LABELS: Record<string, string> = {
+  wallets: 'Prepaid Commission Wallets',
+  recoveries: 'Pending Fee Recoveries',
+  subscriptions: 'Subscriptions & Plans',
+  'recharge-packs': 'Recharge Packs',
 }
 
 const NON_ROUTABLE_HREFS = new Set<string>(['/platform/settings'])
@@ -96,6 +106,16 @@ export function buildBreadcrumbItems(pathname: string, search = ''): BreadcrumbI
       items[items.length - 1] = {
         ...items[items.length - 1],
         href: '/financial-operations/audit-logs?tab=history',
+      }
+      items.push({ label: tabLabel })
+    }
+  } else if (pathname === '/financial-operations/monetization') {
+    const tab = params.get('tab') || 'wallets'
+    const tabLabel = MONETIZATION_TAB_LABELS[tab]
+    if (tabLabel) {
+      items[items.length - 1] = {
+        ...items[items.length - 1],
+        href: '/financial-operations/monetization?tab=wallets',
       }
       items.push({ label: tabLabel })
     }

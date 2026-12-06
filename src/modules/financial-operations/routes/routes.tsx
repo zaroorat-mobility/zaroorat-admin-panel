@@ -11,6 +11,7 @@ import { FinanceAuditLogsPage } from '../audit-logs'
 import { PayoutsListPage } from '../payouts'
 import { DriverMonetizationPage } from '../monetization'
 import { DriverWalletBalancesPage } from '../monetization/pages/DriverWalletBalancesPage'
+import { DriverLedgerPage } from '../settlements/pages/DriverLedgerPage'
 import { CommissionLedgerPage } from '../commissions/pages/CommissionLedgerPage'
 import { GstLedgerPage } from '../gst/pages/GstLedgerPage'
 
@@ -39,8 +40,10 @@ export const FinancialOperationsRoutes: React.FC = () => {
       {/* Driver Payouts */}
       <Route path="payouts" element={<PayoutsListPage />} />
 
-      {/* Driver Commission Wallets, Recovery & Subscriptions */}
+      {/* Driver Commission Wallets, Recovery, Subscriptions & Statements */}
       <Route path="monetization" element={<DriverMonetizationPage />} />
+      <Route path="driver-statement" element={<DriverLedgerPage />} />
+      <Route path="driver-statement/:driverId" element={<DriverLedgerPage />} />
       <Route path="driver-wallets" element={<DriverWalletBalancesPage />} />
 
       {/* Ledger Breakdown Views */}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useTransaction, useFinanceAuditLogs } from '../hooks'
+import { SHOW_LEGACY_PAYOUT_SURFACES } from '../../navigation'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { PageLoader } from '@/shared/components/loaders'
@@ -96,14 +97,18 @@ export const TransactionDetailsPage: React.FC = () => {
     )
   }
 
+  const isRideTxn = Boolean(txn.rideId || txn.fareBreakdown)
+  const showLegacySettlementTab = SHOW_LEGACY_PAYOUT_SURFACES || Boolean(txn.linkedSettlement)
   const tabs: FinanceTabItem[] = [
     { id: 'overview', label: 'Overview', icon: FileText },
-    { id: 'financials', label: 'Fare Breakdown', icon: DollarSign },
+    ...(isRideTxn ? [{ id: 'financials', label: 'Fare Breakdown', icon: DollarSign }] : []),
     { id: 'reconciliation', label: 'Reconciliation', icon: Scale },
-    { id: 'ride', label: 'Ride Details', icon: Activity },
+    ...(isRideTxn ? [{ id: 'ride', label: 'Ride Details', icon: Activity }] : []),
     { id: 'refunds', label: 'Refunds', icon: TrendingDown },
     { id: 'disputes', label: 'Disputes', icon: ShieldAlert },
-    { id: 'settlements', label: 'Settlements', icon: Landmark },
+    ...(showLegacySettlementTab
+      ? [{ id: 'settlements', label: 'Settlements', icon: Landmark }]
+      : []),
     { id: 'timeline', label: 'Timeline', icon: Clock },
     { id: 'audit', label: 'Audit Trail', icon: History, count: logs.length },
   ]
@@ -120,33 +125,86 @@ export const TransactionDetailsPage: React.FC = () => {
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
         actions={
-          <button
-            type="button"
-            onClick={() => navigate('/financial-operations/transactions')}
-            className={FINANCE_OUTLINE_BTN_CLASS}
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-            <span>Back to Ledger</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            {txn.linkedRefundId ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/financial-operations/refunds/${txn.linkedRefundId}`)}
+                className={FINANCE_OUTLINE_BTN_CLASS}
+              >
+                <Eye className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+                <span>View Linked Refund</span>
+              </button>
+            ) : txn.status === 'captured' &&
+              !isRideTxn &&
+              [
+                'DRIVER_COMMISSION_RECHARGE',
+                'DRIVER_SUBSCRIPTION_PAYMENT',
+                'DRIVER_WALLET_RECHARGE',
+              ].includes(txn.purpose || txn.type) ? (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/financial-operations/refunds/create?transactionId=${encodeURIComponent(
+                      txn.id,
+                    )}&amount=${encodeURIComponent(String(txn.amountCaptured))}&source=manual`,
+                  )
+                }
+                className={FINANCE_OUTLINE_BTN_CLASS}
+              >
+                <DollarSign className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+                <span>Create Gateway Refund</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => navigate('/financial-operations/transactions')}
+              className={FINANCE_OUTLINE_BTN_CLASS}
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+              <span>Back to Ledger</span>
+            </button>
+          </div>
         }
       />
 
       {/* Top Financial KPI Summary */}
       <InfoCardGrid cols={5} className="gap-3.5 w-full min-w-0">
-        <InfoCard
-          label="Ride Fare"
-          value={`₹${txn.rideFare.toFixed(2)}`}
-          icon={CreditCard}
-          variant="blue"
-          subtitle={`Gateway: ${txn.paymentGateway ? txn.paymentGateway.toUpperCase() : 'None'}`}
-        />
-        <InfoCard
-          label="Charged Amount"
-          value={`₹${txn.amountCharged.toFixed(2)}`}
-          icon={DollarSign}
-          variant="blue"
-          subtitle="Sent to gateway"
-        />
+        {isRideTxn ? (
+          <InfoCard
+            label="Ride Fare"
+            value={`₹${txn.rideFare.toFixed(2)}`}
+            icon={CreditCard}
+            variant="blue"
+            subtitle={`Gateway: ${txn.paymentGateway ? txn.paymentGateway.toUpperCase() : 'None'}`}
+          />
+        ) : (
+          <InfoCard
+            label="Order Amount"
+            value={`₹${txn.amountCharged.toFixed(2)}`}
+            icon={CreditCard}
+            variant="blue"
+            subtitle={`Gateway: ${txn.paymentGateway ? txn.paymentGateway.toUpperCase() : 'None'}`}
+          />
+        )}
+        {isRideTxn ? (
+          <InfoCard
+            label="Charged Amount"
+            value={`₹${txn.amountCharged.toFixed(2)}`}
+            icon={DollarSign}
+            variant="blue"
+            subtitle="Sent to gateway"
+          />
+        ) : (
+          <InfoCard
+            label="PG Fee + Tax"
+            value={`₹${((txn.gatewayFee ?? 0) + (txn.gatewayTax ?? 0)).toFixed(2)}`}
+            icon={DollarSign}
+            variant="blue"
+            subtitle={`Fee ₹${(txn.gatewayFee ?? 0).toFixed(2)} · GST ₹${(txn.gatewayTax ?? 0).toFixed(2)}`}
+          />
+        )}
         <InfoCard
           label="Captured Amount"
           value={`₹${txn.amountCaptured.toFixed(2)}`}
@@ -166,7 +224,11 @@ export const TransactionDetailsPage: React.FC = () => {
           value={`₹${txn.variance.toFixed(2)}`}
           icon={Scale}
           variant="blue"
-          subtitle={`Settlement impact: ₹${txn.settlementImpact.toFixed(2)}`}
+          subtitle={
+            showLegacySettlementTab
+              ? `Settlement impact: ₹${txn.settlementImpact.toFixed(2)}`
+              : `Purpose: ${formatStatusLabel(txn.purpose || txn.type)}`
+          }
         />
       </InfoCardGrid>
 
@@ -205,6 +267,34 @@ export const TransactionDetailsPage: React.FC = () => {
                   label="Payment Method"
                   value={<PaymentMethodBadge method={txn.paymentMethod} />}
                 />
+                {txn.purpose && (
+                  <FinanceSpecRow
+                    label="Purpose"
+                    value={formatStatusLabel(txn.purpose)}
+                  />
+                )}
+                {txn.accountHolderName && (
+                  <FinanceSpecRow
+                    label="Account Holder"
+                    value={txn.accountHolderName}
+                  />
+                )}
+                {txn.driverId && (
+                  <FinanceSpecRow
+                    label="Driver Partner"
+                    value={
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/financial-operations/driver-statement/${txn.driverId}`)
+                        }
+                        className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        {txn.driverCode || txn.driverId} → Statement
+                      </button>
+                    }
+                  />
+                )}
                 <FinanceSpecRow
                   label="Direction"
                   value={txn.direction.toUpperCase()}
@@ -330,36 +420,56 @@ export const TransactionDetailsPage: React.FC = () => {
       {activeTab === 'reconciliation' && (
         <FinanceSectionCard
           title="Comparative Variance Ledger"
-          subtitle="Side-by-side validation across expected fare, gateway capture, refunds, and payouts."
+          subtitle={
+            isRideTxn
+              ? 'Side-by-side validation across expected fare, gateway capture, refunds, and payouts.'
+              : 'Side-by-side validation across gateway order amount, capture, processor fees, and refunds.'
+          }
           icon={<Scale className="w-[18px] h-[18px]" />}
           bodyClassName="p-4 sm:p-5"
         >
           <FinanceSpecList>
             <FinanceSpecRow
-              label="Ride Fare Expected"
-              value={`₹${txn.rideFare.toFixed(2)}`}
+              label={isRideTxn ? 'Ride Fare Expected' : 'Order / Intent Amount'}
+              value={`₹${(isRideTxn ? txn.rideFare : txn.amountCharged).toFixed(2)}`}
               valueClassName="font-mono"
             />
-            <FinanceSpecRow
-              label="Amount Sent to PG"
-              value={`₹${txn.amountCharged.toFixed(2)}`}
-              valueClassName="font-mono"
-            />
+            {isRideTxn && (
+              <FinanceSpecRow
+                label="Amount Sent to PG"
+                value={`₹${txn.amountCharged.toFixed(2)}`}
+                valueClassName="font-mono"
+              />
+            )}
             <FinanceSpecRow
               label="Amount Captured by PG"
               value={`₹${txn.amountCaptured.toFixed(2)}`}
               valueClassName="font-mono"
             />
+            {!isRideTxn && (
+              <FinanceSpecRow
+                label="Razorpay Fee + Tax"
+                value={`₹${((txn.gatewayFee ?? 0) + (txn.gatewayTax ?? 0)).toFixed(2)} (Fee ₹${(txn.gatewayFee ?? 0).toFixed(2)} · GST ₹${(txn.gatewayTax ?? 0).toFixed(2)})`}
+                valueClassName="font-mono"
+              />
+            )}
             <FinanceSpecRow
               label="Refund Amount Processed"
               value={`-₹${txn.refundAmount.toFixed(2)}`}
               valueClassName="font-mono text-rose-600 dark:text-rose-400"
             />
-            <FinanceSpecRow
-              label="Driver Settlement Impact"
-              value={`₹${txn.settlementImpact.toFixed(2)}`}
-              valueClassName="font-mono text-emerald-600 dark:text-emerald-400"
-            />
+            {showLegacySettlementTab ? (
+              <FinanceSpecRow
+                label="Driver Settlement Impact"
+                value={`₹${txn.settlementImpact.toFixed(2)}`}
+                valueClassName="font-mono text-emerald-600 dark:text-emerald-400"
+              />
+            ) : (
+              <FinanceSpecRow
+                label="Purpose / Holder"
+                value={`${formatStatusLabel(txn.purpose || txn.type)}${txn.accountHolderName ? ` · ${txn.accountHolderName}` : ''}`}
+              />
+            )}
             <FinanceSpecRow
               label="Variance Status"
               value={
@@ -436,10 +546,16 @@ export const TransactionDetailsPage: React.FC = () => {
               </p>
               <button
                 type="button"
-                onClick={() => navigate('/driver-management/drivers')}
+                onClick={() =>
+                  navigate(
+                    txn.driverId
+                      ? `/financial-operations/driver-statement/${txn.driverId}`
+                      : '/driver-management/drivers',
+                  )
+                }
                 className="text-xs font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>View Drivers</span>
+                <span>{txn.driverId ? 'View Driver Statement' : 'View Drivers'}</span>
                 <Landmark className="h-3.5 w-3.5" />
               </button>
             </div>

@@ -7,7 +7,9 @@ import { api, API_ENDPOINTS } from '@/infrastructure/api'
 import { permissionCategory } from '@/infrastructure/permissions'
 import { ReconciliationService } from '../services/reconciliation.service'
 import { PayoutOpsService } from '../payouts/services'
+import { MonetizationOpsService } from '../monetization/services'
 import {
+  buildFinancialOperationsNavGroup,
   collectActiveGroupIds,
   financialOperationsNavGroup,
   filterVisibleNavItems,
@@ -33,7 +35,43 @@ describe('Financial Operations UI Contracts & Wiring', () => {
     assert.equal(API_ENDPOINTS.finance.paymentLookup, '/admin/finance/payments/lookup')
     assert.equal(API_ENDPOINTS.finance.reconciliationRuns, '/admin/finance/payments/reconciliation-runs')
     assert.equal(API_ENDPOINTS.finance.commissionWallets, '/admin/finance/commission-wallets')
+    assert.equal(
+      API_ENDPOINTS.finance.commissionWalletAdjust('drv-1'),
+      '/admin/finance/commission-wallets/drv-1/adjust',
+    )
+    assert.equal(
+      API_ENDPOINTS.finance.commissionWalletReservations('drv-1'),
+      '/admin/finance/commission-wallets/drv-1/reservations',
+    )
+    assert.equal(API_ENDPOINTS.finance.rechargeOptions, '/admin/finance/recharge-options')
+    assert.equal(API_ENDPOINTS.finance.driverSummary('drv-1'), '/admin/finance/drivers/drv-1/summary')
+    assert.equal(API_ENDPOINTS.finance.chargebacks, '/admin/finance/chargebacks')
     assert.equal(API_ENDPOINTS.finance.outboxDeadLetters, '/admin/payments/outbox/dead-letters')
+  })
+
+  it('sends an Idempotency-Key header when adjusting a commission wallet', async () => {
+    const origPost = api.post
+    let capturedHeaders: Record<string, unknown> | undefined
+    ;(api as { post: typeof api.post }).post = (async (
+      _url: string,
+      _body?: unknown,
+      config?: { headers?: Record<string, unknown> },
+    ) => {
+      capturedHeaders = config?.headers
+      return { data: { data: { balance: 500 } } }
+    }) as typeof api.post
+
+    try {
+      await MonetizationOpsService.adjustCommissionWallet('drv-1', {
+        direction: 'CREDIT',
+        amount: 250,
+        reason: 'Support goodwill credit',
+      })
+      assert.equal(typeof capturedHeaders?.['Idempotency-Key'], 'string')
+      assert.ok(String(capturedHeaders?.['Idempotency-Key']).length > 0)
+    } finally {
+      ;(api as { post: typeof api.post }).post = origPost
+    }
   })
 
   it('groups bank_accounts permissions under Financial Operations', () => {
@@ -100,11 +138,25 @@ describe('Financial Operations UI Contracts & Wiring', () => {
     assert.deepEqual(
       sections[2]?.children?.map((c) => c.label),
       [
+        'Prepaid Commission Wallets',
+        'Pending Fee Recoveries',
+        'Subscriptions & Plans',
+        'Recharge Packs',
+        'Driver Statement',
+      ],
+    )
+    const legacySections = buildFinancialOperationsNavGroup(true).children ?? []
+    assert.deepEqual(
+      legacySections[2]?.children?.map((c) => c.label),
+      [
+        'Prepaid Commission Wallets',
+        'Pending Fee Recoveries',
+        'Subscriptions & Plans',
+        'Recharge Packs',
+        'Driver Statement',
         'Settlements',
         'Driver Payouts',
-        'Driver Ledger',
         'Driver Earnings Wallets',
-        'Driver Wallets & Plans',
       ],
     )
     assert.deepEqual(
@@ -113,7 +165,7 @@ describe('Financial Operations UI Contracts & Wiring', () => {
     )
     assert.deepEqual(
       sections[4]?.children?.map((c) => c.label),
-      ['Refunds', 'Disputes'],
+      ['Refunds', 'Disputes & Chargebacks'],
     )
     assert.deepEqual(
       sections[5]?.children?.map((c) => c.label),
@@ -155,33 +207,37 @@ describe('Financial Operations UI Contracts & Wiring', () => {
         ancestorIds: ['financial-operations', 'financial-operations-transactions'],
       },
       {
-        pathname: '/financial-operations/settlements/batch-1',
-        expectedLabel: 'Settlements',
-        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
-      },
-      {
-        pathname: '/financial-operations/settlements/drivers',
-        expectedLabel: 'Driver Ledger',
-        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
-      },
-      {
-        pathname: '/financial-operations/settlements/drivers/drv-42',
-        expectedLabel: 'Driver Ledger',
-        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
-      },
-      {
-        pathname: '/financial-operations/payouts',
-        expectedLabel: 'Driver Payouts',
-        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
-      },
-      {
-        pathname: '/financial-operations/driver-wallets',
-        expectedLabel: 'Driver Earnings Wallets',
+        pathname: '/financial-operations/monetization',
+        search: '',
+        expectedLabel: 'Prepaid Commission Wallets',
         ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
       },
       {
         pathname: '/financial-operations/monetization',
-        expectedLabel: 'Driver Wallets & Plans',
+        search: '?tab=recoveries',
+        expectedLabel: 'Pending Fee Recoveries',
+        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
+      },
+      {
+        pathname: '/financial-operations/monetization',
+        search: '?tab=subscriptions',
+        expectedLabel: 'Subscriptions & Plans',
+        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
+      },
+      {
+        pathname: '/financial-operations/monetization',
+        search: '?tab=recharge-packs',
+        expectedLabel: 'Recharge Packs',
+        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
+      },
+      {
+        pathname: '/financial-operations/driver-statement',
+        expectedLabel: 'Driver Statement',
+        ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
+      },
+      {
+        pathname: '/financial-operations/driver-statement/drv-42',
+        expectedLabel: 'Driver Statement',
         ancestorIds: ['financial-operations', 'financial-operations-driver-finance'],
       },
       {
@@ -214,7 +270,7 @@ describe('Financial Operations UI Contracts & Wiring', () => {
       },
       {
         pathname: '/financial-operations/disputes/dsp-1',
-        expectedLabel: 'Disputes',
+        expectedLabel: 'Disputes & Chargebacks',
         ancestorIds: ['financial-operations', 'financial-operations-refunds-disputes'],
       },
       {
@@ -247,6 +303,23 @@ describe('Financial Operations UI Contracts & Wiring', () => {
         c.ancestorIds,
       )
     }
+
+    const legacyGroup = buildFinancialOperationsNavGroup(true)
+    const legacyLeaves = collectLeaves([legacyGroup])
+    assert.deepEqual(
+      legacyLeaves
+        .filter((leaf) => isNavItemActive(leaf, '/financial-operations/payouts', '', legacyLeaves))
+        .map((l) => l.label),
+      ['Driver Payouts'],
+    )
+    assert.deepEqual(
+      legacyLeaves
+        .filter((leaf) =>
+          isNavItemActive(leaf, '/financial-operations/driver-wallets', '', legacyLeaves),
+        )
+        .map((l) => l.label),
+      ['Driver Earnings Wallets'],
+    )
 
     assert.equal(
       hasActiveNavChild(financialOperationsNavGroup, '/platform/settings/integrations/payment', ''),
@@ -315,6 +388,8 @@ describe('Financial Operations UI Contracts & Wiring', () => {
       'path="review-cases"',
       'path="payouts"',
       'path="monetization"',
+      'path="driver-statement"',
+      'path="driver-statement/:driverId"',
       'path="disputes"',
       'path="refunds/*"',
       'path="audit-logs"',
@@ -349,6 +424,12 @@ describe('Financial Operations UI Contracts & Wiring', () => {
     assert.deepEqual(
       auditDeadLetterCrumbs.map((c) => c.label),
       ['Home', 'Financial Operations', 'Audit & Monitoring', 'Failed Sync Event Retries'],
+    )
+
+    const statementCrumbs = buildBreadcrumbItems('/financial-operations/driver-statement/drv-1')
+    assert.deepEqual(
+      statementCrumbs.map((c) => c.label),
+      ['Home', 'Financial Operations', 'Driver Statement', 'Drv 1'],
     )
 
     const driverLedgerCrumbs = buildBreadcrumbItems('/financial-operations/settlements/drivers/drv-1')

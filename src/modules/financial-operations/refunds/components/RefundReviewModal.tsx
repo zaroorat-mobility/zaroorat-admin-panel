@@ -129,8 +129,11 @@ export const RefundReviewModal: React.FC<RefundReviewModalProps> = ({
 
       <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-xl space-y-1 text-slate-600 dark:text-slate-300">
         <p>
-          <strong className="text-[#1F2B6D] dark:text-white">Rider / Passenger:</strong>{' '}
-          {request.riderName}
+          <strong className="text-[#1F2B6D] dark:text-white">
+            {request.rideId ? 'Rider / Passenger:' : 'Driver / Account Holder:'}
+          </strong>{' '}
+          {request.accountHolderName || request.riderName}
+          {request.driverCode ? ` (${request.driverCode})` : ''}
         </p>
         <p>
           <strong className="text-[#1F2B6D] dark:text-white">Requested Amount:</strong>{' '}

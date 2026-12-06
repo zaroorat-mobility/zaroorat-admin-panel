@@ -1,5 +1,12 @@
 import type { BackendTicketListItem, BackendTicketDetail } from '../api'
-import type { Complaint, ComplaintCategory, ComplaintPriority, ComplaintStatus, ComplaintTimelineEvent } from '../types'
+import type {
+  Complaint,
+  ComplaintCategory,
+  ComplaintMessage,
+  ComplaintPriority,
+  ComplaintStatus,
+  ComplaintTimelineEvent,
+} from '../types'
 
 export function mapBackendStatusToComplaintStatus(status: string): ComplaintStatus {
   switch (status) {
@@ -9,7 +16,7 @@ export function mapBackendStatusToComplaintStatus(status: string): ComplaintStat
     case 'IN_PROGRESS':
       return 'investigating'
     case 'WAITING_CUSTOMER':
-      return 'investigating'
+      return 'waiting_customer'
     case 'RESOLVED':
       return 'resolved'
     case 'CLOSED':
@@ -102,14 +109,58 @@ export function mapBackendTicketToUiComplaint(ticket: BackendTicketListItem | Ba
     })
   }
 
-  if (detail.messages && detail.messages.length > 0) {
-    detail.messages.forEach((m) => {
+  const rawMessages = detail.messages ?? []
+  const createdMs = new Date(ticket.createdAt).getTime()
+  const normalizedDescription = (ticket.description || ticket.subject || '').trim()
+
+  const messages: ComplaintMessage[] = rawMessages
+    .map((m) => ({
+      id: m.id,
+      body: m.body,
+      isInternal: Boolean(m.isInternal),
+      authorType: m.authorType || 'CUSTOMER',
+      authorId: m.authorId ?? null,
+      authorName:
+        m.authorName ||
+        (m.authorType === 'CUSTOMER'
+          ? ticket.user?.fullName || 'Customer'
+          : m.authorType === 'SYSTEM'
+            ? 'System'
+            : 'Support Specialist'),
+      createdAt: m.createdAt,
+    }))
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+
+  if (messages.length > 0) {
+    messages.forEach((m, index) => {
+      const msgMs = new Date(m.createdAt).getTime()
+      const isDuplicateInitial =
+        index === 0 &&
+        m.authorType === 'CUSTOMER' &&
+        !m.isInternal &&
+        normalizedDescription.length > 0 &&
+        m.body.trim() === normalizedDescription &&
+        Math.abs(msgMs - createdMs) <= 10_000
+
+      if (isDuplicateInitial) return
+
       timeline.push({
-        action: m.isInternal ? 'Internal Note Added' : `Reply by ${m.authorName || m.authorType}`,
-        actor: m.authorName || m.authorType,
+        action: m.isInternal ? 'Internal Note Added' : `Reply by ${m.authorName}`,
+        actor: m.authorName,
         timestamp: m.createdAt,
         notes: m.body,
       })
+    })
+  } else if (normalizedDescription) {
+    // Fallback for tickets logged without an initial message row
+    messages.push({
+      id: `initial-${ticket.id}`,
+      body: normalizedDescription,
+      isInternal: false,
+      authorType: 'CUSTOMER',
+      authorId: ticket.user?.id ?? null,
+      authorName: ticket.user?.fullName || 'Customer',
+      createdAt: ticket.createdAt,
     })
   }
 
@@ -143,7 +194,15 @@ export function mapBackendTicketToUiComplaint(ticket: BackendTicketListItem | Ba
 
   return {
     id: ticket.id,
-    rideId: ticket.ride?.id || ticket.ride?.rideCode,
+    ticketNumber: ticket.ticketNumber || undefined,
+    subject: ticket.subject || undefined,
+    channel: ticket.channel || undefined,
+    slaDueAt: ticket.slaDueAt || undefined,
+    messagesCount: (ticket as BackendTicketListItem).messagesCount ?? messages.length,
+    rideId: ticket.ride?.id || undefined,
+    rideCode: ticket.ride?.rideCode || undefined,
+    userId: ticket.user?.id || undefined,
+    userPhoneNumber: ticket.user?.phone || undefined,
     driverName: ticket.ride?.driverName || undefined,
     driverPhone: ticket.ride?.driverPhone || undefined,
     raisedBy,
@@ -157,6 +216,7 @@ export function mapBackendTicketToUiComplaint(ticket: BackendTicketListItem | Ba
     resolvedBy: ticket.resolvedAt ? (ticket.assignedAgent?.displayName || 'Support Ops') : undefined,
     resolvedAt: ticket.resolvedAt || undefined,
     resolutionNotes: undefined,
+    messages,
     timeline,
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,

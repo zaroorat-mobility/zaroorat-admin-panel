@@ -68,6 +68,8 @@ export interface Ride extends BaseEntity {
   sosState: 'none' | 'raised' | 'acknowledged' | 'resolved'
   timeline: RideTimelineEvent[]
   rawStatus?: string
+  isScheduled?: boolean
+  scheduledFor?: string | null
   ratings?: Array<{
     id: string
     ratedBy: string

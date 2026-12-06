@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
+import { SHOW_LEGACY_PAYOUT_SURFACES } from '../../navigation'
 import { useFinanceAuditLogs } from '../../transactions/hooks'
 import { useDeadLetters, useRequeueDeadLetter, type DeadLetterOutboxItem } from '../../review-cases'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
@@ -95,11 +96,20 @@ export const FinanceAuditLogsPage: React.FC = () => {
 
   const handleEntityClick = (module: FinanceAuditLog['module'], type: string, id: string) => {
     if (module === 'payouts') {
-      navigate('/financial-operations/payouts')
+      navigate(SHOW_LEGACY_PAYOUT_SURFACES ? '/financial-operations/payouts' : '/financial-operations/monetization')
     } else if (module === 'review_cases') {
       navigate('/financial-operations/reconciliation?tab=review-cases')
     } else if (module === 'outbox') {
       handleTabChange('dead-letters')
+    } else if (type === 'driver_commission_wallet' || type === 'commission_wallet') {
+      navigate(`/financial-operations/driver-statement/${id}`)
+    } else if (
+      type === 'driver_wallet_reservation' ||
+      type === 'wallet_recharge_option' ||
+      type === 'subscription_plan' ||
+      type === 'commission_collection_failure'
+    ) {
+      navigate('/financial-operations/monetization')
     } else if (type === 'ride') {
       navigate(`/operations/ride-monitor/${id}`)
     } else if (type === 'refund') {
@@ -107,7 +117,7 @@ export const FinanceAuditLogsPage: React.FC = () => {
     } else if (type === 'dispute') {
       navigate('/financial-operations/disputes')
     } else if (type === 'settlement') {
-      navigate('/financial-operations/settlements')
+      navigate(SHOW_LEGACY_PAYOUT_SURFACES ? '/financial-operations/settlements' : '/financial-operations/driver-statement')
     } else if (type === 'adjustment') {
       navigate('/financial-operations/transactions')
     }

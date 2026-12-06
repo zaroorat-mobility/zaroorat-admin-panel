@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useDashboardStats, useFinanceAuditLogs, useTransactions } from '../../transactions/hooks'
 import { useSettlements } from '../../settlements/hooks'
+import { useSettlementFailures } from '../../monetization/hooks'
+import { SHOW_LEGACY_PAYOUT_SURFACES } from '../../navigation'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { InfoCard, InfoCardGrid } from '@/shared/components/InfoCard'
 import { SuccessModal } from '@/shared/components/SuccessModal'
@@ -135,6 +137,14 @@ export const FinancialDashboardPage: React.FC = () => {
     return `/financial-operations/transactions?${sp.toString()}`
   }, [fromDate, toDate])
 
+  const makePurposeLink = (purpose: string) => {
+    const sp = new URLSearchParams()
+    sp.set('purpose', purpose)
+    if (fromDate) sp.set('from', fromDate)
+    if (toDate) sp.set('to', toDate)
+    return `/financial-operations/transactions?${sp.toString()}`
+  }
+
   const {
     data: stats,
     isLoading: isStatsLoading,
@@ -161,17 +171,27 @@ export const FinancialDashboardPage: React.FC = () => {
     isFetching: isSettlementsFetching,
     isError: isSettlementsError,
     refetch: refetchSettlements,
-  } = useSettlements({ limit: 5, page: 1 })
+  } = useSettlements(SHOW_LEGACY_PAYOUT_SURFACES ? { limit: 5, page: 1 } : undefined, SHOW_LEGACY_PAYOUT_SURFACES)
+  const {
+    data: failuresRes,
+    isLoading: isFailuresLoading,
+    isFetching: isFailuresFetching,
+    isError: isFailuresError,
+    refetch: refetchFailures,
+  } = useSettlementFailures({ status: 'OPEN', limit: 5, page: 1 })
 
   const isRefreshing =
-    isStatsFetching || isLogsFetching || isTxnsFetching || isSettlementsFetching
+    isStatsFetching ||
+    isLogsFetching ||
+    isTxnsFetching ||
+    (SHOW_LEGACY_PAYOUT_SURFACES ? isSettlementsFetching : isFailuresFetching)
 
   const handleRefresh = async () => {
     await Promise.allSettled([
       refetchStats(),
       refetchLogs(),
       refetchTxns(),
-      refetchSettlements(),
+      ...(SHOW_LEGACY_PAYOUT_SURFACES ? [refetchSettlements()] : [refetchFailures()]),
     ])
     setLastUpdated(formatFinanceTimestamp())
   }
@@ -182,32 +202,53 @@ export const FinancialDashboardPage: React.FC = () => {
 
   const recentTxns = (transactionsRes?.data ?? []).slice(0, 5)
   const recentBatches = (settlementsRes?.data ?? []).slice(0, 5)
+  const recentFailures = (failuresRes?.data ?? []).slice(0, 5)
   const recentLogs = (auditLogsRes?.data ?? []).slice(0, 5)
 
   const exceptionItems = useMemo(
     () => [
-      {
-        key: 'initiated-payouts',
-        label: 'Payouts Awaiting UTR',
-        subtitle: `₹${(rev?.pendingPayoutsAmount ?? 0).toLocaleString('en-IN')} waiting bank transfer confirmation`,
-        count: act?.initiatedPayouts ?? 0,
-        path: '/financial-operations/payouts?status=INITIATED',
-        icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
-      },
-      {
-        key: 'pending-bank-verifications',
-        label: 'Pending Bank Verifications',
-        subtitle: 'Driver bank accounts awaiting KYC verification',
-        count: act?.pendingBankVerifications ?? 0,
-        path: '/driver-management/drivers',
-        icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
-      },
+      ...(SHOW_LEGACY_PAYOUT_SURFACES
+        ? [
+            {
+              key: 'initiated-payouts',
+              label: 'Payouts Awaiting UTR',
+              subtitle: `₹${(rev?.pendingPayoutsAmount ?? 0).toLocaleString('en-IN')} waiting bank transfer confirmation`,
+              count: act?.initiatedPayouts ?? 0,
+              path: '/financial-operations/payouts?status=INITIATED',
+              icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+            },
+            {
+              key: 'pending-bank-verifications',
+              label: 'Pending Bank Verifications',
+              subtitle: 'Driver bank accounts awaiting KYC verification',
+              count: act?.pendingBankVerifications ?? 0,
+              path: '/driver-management/drivers',
+              icon: <Landmark className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+            },
+            {
+              key: 'failed-payouts',
+              label: 'Failed Bank Payouts',
+              subtitle: 'Bank transfers that did not complete',
+              count: act?.failedPayouts ?? 0,
+              path: '/financial-operations/payouts?status=FAILED',
+              icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+            },
+          ]
+        : []),
       {
         key: 'pending-fee-recoveries',
         label: 'Pending Fee Recoveries',
         subtitle: `₹${(rev?.pendingFeeRecoveriesAmount ?? 0).toLocaleString('en-IN')} uncollected commission & GST dues`,
         count: act?.pendingFeeRecoveries ?? 0,
         path: '/financial-operations/monetization?tab=recoveries',
+        icon: <Wallet className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
+      },
+      {
+        key: 'blocked-commission-drivers',
+        label: 'Blocked Zero-Balance Drivers',
+        subtitle: 'Commission drivers needing wallet recharge before taking rides',
+        count: rev?.blockedCommissionDriversCount ?? 0,
+        path: '/financial-operations/monetization?tab=wallets',
         icon: <Wallet className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
       {
@@ -235,14 +276,6 @@ export const FinancialDashboardPage: React.FC = () => {
         icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
       {
-        key: 'failed-payouts',
-        label: 'Failed Bank Payouts',
-        subtitle: 'Bank transfers that did not complete',
-        count: act?.failedPayouts ?? 0,
-        path: '/financial-operations/payouts?status=FAILED',
-        icon: <AlertTriangle className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
-      },
-      {
         key: 'dead-letters',
         label: 'Failed Sync Events',
         subtitle: 'Background events ready for retry',
@@ -260,9 +293,9 @@ export const FinancialDashboardPage: React.FC = () => {
       },
       {
         key: 'disputes',
-        label: 'Open Disputes',
-        subtitle: 'Estimate & chargeback claims',
-        count: act?.openDisputes ?? 0,
+        label: 'Open Disputes & Chargebacks',
+        subtitle: `${act?.openChargebacks ?? 0} gateway chargebacks · fare claims`,
+        count: (act?.openDisputes ?? 0) + (act?.openChargebacks ?? 0),
         path: '/financial-operations/disputes',
         icon: <ShieldAlert className="w-4 h-4 text-[#1F2B6D] dark:text-blue-400" />,
       },
@@ -306,12 +339,27 @@ export const FinancialDashboardPage: React.FC = () => {
       barClass: 'bg-[#1F2B6D] dark:bg-blue-500',
       description: 'Successful captured vs total attempts',
     },
-    {
-      label: 'Settlement Success Rate',
-      value: hlth?.settlementSuccessRate ?? 0,
-      barClass: 'bg-emerald-500',
-      description: 'Completed driver batch payouts',
-    },
+    SHOW_LEGACY_PAYOUT_SURFACES
+      ? {
+          label: 'Settlement Success Rate',
+          value: hlth?.settlementSuccessRate ?? 0,
+          barClass: 'bg-emerald-500',
+          description: 'Completed driver batch payouts',
+        }
+      : {
+          label: 'Commission Wallet Coverage',
+          value:
+            (rev?.commissionWalletCount ?? 0) > 0
+              ? Math.round(
+                  (((rev?.commissionWalletCount ?? 0) -
+                    (rev?.blockedCommissionDriversCount ?? 0)) /
+                    Math.max(1, rev?.commissionWalletCount ?? 1)) *
+                    1000,
+                ) / 10
+              : 100,
+          barClass: 'bg-emerald-500',
+          description: 'Commission wallets funded above ₹0 to accept rides',
+        },
     {
       label: 'Refund Ratio',
       value: hlth?.refundRatio ?? 0,
@@ -346,14 +394,25 @@ export const FinancialDashboardPage: React.FC = () => {
               <Search className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
               <span>Find a Payment</span>
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/financial-operations/payouts')}
-              className={FINANCE_OUTLINE_BTN_CLASS}
-            >
-              <Landmark className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
-              <span>Driver Payouts</span>
-            </button>
+            {SHOW_LEGACY_PAYOUT_SURFACES ? (
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/payouts')}
+                className={FINANCE_OUTLINE_BTN_CLASS}
+              >
+                <Landmark className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+                <span>Driver Payouts</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/financial-operations/monetization?tab=wallets')}
+                className={FINANCE_OUTLINE_BTN_CLASS}
+              >
+                <Wallet className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />
+                <span>Commission Wallets</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/financial-operations/reconciliation')}
@@ -471,26 +530,53 @@ export const FinancialDashboardPage: React.FC = () => {
           onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
           clickHint="Click to View"
         />
-        <InfoCard
-          label="Net Revenue"
-          value={`₹${(rev?.netRevenue ?? 0).toLocaleString('en-IN')}`}
-          icon={TrendingUp}
-          variant="blue"
-          loading={isStatsLoading}
-          subtitle="GTV minus resolved refunds"
-          onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
-          clickHint="Click to View"
-        />
-        <InfoCard
-          label="Pending Settlements"
-          value={`₹${(rev?.outstandingSettlements ?? 0).toLocaleString('en-IN')}`}
-          icon={Landmark}
-          variant="blue"
-          loading={isStatsLoading}
-          subtitle={`₹${(rev?.pendingPayoutsAmount ?? 0).toLocaleString('en-IN')} awaiting UTR (${act?.initiatedPayouts ?? 0})`}
-          onClick={() => navigate('/financial-operations/settlements')}
-          clickHint="Click to View"
-        />
+        {SHOW_LEGACY_PAYOUT_SURFACES ? (
+          <>
+            <InfoCard
+              label="Net Revenue"
+              value={`₹${(rev?.netRevenue ?? 0).toLocaleString('en-IN')}`}
+              icon={TrendingUp}
+              variant="blue"
+              loading={isStatsLoading}
+              subtitle="GTV minus resolved refunds"
+              onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
+              clickHint="Click to View"
+            />
+            <InfoCard
+              label="Pending Settlements"
+              value={`₹${(rev?.outstandingSettlements ?? 0).toLocaleString('en-IN')}`}
+              icon={Landmark}
+              variant="blue"
+              loading={isStatsLoading}
+              subtitle={`₹${(rev?.pendingPayoutsAmount ?? 0).toLocaleString('en-IN')} awaiting UTR (${act?.initiatedPayouts ?? 0})`}
+              onClick={() => navigate('/financial-operations/settlements')}
+              clickHint="Click to View"
+            />
+          </>
+        ) : (
+          <>
+            <InfoCard
+              label="Commission Recharges"
+              value={`₹${(rev?.commissionRechargeGtv ?? 0).toLocaleString('en-IN')}`}
+              icon={Wallet}
+              variant="blue"
+              loading={isStatsLoading}
+              subtitle="Prepaid driver wallet top-ups"
+              onClick={() => navigate(makePurposeLink('DRIVER_COMMISSION_RECHARGE'))}
+              clickHint="Click to View"
+            />
+            <InfoCard
+              label="Subscription Revenue"
+              value={`₹${(rev?.subscriptionRevenueGtv ?? 0).toLocaleString('en-IN')}`}
+              icon={CreditCard}
+              variant="blue"
+              loading={isStatsLoading}
+              subtitle="Driver plan purchases via gateway"
+              onClick={() => navigate(makePurposeLink('DRIVER_SUBSCRIPTION_PAYMENT'))}
+              clickHint="Click to View"
+            />
+          </>
+        )}
         <InfoCard
           label="Outstanding Refunds"
           value={`₹${(rev?.outstandingRefunds ?? 0).toLocaleString('en-IN')}`}
@@ -502,12 +588,12 @@ export const FinancialDashboardPage: React.FC = () => {
           clickHint="Click to View"
         />
         <InfoCard
-          label="Open Disputes"
-          value={`₹${(rev?.openDisputesValue ?? 0).toLocaleString('en-IN')}`}
+          label={SHOW_LEGACY_PAYOUT_SURFACES ? 'Open Disputes' : 'Disputes & Chargebacks'}
+          value={`₹${((rev?.openDisputesValue ?? 0) + (SHOW_LEGACY_PAYOUT_SURFACES ? 0 : (rev?.openChargebacksValue ?? 0))).toLocaleString('en-IN')}`}
           icon={ShieldAlert}
           variant="blue"
           loading={isStatsLoading}
-          subtitle={`${act?.openDisputes ?? 0} active claims`}
+          subtitle={`${act?.openDisputes ?? 0} disputes · ${act?.openChargebacks ?? 0} chargebacks`}
           onClick={() => navigate('/financial-operations/disputes')}
           clickHint="Click to View"
         />
@@ -517,13 +603,13 @@ export const FinancialDashboardPage: React.FC = () => {
           icon={Activity}
           variant="blue"
           loading={isStatsLoading}
-          subtitle={`Settlement ${hlth?.settlementSuccessRate ?? 0}% · Dispute ${hlth?.disputeRatio ?? 0}%`}
+          subtitle={`Refund ${hlth?.refundRatio ?? 0}% · Dispute ${hlth?.disputeRatio ?? 0}%`}
           onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
           clickHint="Click to View"
         />
       </InfoCardGrid>
 
-      {/* ─── 2b. Ledger Revenue, Tax, Gateway Fees & Driver Wallets ────────── */}
+      {/* ─── 2b. Ledger Revenue, Tax, Gateway Fees & Net Collection ───────── */}
       <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
         <InfoCard
           label="Total Commission Earned"
@@ -555,27 +641,40 @@ export const FinancialDashboardPage: React.FC = () => {
           onClick={() => navigate(razorpayFeeLink)}
           clickHint="Click to View"
         />
-        <InfoCard
-          label="Total Driver Wallet Balance"
-          value={`₹${(rev?.totalDriverWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={Wallet}
-          variant="blue"
-          loading={isStatsLoading}
-          subtitle={`${rev?.driverWalletCount ?? 0} earnings wallets · Hold ₹${(rev?.totalDriverWalletLocked ?? 0).toLocaleString('en-IN')}`}
-          onClick={() => navigate('/financial-operations/driver-wallets')}
-          clickHint="Click to View"
-        />
+        {SHOW_LEGACY_PAYOUT_SURFACES ? (
+          <InfoCard
+            label="Total Driver Wallet Balance"
+            value={`₹${(rev?.totalDriverWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+            icon={Wallet}
+            variant="blue"
+            loading={isStatsLoading}
+            subtitle={`${rev?.driverWalletCount ?? 0} earnings wallets · Hold ₹${(rev?.totalDriverWalletLocked ?? 0).toLocaleString('en-IN')}`}
+            onClick={() => navigate('/financial-operations/driver-wallets')}
+            clickHint="Click to View"
+          />
+        ) : (
+          <InfoCard
+            label="Net Gateway Revenue"
+            value={`₹${(rev?.netRevenue ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+            icon={TrendingUp}
+            variant="blue"
+            loading={isStatsLoading}
+            subtitle="Captured recharges & plans minus refunds"
+            onClick={() => navigate(`/financial-operations/transactions${dateQueryString}`)}
+            clickHint="Click to View"
+          />
+        )}
       </InfoCardGrid>
 
       {/* ─── 2c. Driver Monetization, Recoveries & Ledger Suspense ───────── */}
       <InfoCardGrid cols={4} className="gap-3.5 w-full min-w-0">
         <InfoCard
           label="Prepaid Commission Wallets"
-          value={`₹${(rev?.totalCommissionWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          value={`₹${(rev?.totalCommissionWalletAvailable ?? rev?.totalCommissionWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           icon={Wallet}
           variant="blue"
           loading={isStatsLoading}
-          subtitle={`${rev?.commissionWalletCount ?? 0} prepaid driver commission accounts`}
+          subtitle={`${rev?.commissionWalletCount ?? 0} accounts · Hold ₹${(rev?.totalCommissionWalletReserved ?? 0).toLocaleString('en-IN')} · ${rev?.blockedCommissionDriversCount ?? 0} zero-bal`}
           onClick={() => navigate('/financial-operations/monetization?tab=wallets')}
           clickHint="Click to View"
         />
@@ -595,7 +694,7 @@ export const FinancialDashboardPage: React.FC = () => {
           icon={CreditCard}
           variant="blue"
           loading={isStatsLoading}
-          subtitle="Live driver subscription passes"
+          subtitle={`${rev?.expiringSubscriptionsCount ?? 0} expiring within 72h`}
           onClick={() => navigate('/financial-operations/monetization?tab=subscriptions')}
           clickHint="Click to View"
         />
@@ -752,109 +851,223 @@ export const FinancialDashboardPage: React.FC = () => {
             )}
           </FinanceSectionCard>
 
-          {/* Table 2: Recent Settlement Batches */}
-          <FinanceSectionCard
-            title={`SETTLEMENT BATCHES (${settlementsRes?.meta?.totalCount ?? recentBatches.length})`}
-            subtitle="Driver payout cycles, platform commissions, and net disbursement totals."
-            icon={<Landmark className="w-[18px] h-[18px]" strokeWidth={2} />}
-            headerRight={
-              <CardTableButton
-                variant="outline"
-                onClick={() => navigate('/financial-operations/settlements')}
-                className="text-xs flex items-center gap-1 font-semibold"
-              >
-                <span>Manage</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </CardTableButton>
-            }
-            footer={
-              <>
-                <span className="text-slate-500 dark:text-slate-400">
-                  {recentBatches.length > 0
-                    ? `Showing 1–${recentBatches.length} of ${settlementsRes?.meta?.totalCount ?? recentBatches.length} settlement batches`
-                    : 'No settlement batches generated yet'}
-                </span>
-                <button
-                  type="button"
+          {/* Table 2: Pending Fee Recoveries (Prepaid Model) OR Legacy Settlement Batches */}
+          {SHOW_LEGACY_PAYOUT_SURFACES ? (
+            <FinanceSectionCard
+              title={`SETTLEMENT BATCHES (${settlementsRes?.meta?.totalCount ?? recentBatches.length})`}
+              subtitle="Driver payout cycles, platform commissions, and net disbursement totals."
+              icon={<Landmark className="w-[18px] h-[18px]" strokeWidth={2} />}
+              headerRight={
+                <CardTableButton
+                  variant="outline"
                   onClick={() => navigate('/financial-operations/settlements')}
-                  className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs flex items-center gap-1 font-semibold"
                 >
-                  <span>View All Settlements</span>
+                  <span>Manage</span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </>
-            }
-          >
-            {isSettlementsLoading ? (
-              <div className="py-10 text-center text-xs text-slate-400">Loading settlement batches…</div>
-            ) : isSettlementsError ? (
-              <div className="py-10 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
-                <p>Failed to load settlement batches.</p>
-                <button
-                  type="button"
-                  onClick={() => void refetchSettlements()}
-                  className={FINANCE_OUTLINE_BTN_CLASS}
+                </CardTableButton>
+              }
+              footer={
+                <>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {recentBatches.length > 0
+                      ? `Showing 1–${recentBatches.length} of ${settlementsRes?.meta?.totalCount ?? recentBatches.length} settlement batches`
+                      : 'No settlement batches generated yet'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/financial-operations/settlements')}
+                    className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View All Settlements</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              }
+            >
+              {isSettlementsLoading ? (
+                <div className="py-10 text-center text-xs text-slate-400">Loading settlement batches…</div>
+              ) : isSettlementsError ? (
+                <div className="py-10 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
+                  <p>Failed to load settlement batches.</p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchSettlements()}
+                    className={FINANCE_OUTLINE_BTN_CLASS}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : recentBatches.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">No settlement batches found.</div>
+              ) : (
+                <CardTable containerClassName="w-full overflow-x-auto no-scrollbar">
+                  <CardThead>
+                    <tr>
+                      <CardTh className="w-8 px-2 text-center">#</CardTh>
+                      <CardTh className="px-3">Batch Reference</CardTh>
+                      <CardTh className="px-3">Period</CardTh>
+                      <CardTh className="px-2 text-center">Drivers</CardTh>
+                      <CardTh className="px-2.5 text-right">Net Payable</CardTh>
+                      <CardTh className="px-2.5 text-center">Status</CardTh>
+                      <CardTh className="px-2 text-center">Actions</CardTh>
+                    </tr>
+                  </CardThead>
+                  <CardTbody>
+                    {recentBatches.map((batch, idx) => (
+                      <CardTr
+                        key={batch.id}
+                        onClick={() => setSelectedBatch(batch)}
+                      >
+                        <CardTd className="px-2 text-center font-semibold text-slate-500 dark:text-slate-400">
+                          {idx + 1}
+                        </CardTd>
+                        <CardTd className="px-3">
+                          <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs whitespace-nowrap">
+                            {batch.batchNumber}
+                          </span>
+                        </CardTd>
+                        <CardTd className="px-3 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {batch.periodStart} → {batch.periodEnd}
+                        </CardTd>
+                        <CardTd className="px-2 text-center font-bold text-slate-700 dark:text-slate-200 text-xs">
+                          {batch.totalDrivers}
+                        </CardTd>
+                        <CardTd className="px-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs whitespace-nowrap">
+                          ₹{batch.totalNetPayable.toLocaleString('en-IN')}
+                        </CardTd>
+                        <CardTd className="px-2.5 text-center">
+                          <SettlementStatusBadge status={batch.status} />
+                        </CardTd>
+                        <CardTd className="px-2 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/financial-operations/settlements/${batch.id}`)}
+                            title="Inspect Settlement Batch"
+                            className="p-1.5 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        </CardTd>
+                      </CardTr>
+                    ))}
+                  </CardTbody>
+                </CardTable>
+              )}
+            </FinanceSectionCard>
+          ) : (
+            <FinanceSectionCard
+              title={`PENDING FEE RECOVERIES (${failuresRes?.meta?.totalCount ?? recentFailures.length})`}
+              subtitle="Rides where commission or GST deduction could not be collected at completion."
+              icon={<AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />}
+              headerRight={
+                <CardTableButton
+                  variant="outline"
+                  onClick={() => navigate('/financial-operations/monetization?tab=recoveries')}
+                  className="text-xs flex items-center gap-1 font-semibold"
                 >
-                  Retry
-                </button>
-              </div>
-            ) : recentBatches.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">No settlement batches found.</div>
-            ) : (
-              <CardTable containerClassName="w-full overflow-x-auto no-scrollbar">
-                <CardThead>
-                  <tr>
-                    <CardTh className="w-8 px-2 text-center">#</CardTh>
-                    <CardTh className="px-3">Batch Reference</CardTh>
-                    <CardTh className="px-3">Period</CardTh>
-                    <CardTh className="px-2 text-center">Drivers</CardTh>
-                    <CardTh className="px-2.5 text-right">Net Payable</CardTh>
-                    <CardTh className="px-2.5 text-center">Status</CardTh>
-                    <CardTh className="px-2 text-center">Actions</CardTh>
-                  </tr>
-                </CardThead>
-                <CardTbody>
-                  {recentBatches.map((batch, idx) => (
-                    <CardTr
-                      key={batch.id}
-                      onClick={() => setSelectedBatch(batch)}
-                    >
-                      <CardTd className="px-2 text-center font-semibold text-slate-500 dark:text-slate-400">
-                        {idx + 1}
-                      </CardTd>
-                      <CardTd className="px-3">
-                        <span className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 text-xs whitespace-nowrap">
-                          {batch.batchNumber}
-                        </span>
-                      </CardTd>
-                      <CardTd className="px-3 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {batch.periodStart} → {batch.periodEnd}
-                      </CardTd>
-                      <CardTd className="px-2 text-center font-bold text-slate-700 dark:text-slate-200 text-xs">
-                        {batch.totalDrivers}
-                      </CardTd>
-                      <CardTd className="px-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs whitespace-nowrap">
-                        ₹{batch.totalNetPayable.toLocaleString('en-IN')}
-                      </CardTd>
-                      <CardTd className="px-2.5 text-center">
-                        <SettlementStatusBadge status={batch.status} />
-                      </CardTd>
-                      <CardTd className="px-2 text-center" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/financial-operations/settlements/${batch.id}`)}
-                          title="Inspect Settlement Batch"
-                          className="p-1.5 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                      </CardTd>
-                    </CardTr>
-                  ))}
-                </CardTbody>
-              </CardTable>
-            )}
-          </FinanceSectionCard>
+                  <span>Recover / Waive</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </CardTableButton>
+              }
+              footer={
+                <>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {recentFailures.length > 0
+                      ? `Showing 1–${recentFailures.length} of ${failuresRes?.meta?.totalCount ?? recentFailures.length} open dues`
+                      : 'Zero pending commission or GST recovery dues'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/financial-operations/monetization?tab=recoveries')}
+                    className="font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Open Recovery Queue</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              }
+            >
+              {isFailuresLoading ? (
+                <div className="py-10 text-center text-xs text-slate-400">Loading pending fee recoveries…</div>
+              ) : isFailuresError ? (
+                <div className="py-10 text-center space-y-2 text-xs text-rose-600 dark:text-rose-400">
+                  <p>Failed to load pending fee recoveries.</p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchFailures()}
+                    className={FINANCE_OUTLINE_BTN_CLASS}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : recentFailures.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  All commission & GST deductions are collected cleanly.
+                </div>
+              ) : (
+                <CardTable containerClassName="w-full overflow-x-auto no-scrollbar">
+                  <CardThead>
+                    <tr>
+                      <CardTh className="w-8 px-2 text-center">#</CardTh>
+                      <CardTh className="px-3">Driver</CardTh>
+                      <CardTh className="px-2.5">Ride</CardTh>
+                      <CardTh className="px-2.5 text-center">Fee Type</CardTh>
+                      <CardTh className="px-2.5 text-right">Due</CardTh>
+                      <CardTh className="px-2.5 text-right">Wallet Avail.</CardTh>
+                      <CardTh className="px-2 text-center">Action</CardTh>
+                    </tr>
+                  </CardThead>
+                  <CardTbody>
+                    {recentFailures.map((f, idx) => (
+                      <CardTr
+                        key={f.id}
+                        onClick={() => navigate('/financial-operations/monetization?tab=recoveries')}
+                      >
+                        <CardTd className="px-2 text-center font-semibold text-slate-500 dark:text-slate-400">
+                          {idx + 1}
+                        </CardTd>
+                        <CardTd className="px-3">
+                          <span className="font-bold text-[#1F2B6D] dark:text-white text-xs block truncate max-w-[140px]">
+                            {f.driverName || f.driverCode || f.driverId.slice(0, 8)}
+                          </span>
+                          {f.driverCode && (
+                            <span className="text-[10px] font-mono text-slate-400">{f.driverCode}</span>
+                          )}
+                        </CardTd>
+                        <CardTd className="px-2.5 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {f.rideCode || f.rideId.slice(0, 8)}
+                        </CardTd>
+                        <CardTd className="px-2.5 text-center">
+                          <FinanceStatusPill
+                            label={f.kind === 'GST_RECOVERY' ? 'GST' : 'Commission'}
+                            tone={f.kind === 'GST_RECOVERY' ? 'amber' : 'rose'}
+                            showDot={false}
+                          />
+                        </CardTd>
+                        <CardTd className="px-2.5 text-right font-mono font-bold text-rose-600 dark:text-rose-400 text-xs whitespace-nowrap">
+                          ₹{f.amount.toFixed(2)}
+                        </CardTd>
+                        <CardTd className="px-2.5 text-right font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          ₹{(f.currentAvailableBalance ?? 0).toFixed(2)}
+                        </CardTd>
+                        <CardTd className="px-2 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/financial-operations/driver-statement/${f.driverId}`)}
+                            title="Inspect Driver Statement"
+                            className="p-1.5 text-slate-500 hover:text-[#1F2B6D] dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        </CardTd>
+                      </CardTr>
+                    ))}
+                  </CardTbody>
+                </CardTable>
+              )}
+            </FinanceSectionCard>
+          )}
 
           {/* Card 3: Gateway & Transaction Health Rates */}
           <FinanceSectionCard
@@ -954,41 +1167,83 @@ export const FinancialDashboardPage: React.FC = () => {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setIsGenerateSettlementOpen(true)}
-                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-              >
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
-                  <Landmark className="w-[18px] h-[18px]" strokeWidth={2} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
-                    Run Settlement
-                  </p>
-                  <p className="text-[11px] text-slate-400 leading-tight truncate">
-                    Calculate driver dues
-                  </p>
-                </div>
-              </button>
+              {SHOW_LEGACY_PAYOUT_SURFACES ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsGenerateSettlementOpen(true)}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                      <Landmark className="w-[18px] h-[18px]" strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                        Run Settlement
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight truncate">
+                        Calculate driver dues
+                      </p>
+                    </div>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/financial-operations/payouts')}
-                className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
-              >
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
-                  <Wallet className="w-[18px] h-[18px]" strokeWidth={2} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
-                    Driver Payouts
-                  </p>
-                  <p className="text-[11px] text-slate-400 leading-tight truncate">
-                    Pay & confirm UTR
-                  </p>
-                </div>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/financial-operations/payouts')}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                      <Wallet className="w-[18px] h-[18px]" strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                        Driver Payouts
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight truncate">
+                        Pay & confirm UTR
+                      </p>
+                    </div>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/financial-operations/monetization?tab=recoveries')}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                      <AlertTriangle className="w-[18px] h-[18px]" strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                        Fee Recoveries
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight truncate">
+                        Collect / waive dues
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/financial-operations/monetization?tab=recharge-packs')}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#1F2B6D]/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all flex items-center gap-2.5 bg-white dark:bg-slate-900 cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-[#1F2B6D] dark:text-blue-400">
+                      <Wallet className="w-[18px] h-[18px]" strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#1F2B6D] dark:text-slate-100 leading-tight">
+                        Recharge Packs
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight truncate">
+                        Configure top-up amounts
+                      </p>
+                    </div>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"

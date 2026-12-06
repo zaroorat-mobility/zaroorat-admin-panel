@@ -412,7 +412,7 @@ export function isComplaintSlaBreached(
 const getComplaintTone = (status: ComplaintStatus): DetailsBadge['tone'] => {
   if (status === 'resolved') return 'emerald'
   if (status === 'open') return 'rose'
-  if (status === 'investigating' || status === 'assigned') return 'amber'
+  if (status === 'investigating' || status === 'assigned' || status === 'waiting_customer') return 'amber'
   return 'slate'
 }
 
@@ -438,7 +438,7 @@ export const ComplaintDetailsModal: React.FC<ComplaintDetailsModalProps> = ({
       isOpen={Boolean(ticket)}
       onClose={onClose}
       badge={<LifeBuoy className="w-4 h-4" />}
-      title={`Ticket · #${ticket.id}`}
+      title={ticket.ticketNumber ? `${ticket.ticketNumber} · ${ticket.subject || ticket.category}` : `Ticket · #${ticket.id}`}
       subtitle={`${ticket.category} reported by ${ticket.raisedByName} (${ticket.raisedBy}).`}
       statusBadges={[
         { label: formatStatusLabel(ticket.status), tone: getComplaintTone(ticket.status) },
@@ -517,7 +517,7 @@ export const ComplaintDetailsModal: React.FC<ComplaintDetailsModalProps> = ({
                   }}
                   className="font-mono text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
                 >
-                  #{ticket.rideId}
+                  {ticket.rideCode || `#${ticket.rideId}`}
                 </button>
               ) : (
                 <span className="font-mono">#{ticket.rideId}</span>

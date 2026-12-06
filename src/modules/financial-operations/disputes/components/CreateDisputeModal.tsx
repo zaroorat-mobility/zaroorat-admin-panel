@@ -343,7 +343,7 @@ export const CreateDisputeModal: React.FC<CreateDisputeModalProps> = ({
       onClose={onClose}
       icon={<ShieldAlert className="w-5 h-5" />}
       title="Log Payment Dispute"
-      subtitle="Initiate financial adjustments, fare review audits, and customer wallet chargebacks."
+      subtitle="Initiate ride billing investigations, commission adjustments, and dispute resolutions."
       submitLabel={form.isPending ? 'Logging Ticket…' : 'File Financial Ticket'}
       isSubmitting={form.isPending}
       submitDisabled={form.isLoadingRide}

@@ -4,6 +4,9 @@ import type { BaseEntity } from '@/shared/types'
 
 export type TransactionType =
   | 'ride_payment'
+  | 'commission_recharge'
+  | 'subscription_payment'
+  | 'wallet_topup'
   | 'refund'
   | 'settlement'
   | 'adjustment'
@@ -12,6 +15,9 @@ export type TransactionType =
 
 export type TransactionSource =
   | 'ride'
+  | 'commission_wallet'
+  | 'subscription'
+  | 'customer_wallet'
   | 'refund'
   | 'settlement'
   | 'manual_adjustment'
@@ -35,7 +41,7 @@ export type PaymentGateway = 'razorpay' | 'stripe' | 'mock'
 
 export type VarianceStatus = 'matched' | 'variance_found' | 'under_review' | 'resolved'
 
-export type EntityType = 'ride' | 'refund' | 'dispute' | 'settlement' | 'adjustment'
+export type EntityType = 'ride' | 'refund' | 'dispute' | 'settlement' | 'adjustment' | 'commission_wallet' | 'subscription' | 'wallet' | 'driver'
 
 // ─── Core Transaction Entity ────────────────────────────────────────────────
 
@@ -43,7 +49,9 @@ export interface Transaction extends BaseEntity {
   transactionId: string
   rideId?: string
   riderId?: string
+  payerUserId?: string
   driverId?: string
+  driverCode?: string
   entityType: EntityType
   entityId: string
   linkedRefundId?: string
@@ -90,6 +98,7 @@ export interface Transaction extends BaseEntity {
   type: TransactionType
   source: TransactionSource
   purpose?: string
+  accountHolderName?: string
   direction: TransactionDirection
   amount: number
   currency: 'INR'

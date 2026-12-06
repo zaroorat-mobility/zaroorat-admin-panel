@@ -153,8 +153,8 @@ export const RefundDetailsPage: React.FC = () => {
 
   const tabs: FinanceTabItem[] = [
     { id: 'overview', label: 'Overview', icon: FileText },
-    { id: 'ride', label: 'Ride Details', icon: Activity },
-    { id: 'dispute', label: 'Dispute Context', icon: ShieldAlert },
+    ...(request.rideId ? [{ id: 'ride', label: 'Ride Details', icon: Activity }] : []),
+    ...(request.disputeId ? [{ id: 'dispute', label: 'Dispute Context', icon: ShieldAlert }] : []),
     { id: 'financials', label: 'Financials', icon: DollarSign },
     { id: 'timeline', label: 'Timeline', icon: Clock, count: request.timeline.length },
     { id: 'audit', label: 'Audit Trail', icon: History, count: linkedAudits.length },
@@ -164,7 +164,11 @@ export const RefundDetailsPage: React.FC = () => {
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
         title={`Refund #${request.refundId}`}
-        description="Verify driver no-shows, fare overcharges, UPI fail loops, and credit-card reversals."
+        description={
+          request.rideId
+            ? 'Review ride-linked refund approval, workflow history, and gateway status.'
+            : 'Verify driver commission recharge or subscription plan reversal and Razorpay refund settlement.'
+        }
         backTo="/financial-operations/refunds"
         backTitle="Back to Refunds"
         badge={<RefundStatusBadge status={request.status} />}
@@ -204,7 +208,7 @@ export const RefundDetailsPage: React.FC = () => {
               >
                 <CreditCard className="w-4 h-4" />
                 <span>
-                  {request.status === 'failed' ? 'Retry Settlement Payout' : 'Process Settlement Payout'}
+                  {request.status === 'failed' ? 'Retry Gateway Refund' : 'Process Gateway Refund'}
                 </span>
               </button>
             )}
@@ -272,7 +276,48 @@ export const RefundDetailsPage: React.FC = () => {
                 </FinanceSpecList>
 
                 <FinanceSpecList>
-                  <FinanceSpecRow label="Rider / Passenger" value={request.riderName} />
+                  <FinanceSpecRow
+                    label={request.rideId ? 'Rider / Passenger' : 'Account Holder'}
+                    value={request.accountHolderName || request.riderName}
+                  />
+                  {request.driverId && (
+                    <FinanceSpecRow
+                      label="Driver Partner"
+                      value={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/financial-operations/driver-statement/${request.driverId}`)
+                          }
+                          className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          {request.driverCode || request.driverId} → Statement
+                        </button>
+                      }
+                    />
+                  )}
+                  {request.transactionId && (
+                    <FinanceSpecRow
+                      label="Gateway Transaction"
+                      value={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/financial-operations/transactions/${request.transactionId}`)
+                          }
+                          className="font-mono font-bold text-[#1F2B6D] dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          {request.gatewayTxnId || request.transactionId}
+                        </button>
+                      }
+                    />
+                  )}
+                  {request.purpose && (
+                    <FinanceSpecRow
+                      label="Payment Purpose"
+                      value={formatStatusLabel(request.purpose)}
+                    />
+                  )}
                   <FinanceSpecRow
                     label="Approval Level"
                     value={request.approvalLevel ? `${request.approvalLevel.toUpperCase()} tier` : '—'}
@@ -481,7 +526,7 @@ export const RefundDetailsPage: React.FC = () => {
         onCompleted={(outcome) => {
           setSuccessNotice({
             title: outcome === 'approved' ? 'Refund Approved' : 'Refund Rejected',
-            message: `Refund #${request.refundId} has been ${outcome === 'approved' ? 'approved and queued for payout' : 'rejected'}.`,
+            message: `Refund #${request.refundId} has been ${outcome === 'approved' ? 'approved and queued for gateway dispatch' : 'rejected'}.`,
           })
           void handleRefresh()
         }}
@@ -494,7 +539,7 @@ export const RefundDetailsPage: React.FC = () => {
         onCompleted={() => {
           setSuccessNotice({
             title: 'Refund Settlement Completed',
-            message: `Refund #${request.refundId} payout has been marked Completed.`,
+            message: `Refund #${request.refundId} has been marked Completed.`,
           })
           void handleRefresh()
         }}

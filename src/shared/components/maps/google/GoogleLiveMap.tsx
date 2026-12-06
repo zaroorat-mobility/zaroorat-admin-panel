@@ -8,6 +8,11 @@ import {
 import { useGoogleMapsKey } from '@/shared/hooks/useGoogleMapsKey'
 import { isStraightLinePath, isValidCoordinate } from '@/shared/utils/polyline'
 import type { LiveMapMarker, LiveMapProps, LiveMapZoneOverlay } from '../LiveMap'
+import {
+  checkVehicleImagePreload,
+  createDriverVehicleMarkerDataUri,
+  resolveAbsoluteVehicleIconUrl,
+} from '../vehicle-icons'
 import { Navigation, AlertTriangle, Layers, LocateFixed, MapPin } from 'lucide-react'
 import { cn } from '@/shared/utils'
 
@@ -54,15 +59,14 @@ const MARKER_COLORS: Record<string, string> = {
   default: '#64748B',
 }
 
-function createMarkerIconSvg(color: string, kind: string = 'default', stale: boolean = false): string {
+function createMarkerIconSvg(
+  color: string,
+  kind: string = 'default',
+  stale: boolean = false,
+  vehicleType?: string | null,
+): string {
   if (kind === 'driver') {
-    // Crisp SVG car/arrow icon for active drivers
-    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
-      <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
-        <circle cx="18" cy="18" r="16" fill="${color}" fill-opacity="${stale ? '0.6' : '1'}" stroke="#ffffff" stroke-width="3" filter="drop-shadow(0 2px 4px rgba(0,0,0,0.3))"/>
-        <path d="M18 8 L25 24 L18 20 L11 24 Z" fill="#ffffff"/>
-      </svg>
-    `)}`
+    return createDriverVehicleMarkerDataUri(color, vehicleType, stale)
   }
 
   if (kind === 'pickup') {
@@ -141,6 +145,7 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [trafficEnabled, setTrafficEnabled] = useState(false)
   const [routeResolveTick, setRouteResolveTick] = useState(0)
+  const [iconPreloadTick, setIconPreloadTick] = useState(0)
 
   // Combine explicit markers with route pickup/drop/driver endpoints so Live Operations Map
   // and Ride Investigation always show consistent endpoint pins without duplicates.
@@ -384,11 +389,38 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
       activeMarkerIds.add(m.id)
       nextMeta.set(m.id, m)
       const color = m.color || MARKER_COLORS[m.kind || 'default'] || MARKER_COLORS.default
-      const iconUrl = createMarkerIconSvg(color, m.kind, m.stale)
+      let iconUrl = createMarkerIconSvg(color, m.kind, m.stale, m.vehicleType)
+      let isCustomVehicleAsset = false
+      if (m.kind === 'driver') {
+        const customUrl = resolveAbsoluteVehicleIconUrl(m.iconUrl)
+        if (customUrl) {
+          const preloadState = checkVehicleImagePreload(customUrl, () =>
+            setIconPreloadTick((t) => t + 1),
+          )
+          if (preloadState === 'ready') {
+            iconUrl = customUrl
+            isCustomVehicleAsset = true
+          }
+        }
+      }
       const iconOpts = {
         url: iconUrl,
-        scaledSize: m.kind === 'drop' ? new google.maps.Size(32, 38) : new google.maps.Size(32, 32),
-        anchor: m.kind === 'drop' ? new google.maps.Point(16, 38) : new google.maps.Point(16, 16),
+        scaledSize:
+          m.kind === 'drop'
+            ? new google.maps.Size(32, 38)
+            : isCustomVehicleAsset
+              ? new google.maps.Size(42, 42)
+              : m.kind === 'driver'
+                ? new google.maps.Size(38, 38)
+                : new google.maps.Size(32, 32),
+        anchor:
+          m.kind === 'drop'
+            ? new google.maps.Point(16, 38)
+            : isCustomVehicleAsset
+              ? new google.maps.Point(21, 21)
+              : m.kind === 'driver'
+                ? new google.maps.Point(19, 19)
+                : new google.maps.Point(16, 16),
       }
 
       let marker = currentMarkers.get(m.id)
@@ -431,7 +463,7 @@ export const GoogleLiveMap: React.FC<GoogleLiveMapProps> = memo(({
         currentMarkers.delete(id)
       }
     })
-  }, [effectiveMarkers, isLoading])
+  }, [effectiveMarkers, isLoading, iconPreloadTick])
 
   // Update Zones Polygon Overlay
   useEffect(() => {

@@ -123,24 +123,43 @@ export const RefundsListPage: React.FC = () => {
       ),
     },
     {
-      key: 'rideId',
-      label: 'Ride ID',
+      key: 'gatewayTxnId',
+      label: 'Payment / Reference',
       align: 'left',
-      render: (val?: string) =>
-        val ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              navigate(`/operations/ride-monitor/${val}`)
-            }}
-            className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-mono font-bold text-xs cursor-pointer"
-          >
-            #{val}
-          </button>
-        ) : (
-          <span className="text-slate-400 font-mono">—</span>
-        ),
+      render: (val: string | undefined, row) => (
+        <div className="space-y-0.5 text-left">
+          {row.transactionId ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                navigate(`/financial-operations/transactions/${row.transactionId}`)
+              }}
+              className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-mono font-bold text-xs cursor-pointer"
+            >
+              {val || row.transactionId.slice(0, 12)}
+            </button>
+          ) : row.rideId ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                navigate(`/operations/ride-monitor/${row.rideId}`)
+              }}
+              className="text-[#1F2B6D] dark:text-blue-400 hover:underline font-mono font-bold text-xs cursor-pointer"
+            >
+              Ride #{row.rideId.slice(0, 8)}
+            </button>
+          ) : (
+            <span className="text-slate-400 font-mono text-xs">—</span>
+          )}
+          {row.purpose ? (
+            <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              {row.purpose.replace(/_/g, ' ')}
+            </div>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: 'disputeId',
@@ -164,14 +183,29 @@ export const RefundsListPage: React.FC = () => {
     },
     {
       key: 'riderName',
-      label: 'Rider / Passenger',
+      label: 'Account Holder / Driver',
       align: 'left',
-      render: (val: string) => (
-        <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
-          <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-          {val}
-        </span>
-      ),
+      render: (val: string, row) => {
+        const display = row.accountHolderName || val
+        return row.driverId ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/financial-operations/driver-statement/${row.driverId}`)
+            }}
+            className="font-semibold text-[#1F2B6D] dark:text-blue-400 hover:underline inline-flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer"
+          >
+            <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <span>{row.driverCode ? `${display} (${row.driverCode})` : display}</span>
+          </button>
+        ) : (
+          <span className="font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+            <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            {display}
+          </span>
+        )
+      },
     },
     {
       key: 'refundType',
@@ -260,7 +294,7 @@ export const RefundsListPage: React.FC = () => {
 
         if (canProcessRefunds && ['approved', 'processing', 'failed'].includes(row.status)) {
           dropActions.push({
-            label: row.status === 'failed' ? 'Retry Payout' : 'Process Payout',
+            label: row.status === 'failed' ? 'Retry Gateway Refund' : 'Process Gateway Refund',
             icon: <CreditCard className="h-3.5 w-3.5" />,
             onClick: () => setProcessTarget(row),
           })
@@ -300,7 +334,7 @@ export const RefundsListPage: React.FC = () => {
     <PageWrapper className={FINANCE_PAGE_WRAPPER_CLASS}>
       <FinancePageHeader
         title="Refund Management Center"
-        description="Verify driver cancel waivers, passenger goodwill compensations, failed UPI transactions, and double-charged settlements."
+        description="Manage Razorpay refunds for driver commission wallet recharges, subscription plans, and payment exceptions."
         lastUpdated={lastUpdated}
         onRefresh={handleRefresh}
         isRefreshing={isFetching}
@@ -333,7 +367,7 @@ export const RefundsListPage: React.FC = () => {
           icon={Clock}
           variant="blue"
           loading={isLoading}
-          subtitle="Pending agent audit"
+          subtitle="Pending finance audit"
         />
         <InfoCard
           label="Approved"
@@ -341,7 +375,7 @@ export const RefundsListPage: React.FC = () => {
           icon={CreditCard}
           variant="blue"
           loading={isLoading}
-          subtitle="Queued for payout"
+          subtitle="Queued for gateway refund"
         />
         <InfoCard
           label="Completed"
@@ -392,7 +426,7 @@ export const RefundsListPage: React.FC = () => {
             setSearch(val)
             setPage(1)
           }}
-          placeholder="Search Refund Ref, Ride ID, Rider Name or Dispute ID..."
+          placeholder="Search Refund Ref, Pay ID, Driver Code, Account Holder, or Ride ID..."
           className="lg:col-span-12"
         />
       </FinanceFilterBar>

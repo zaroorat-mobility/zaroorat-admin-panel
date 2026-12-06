@@ -526,6 +526,8 @@ export const LiveDashboardPage: React.FC = () => {
                 lng: d.lng,
                 label: d.name,
                 kind: 'driver' as const,
+                vehicleType: d.vehicleType ?? undefined,
+                iconUrl: d.vehicleIconUrl ?? undefined,
                 details: [
                   formatStatusLabel(d.status),
                   ...(d.vehicleType ? [`Vehicle: ${d.vehicleType}`] : []),

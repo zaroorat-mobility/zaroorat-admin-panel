@@ -72,10 +72,24 @@ const getFailedTransactionsMetrics = async (): Promise<FailedTransactionsMetrics
     }))
     .sort((a, b) => b.count - a.count)
 
+  const rechargeFailures = failedTxns.filter(
+    (t) =>
+      t.purpose === 'DRIVER_COMMISSION_RECHARGE' ||
+      t.purpose === 'DRIVER_WALLET_RECHARGE' ||
+      t.type === 'commission_recharge',
+  ).length
+  const subscriptionFailures = failedTxns.filter(
+    (t) =>
+      t.purpose === 'DRIVER_SUBSCRIPTION_PAYMENT' ||
+      t.purpose === 'DRIVER_SUBSCRIPTION' ||
+      t.type === 'subscription_payment',
+  ).length
+
   const trends: FailedTrend[] = [
     { label: 'Today (last 24h in sample)', count: totalFailedToday },
-    { label: 'Sample Analyzed', count: failedTxns.length },
-    { label: 'Total Failed Transactions', count: dashboard.actions.failedTransactions },
+    { label: 'Commission Recharge Failures (sample)', count: rechargeFailures },
+    { label: 'Subscription Failures (sample)', count: subscriptionFailures },
+    { label: 'Total Failed Transactions (all-time)', count: dashboard.actions.failedTransactions },
   ]
 
   return {

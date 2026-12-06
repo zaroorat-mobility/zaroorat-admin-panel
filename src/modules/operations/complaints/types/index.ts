@@ -13,7 +13,23 @@ export type ComplaintCategory =
   | 'Other'
 
 export type ComplaintPriority = 'low' | 'medium' | 'high' | 'critical'
-export type ComplaintStatus = 'open' | 'assigned' | 'investigating' | 'resolved' | 'closed'
+export type ComplaintStatus =
+  | 'open'
+  | 'assigned'
+  | 'investigating'
+  | 'waiting_customer'
+  | 'resolved'
+  | 'closed'
+
+export interface ComplaintMessage {
+  id: string
+  body: string
+  isInternal: boolean
+  authorType: 'CUSTOMER' | 'AGENT' | 'SYSTEM' | string
+  authorId?: string | null
+  authorName: string
+  createdAt: string
+}
 
 export interface ComplaintTimelineEvent {
   action: string
@@ -23,7 +39,13 @@ export interface ComplaintTimelineEvent {
 }
 
 export interface Complaint extends BaseEntity {
+  ticketNumber?: string
+  subject?: string
+  channel?: string
+  slaDueAt?: string
+  messagesCount?: number
   rideId?: string
+  rideCode?: string
   userId?: string
   driverId?: string
   userPhoneNumber?: string
@@ -40,5 +62,6 @@ export interface Complaint extends BaseEntity {
   resolvedBy?: string
   resolvedAt?: string
   resolutionNotes?: string
+  messages?: ComplaintMessage[]
   timeline: ComplaintTimelineEvent[]
 }

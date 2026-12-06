@@ -57,6 +57,8 @@ function mapRideSettingsToForm(data: RideSettings): RidePreviewDraft {
     dispatchMaxRounds: data.dispatchMaxRounds?.value ?? 5,
     dispatchMaxAttemptedDrivers: data.dispatchMaxAttemptedDrivers?.value ?? 20,
     commissionMinOnlineBalance: data.commissionMinOnlineBalance?.value ?? 50,
+    scheduledMinLeadMinutes: data.scheduledMinLeadMinutes?.value ?? 30,
+    scheduledMaxAdvanceDays: data.scheduledMaxAdvanceDays?.value ?? 7,
   }
 }
 
@@ -105,6 +107,22 @@ function buildRideRows(data: RideSettings, currency: string): RideSettingRow[] {
       description: 'Hard cap on unique drivers per trip request',
       value: `${data.dispatchMaxAttemptedDrivers?.value ?? 20} drivers`,
       source: src(data.dispatchMaxAttemptedDrivers),
+    },
+    {
+      id: 'scheduledMinLead',
+      section: 'dispatch',
+      label: 'Min Scheduled Lead Time',
+      description: 'Minimum minutes in advance required for Book Later pickups',
+      value: `${data.scheduledMinLeadMinutes?.value ?? 30} min`,
+      source: src(data.scheduledMinLeadMinutes),
+    },
+    {
+      id: 'scheduledMaxAdvance',
+      section: 'dispatch',
+      label: 'Max Advance Booking Window',
+      description: 'Furthest days ahead a customer may book a scheduled ride',
+      value: `${data.scheduledMaxAdvanceDays?.value ?? 7} days`,
+      source: src(data.scheduledMaxAdvanceDays),
     },
     // Geofence
     {

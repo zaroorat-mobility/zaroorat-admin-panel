@@ -161,6 +161,8 @@ export function mapBackendRideToUiRide(item: BackendRideListItem | BackendRideDe
     updatedAt: item.updatedAt,
     timeline: timelineEvents,
     rawStatus: item.status,
+    isScheduled: Boolean(item.isScheduled),
+    scheduledFor: item.scheduledFor ?? null,
     ratings: (item as any).ratings ?? [],
     opsNotes: (item as any).opsNotes ?? [],
   }

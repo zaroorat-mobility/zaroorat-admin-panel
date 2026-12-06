@@ -9,12 +9,14 @@ export type SettlementStatus = 'draft' | 'pending' | 'processing' | 'completed' 
 export type LedgerEntryType =
   | 'RIDE_EARNING'
   | 'PLATFORM_COMMISSION'
+  | 'GST_RECOVERY'
   | 'REFUND_DEDUCTION'
   | 'PENALTY'
   | 'BONUS'
   | 'INCENTIVE'
   | 'SETTLEMENT_PAYOUT'
   | 'ADJUSTMENT'
+  | 'ADMIN_DEBIT'
 
 // ─── Core Entities ──────────────────────────────────────────────────────────
 
@@ -108,4 +110,69 @@ export interface DriverLedgerEntry extends BaseEntity {
   settlementBatchId?: string
   balance: number         // running balance after this entry
   entryDate: string
+}
+
+export interface DriverFinancialSummary {
+  driverId: string
+  driverCode: string
+  driverName: string
+  phoneNumber: string | null
+  driverStatus: string
+  paymentModel: string
+  pendingPaymentModel: string | null
+  commissionWallet: {
+    id: string | null
+    balance: number
+    reservedBalance: number
+    availableBalance: number
+    currency: string
+    lastTransactionAt: string | null
+    canCoverCommission: boolean
+    totals: {
+      recharged: number
+      commissionDeducted: number
+      gstRecovered: number
+      adminCredited: number
+      adminDebited: number
+      refunded: number
+    }
+  }
+  earningsWallet: {
+    balance: number
+    lockedBalance: number
+    availableBalance: number
+  }
+  activeSubscription: {
+    id: string
+    planId: string
+    planName: string
+    billingPeriod: string
+    price: number
+    status: string
+    startDate: string | null
+    expiryDate: string | null
+    autoRenew: boolean
+    cancelRequested: boolean
+  } | null
+  openFailuresCount: number
+  openFailuresAmount: number
+  openFailures: Array<{
+    id: string
+    rideId: string
+    rideCode: string
+    kind: string
+    amount: number
+    createdAt: string
+  }>
+  activeReservations: Array<{
+    id: string
+    rideId: string
+    rideCode: string
+    rideStatus: string
+    commissionAmount: number
+    gstRecoveryAmount: number
+    totalReservedAmount: number
+    revision: number
+    createdAt: string
+  }>
 }
