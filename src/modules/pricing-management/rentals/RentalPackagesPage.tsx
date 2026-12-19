@@ -313,6 +313,8 @@ export const RentalPackagesPage: React.FC = () => {
   const [fareExtraMinuteRate, setFareExtraMinuteRate] = useState('2')
   const [fareFreeWaitingMin, setFareFreeWaitingMin] = useState('5')
   const [fareWaitingPerMin, setFareWaitingPerMin] = useState('0')
+  const [fareWaitingEnabled, setFareWaitingEnabled] = useState(true)
+  const [fareMaxWaitingCharge, setFareMaxWaitingCharge] = useState('')
   const [fareBookingFee, setFareBookingFee] = useState('0')
   const [fareTaxRatePct, setFareTaxRatePct] = useState('')
   const [fareCommissionRatePct, setFareCommissionRatePct] = useState('')
@@ -472,6 +474,8 @@ export const RentalPackagesPage: React.FC = () => {
       setFareExtraMinuteRate('2')
       setFareFreeWaitingMin('5')
       setFareWaitingPerMin('0')
+      setFareWaitingEnabled(true)
+      setFareMaxWaitingCharge('')
       setFareBookingFee('0')
       setFareTaxRatePct('')
       setFareCommissionRatePct('')
@@ -493,6 +497,8 @@ export const RentalPackagesPage: React.FC = () => {
     setFareExtraMinuteRate(String(fare.extraMinuteRate))
     setFareFreeWaitingMin(String(fare.freeWaitingMinutes))
     setFareWaitingPerMin(String(fare.waitingChargePerMinute))
+    setFareWaitingEnabled(fare.waitingEnabled !== false)
+    setFareMaxWaitingCharge(fare.maxWaitingCharge != null ? String(fare.maxWaitingCharge) : '')
     setFareBookingFee(String(fare.bookingFee))
     setFareTaxRatePct(fare.taxRatePct != null ? String(fare.taxRatePct) : '')
     setFareCommissionRatePct(fare.commissionRatePct != null ? String(fare.commissionRatePct) : '')
@@ -601,6 +607,25 @@ export const RentalPackagesPage: React.FC = () => {
       return
     }
 
+    const freeWaitingMinutes = Number(fareFreeWaitingMin === '' ? '5' : fareFreeWaitingMin)
+    const waitingChargePerMinute = Number(fareWaitingPerMin === '' ? '0' : fareWaitingPerMin)
+    const maxWaitingCharge = fareMaxWaitingCharge.trim() !== '' ? Number(fareMaxWaitingCharge) : null
+    if (
+      !Number.isInteger(freeWaitingMinutes) ||
+      freeWaitingMinutes < 0 ||
+      freeWaitingMinutes > 120 ||
+      !Number.isFinite(waitingChargePerMinute) ||
+      waitingChargePerMinute < 0 ||
+      waitingChargePerMinute > 1000 ||
+      (maxWaitingCharge !== null &&
+        (!Number.isFinite(maxWaitingCharge) || maxWaitingCharge < 0 || maxWaitingCharge > 50_000))
+    ) {
+      setFareFormError(
+        'Free waiting must be 0–120 min, wait rate ₹0–₹1000/min, and optional max waiting cap ₹0–₹50,000.',
+      )
+      return
+    }
+
     try {
       if (editingFare) {
         const updated = await updateFareMut.mutateAsync({
@@ -611,8 +636,10 @@ export const RentalPackagesPage: React.FC = () => {
             packageBaseFare,
             extraKmRate,
             extraMinuteRate,
-            freeWaitingMinutes: Number(fareFreeWaitingMin || '5'),
-            waitingChargePerMinute: Number(fareWaitingPerMin || '0'),
+            freeWaitingMinutes,
+            waitingChargePerMinute,
+            waitingEnabled: fareWaitingEnabled,
+            maxWaitingCharge,
             bookingFee: Number(fareBookingFee || '0'),
             taxRatePct: numOrNull(fareTaxRatePct),
             commissionRatePct: numOrNull(fareCommissionRatePct),
@@ -629,8 +656,10 @@ export const RentalPackagesPage: React.FC = () => {
           packageBaseFare,
           extraKmRate,
           extraMinuteRate,
-          freeWaitingMinutes: Number(fareFreeWaitingMin || '5'),
-          waitingChargePerMinute: Number(fareWaitingPerMin || '0'),
+          freeWaitingMinutes,
+          waitingChargePerMinute,
+          waitingEnabled: fareWaitingEnabled,
+          maxWaitingCharge,
           bookingFee: Number(fareBookingFee || '0'),
           taxRatePct: numOrNull(fareTaxRatePct),
           commissionRatePct: numOrNull(fareCommissionRatePct),
@@ -815,7 +844,9 @@ export const RentalPackagesPage: React.FC = () => {
         align: 'center',
         render: (_: unknown, row: EnrichedRentalFareRow) => (
           <span className="text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap">
-            {row.freeWaitingMinutes}m free • ₹{row.waitingChargePerMinute}/m
+            {row.waitingEnabled === false
+              ? 'Disabled'
+              : `${row.freeWaitingMinutes}m free • ₹${row.waitingChargePerMinute}/m${row.maxWaitingCharge != null ? ` (cap ₹${row.maxWaitingCharge})` : ''}`}
           </span>
         ),
       },
@@ -1571,8 +1602,12 @@ export const RentalPackagesPage: React.FC = () => {
               />
               <DetailsSpecRow
                 icon={<Clock className="w-4 h-4" />}
-                label="Waiting Policy"
-                value={`${detailFare.freeWaitingMinutes} min free · ₹${detailFare.waitingChargePerMinute}/min`}
+                label="Pickup Waiting Policy"
+                value={
+                  detailFare.waitingEnabled === false
+                    ? `Disabled (saved: ${detailFare.freeWaitingMinutes} min · ₹${detailFare.waitingChargePerMinute}/min)`
+                    : `${detailFare.freeWaitingMinutes} min free · ₹${detailFare.waitingChargePerMinute}/min${detailFare.maxWaitingCharge != null ? ` (cap ₹${detailFare.maxWaitingCharge})` : ''}`
+                }
               />
               <DetailsSpecRow
                 icon={<Receipt className="w-4 h-4" />}
@@ -2004,7 +2039,76 @@ export const RentalPackagesPage: React.FC = () => {
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <span className="text-xs font-bold text-[#1F2B6D] dark:text-slate-200 block">
+                Pickup Waiting Policy &amp; Charges
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Grace minutes before paid pickup waiting starts
+              </span>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1F2B6D] dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={fareWaitingEnabled}
+                onChange={(e) => setFareWaitingEnabled(e.target.checked)}
+                className="rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D]"
+              />
+              {fareWaitingEnabled ? 'Enabled' : 'Disabled'}
+            </label>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <label className="block">
+              <span className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+                Free Wait (min)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                disabled={!fareWaitingEnabled}
+                value={fareFreeWaitingMin}
+                onChange={(e) => setFareFreeWaitingMin(e.target.value)}
+                className={`${EXECUTIVE_INPUT_CLASS} mt-1 disabled:opacity-50`}
+              />
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+                Wait / Min (₹)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                step="0.5"
+                disabled={!fareWaitingEnabled}
+                value={fareWaitingPerMin}
+                onChange={(e) => setFareWaitingPerMin(e.target.value)}
+                className={`${EXECUTIVE_INPUT_CLASS} mt-1 disabled:opacity-50`}
+              />
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
+                Max Cap (₹)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={50000}
+                step="1"
+                placeholder="No cap"
+                disabled={!fareWaitingEnabled}
+                value={fareMaxWaitingCharge}
+                onChange={(e) => setFareMaxWaitingCharge(e.target.value)}
+                className={`${EXECUTIVE_INPUT_CLASS} mt-1 disabled:opacity-50`}
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3">
           <label className="block">
             <span className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
               Booking Fee (₹)
@@ -2015,32 +2119,6 @@ export const RentalPackagesPage: React.FC = () => {
               step="0.5"
               value={fareBookingFee}
               onChange={(e) => setFareBookingFee(e.target.value)}
-              className={`${EXECUTIVE_INPUT_CLASS} mt-1`}
-            />
-          </label>
-          <label className="block">
-            <span className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-              Free Wait (min)
-            </span>
-            <input
-              type="number"
-              min={0}
-              max={120}
-              value={fareFreeWaitingMin}
-              onChange={(e) => setFareFreeWaitingMin(e.target.value)}
-              className={`${EXECUTIVE_INPUT_CLASS} mt-1`}
-            />
-          </label>
-          <label className="block">
-            <span className="text-[11px] font-bold text-[#1F2B6D] dark:text-slate-300">
-              Wait / Min (₹)
-            </span>
-            <input
-              type="number"
-              min={0}
-              step="0.5"
-              value={fareWaitingPerMin}
-              onChange={(e) => setFareWaitingPerMin(e.target.value)}
               className={`${EXECUTIVE_INPUT_CLASS} mt-1`}
             />
           </label>

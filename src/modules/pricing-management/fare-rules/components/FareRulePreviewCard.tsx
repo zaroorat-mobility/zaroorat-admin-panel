@@ -17,6 +17,7 @@ export interface FareRulePreviewCardProps {
   perMinuteRate: number
   freeWaitingMinutes: number
   waitingChargePerMinute: number
+  maxWaitingCharge?: number | null
   bookingFee: number
   waitingChargeEnabled?: boolean
   bookingFeeEnabled?: boolean
@@ -37,6 +38,7 @@ export const FareRulePreviewCard: React.FC<FareRulePreviewCardProps> = ({
   perMinuteRate = 0,
   freeWaitingMinutes = 0,
   waitingChargePerMinute = 0,
+  maxWaitingCharge = null,
   bookingFee = 0,
   waitingChargeEnabled = true,
   bookingFeeEnabled = true,
@@ -59,6 +61,7 @@ export const FareRulePreviewCard: React.FC<FareRulePreviewCardProps> = ({
 
   const effectiveWaitRate = waitingChargeEnabled ? waitingChargePerMinute : 0
   const effectiveFreeWait = waitingChargeEnabled ? freeWaitingMinutes : 0
+  const effectiveMaxWaiting = waitingChargeEnabled ? maxWaitingCharge : null
   const effectiveBookingFee = bookingFeeEnabled ? bookingFee : 0
   const billableWait = Math.max(0, waitingMinutes - effectiveFreeWait)
 
@@ -78,6 +81,8 @@ export const FareRulePreviewCard: React.FC<FareRulePreviewCardProps> = ({
           perMinuteRate,
           freeWaitingMinutes: effectiveFreeWait,
           waitingChargePerMinute: effectiveWaitRate,
+          waitingEnabled: waitingChargeEnabled,
+          maxWaitingCharge: effectiveMaxWaiting,
           bookingFee: effectiveBookingFee,
           platformFeePct,
           platformFeeFlat,
@@ -117,6 +122,8 @@ export const FareRulePreviewCard: React.FC<FareRulePreviewCardProps> = ({
     perMinuteRate,
     effectiveFreeWait,
     effectiveWaitRate,
+    effectiveMaxWaiting,
+    waitingChargeEnabled,
     effectiveBookingFee,
     platformFeePct,
     platformFeeFlat,
@@ -259,21 +266,25 @@ export const FareRulePreviewCard: React.FC<FareRulePreviewCardProps> = ({
                 </span>
               </div>
 
-              {waitingChargeEnabled && (
+              {waitingChargeEnabled ? (
                 <div className="flex items-start justify-between gap-2 text-slate-700 dark:text-slate-300">
                   <div className="min-w-0">
                     <span className="font-medium text-slate-600 dark:text-slate-400 block">
-                      Waiting ({billableWait} min × ₹{effectiveWaitRate.toFixed(2)})
+                      Pickup Waiting ({billableWait} min × ₹{effectiveWaitRate.toFixed(2)})
                     </span>
-                    {effectiveFreeWait > 0 && (
-                      <span className="text-[10px] text-slate-400 block">
-                        {waitingMinutes} min wait − {effectiveFreeWait} min free
-                      </span>
-                    )}
+                    <span className="text-[10px] text-slate-400 block">
+                      {waitingMinutes} min wait − {effectiveFreeWait} min free
+                      {effectiveMaxWaiting != null ? ` · max cap ₹${effectiveMaxWaiting.toFixed(0)}` : ''}
+                    </span>
                   </div>
                   <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
                     ₹{waitingCharge.toFixed(2)}
                   </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-medium">Pickup Waiting</span>
+                  <span className="text-xs font-mono">Disabled (₹0.00)</span>
                 </div>
               )}
 

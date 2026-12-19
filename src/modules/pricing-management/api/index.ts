@@ -63,6 +63,11 @@ function normalizeFare(rule: ApiFareRule): FareRule {
     serviceType: rule.serviceType ?? null,
     serviceZoneId: rule.serviceZoneId ?? null,
     serviceZoneName: rule.serviceZoneName ?? null,
+    freeWaitingMinutes: toNum(rule.freeWaitingMinutes ?? 0),
+    waitingChargePerMinute: toNum(rule.waitingChargePerMinute ?? 0),
+    waitingEnabled: rule.waitingEnabled ?? true,
+    maxWaitingCharge:
+      rule.maxWaitingCharge != null ? toNum(rule.maxWaitingCharge) : null,
     bookingFee: rule.bookingFee ?? 0,
     platformFeePct: rule.platformFeePct ?? 0,
     taxRatePct: rule.taxRatePct ?? null,
@@ -394,6 +399,8 @@ export interface SimulatePricingResult {
     perMinuteRate: number
     freeWaitingMinutes: number
     waitingChargePerMinute: number
+    waitingEnabled?: boolean
+    maxWaitingCharge?: number | null
     bookingFee: number
     platformFeePct: number
     platformFeeFlat: number
@@ -442,6 +449,8 @@ export interface FarePreviewInput {
   perMinuteRate: number
   freeWaitingMinutes: number
   waitingChargePerMinute: number
+  waitingEnabled?: boolean
+  maxWaitingCharge?: number | null
   bookingFee: number
   platformFeePct: number
   platformFeeFlat?: number | null
