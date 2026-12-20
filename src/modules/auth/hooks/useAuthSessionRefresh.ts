@@ -65,7 +65,7 @@ export function useAuthSessionRefresh(): void {
       const expiresAt = state.tokenExpiresAt ?? decodeJwtExpiryMs(token)
       const prevUser = state.user
       if (expiresAt && expiresAt - Date.now() <= REFRESH_BUFFER_MS && state.refreshToken) {
-        await refreshSession({ force: true })
+        await refreshSession()
         const updatedUser = useAuthStore.getState().user
         syncedTokenRef.current = useAuthStore.getState().token
         lastSyncAtRef.current = Date.now()
@@ -103,7 +103,7 @@ export function useAuthSessionRefresh(): void {
       const prevUser = state.user
       const expiresAt = state.tokenExpiresAt ?? decodeJwtExpiryMs(state.token)
       if (expiresAt && expiresAt - Date.now() <= VISIBILITY_REFRESH_THRESHOLD_MS && state.refreshToken) {
-        await refreshSession({ force: true })
+        await refreshSession()
         const updatedUser = useAuthStore.getState().user
         syncedTokenRef.current = useAuthStore.getState().token
         lastSyncAtRef.current = Date.now()

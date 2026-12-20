@@ -154,12 +154,12 @@ export const SecurityPolicyEditModal: React.FC<SecurityPolicyEditModalProps> = (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <SettingFieldRow
                 label="Max Concurrent Sessions"
-                hint="Maximum active admin tokens allowed per administrator (range: 1 to 20 devices)."
+                hint="Maximum active admin tokens allowed per administrator (range: 1 to 100 devices)."
               >
                 <SettingsUnitNumberInput
                   value={draft.sessionMaxConcurrent}
                   min={1}
-                  max={20}
+                  max={100}
                   unit="devices"
                   onChange={(v) =>
                     setDraft((prev) => ({ ...prev, sessionMaxConcurrent: v }))

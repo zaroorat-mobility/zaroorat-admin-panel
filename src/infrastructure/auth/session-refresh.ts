@@ -8,6 +8,29 @@ import { toSessionUser, type SessionUserInput } from './session-user'
 
 let refreshPromise: Promise<string | null> | null = null
 let syncUserPromise: Promise<User | null> | null = null
+let refreshBackoffUntilMs = 0
+
+const REFRESH_LOCK_NAME = 'zaroorat-auth-refresh'
+const DEFAULT_TRANSIENT_BACKOFF_MS = 15_000
+const MAX_TRANSIENT_BACKOFF_MS = 60_000
+
+function computeTransientBackoffMs(error: unknown): number {
+  if (isAxiosError(error)) {
+    const retryAfter = error.response?.headers?.['retry-after']
+    const parsed = typeof retryAfter === 'string' ? Number.parseInt(retryAfter, 10) : NaN
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.min(Math.max(parsed * 1000, 5_000), MAX_TRANSIENT_BACKOFF_MS)
+    }
+  }
+  return DEFAULT_TRANSIENT_BACKOFF_MS
+}
+
+async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
+    return navigator.locks.request(REFRESH_LOCK_NAME, task)
+  }
+  return task()
+}
 
 export interface UserAccessChangeEvent {
   previousUser: User
@@ -165,6 +188,10 @@ export async function refreshSession(options?: {
     return latestStoredToken
   }
 
+  if (!options?.force && Date.now() < refreshBackoffUntilMs) {
+    return null
+  }
+
   if (!options?.force && token) {
     const expiresAt = tokenExpiresAt ?? decodeJwtExpiryMs(token)
     if (expiresAt && expiresAt - Date.now() > 90_000) {
@@ -172,14 +199,46 @@ export async function refreshSession(options?: {
     }
   }
 
-  const refreshTokenSnapshot = readStoredString('auth_refresh_token') || useAuthStore.getState().refreshToken
-  if (!refreshTokenSnapshot) {
-    if (options?.force) useAuthStore.getState().clearCredentials()
-    return null
-  }
-
   if (!refreshPromise) {
-    refreshPromise = (async () => {
+    refreshPromise = withRefreshLock(async () => {
+      const currentState = useAuthStore.getState()
+      const currentToken = currentState.token
+      const currentRefresh = currentState.refreshToken
+      if (!currentState.isAuthenticated) return null
+      if (!currentRefresh) {
+        if (options?.force) currentState.clearCredentials()
+        return null
+      }
+
+      // Re-check storage inside the cross-tab lock so two tabs never rotate the same refresh token.
+      const latestStoredToken = readStoredString('auth_token')
+      const latestExpiry = readStoredNumber('auth_token_expires_at')
+      if (
+        latestStoredToken &&
+        latestStoredToken !== token &&
+        latestExpiry &&
+        latestExpiry - Date.now() > 90_000
+      ) {
+        const latestRefresh = readStoredString('auth_refresh_token')
+        useAuthStore.getState().updateTokens(latestStoredToken, latestRefresh || currentRefresh)
+        refreshBackoffUntilMs = 0
+        if (!options?.skipUserSync) void syncAuthenticatedUser({ allowRefresh: false })
+        return latestStoredToken
+      }
+
+      if (!options?.force && currentToken) {
+        const expiresAt = currentState.tokenExpiresAt ?? decodeJwtExpiryMs(currentToken)
+        if (expiresAt && expiresAt - Date.now() > 90_000) {
+          return currentToken
+        }
+      }
+
+      const refreshTokenSnapshot = readStoredString('auth_refresh_token') || currentRefresh
+      if (!refreshTokenSnapshot) {
+        if (options?.force) useAuthStore.getState().clearCredentials()
+        return null
+      }
+
       try {
         const response = await axios.post(
           `${APP_CONFIG.api.baseUrl}/auth/token/refresh`,
@@ -196,6 +255,7 @@ export async function refreshSession(options?: {
         const pair = parseTokenPair(response.data)
         if (!pair) throw new Error('Invalid token refresh response')
 
+        refreshBackoffUntilMs = 0
         useAuthStore.getState().updateTokens(pair.accessToken, pair.refreshToken, pair.accessTokenExpiresInSec)
         if (!options?.skipUserSync) {
           await syncAuthenticatedUser({ allowRefresh: false })
@@ -208,19 +268,25 @@ export async function refreshSession(options?: {
         if (latestToken && latestToken !== token && (!latestTokenExpiry || latestTokenExpiry > Date.now())) {
           const latestRefresh = readStoredString('auth_refresh_token')
           if (latestRefresh) {
+            refreshBackoffUntilMs = 0
             useAuthStore.getState().updateTokens(latestToken, latestRefresh)
             if (!options?.skipUserSync) void syncAuthenticatedUser({ allowRefresh: false })
             return latestToken
           }
         }
-        if (isRefreshFatalFailure(error) || options?.force) {
+        // Only clear credentials on fatal auth failures (400/401/403 or invalid payload).
+        // Transient errors (429 rate limit, 5xx, timeout, offline) must NOT log the admin out.
+        if (isRefreshFatalFailure(error)) {
+          refreshBackoffUntilMs = 0
           useAuthStore.getState().clearCredentials()
+        } else {
+          refreshBackoffUntilMs = Date.now() + computeTransientBackoffMs(error)
         }
         return null
       } finally {
         refreshPromise = null
       }
-    })()
+    })
   }
 
   return refreshPromise
