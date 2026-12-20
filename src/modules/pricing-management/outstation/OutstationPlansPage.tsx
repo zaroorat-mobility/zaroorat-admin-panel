@@ -142,6 +142,8 @@ interface PlanFormState {
   nightHaltAllowance: string
   freeWaitingMinutes: string
   waitingChargePerMinute: string
+  waitingEnabled: boolean
+  maxWaitingCharge: string
   bookingFee: string
   platformFeePct: string
   platformFeeFlat: string
@@ -175,6 +177,8 @@ const DEFAULT_FORM_STATE: PlanFormState = {
   nightHaltAllowance: '300',
   freeWaitingMinutes: '15',
   waitingChargePerMinute: '2',
+  waitingEnabled: true,
+  maxWaitingCharge: '',
   bookingFee: '0',
   platformFeePct: '0',
   platformFeeFlat: '',
@@ -440,6 +444,8 @@ export const OutstationPlansPage: React.FC = () => {
       nightHaltAllowance: String(plan.nightHaltAllowance),
       freeWaitingMinutes: String(plan.freeWaitingMinutes),
       waitingChargePerMinute: String(plan.waitingChargePerMinute),
+      waitingEnabled: plan.waitingEnabled !== false,
+      maxWaitingCharge: plan.maxWaitingCharge != null ? String(plan.maxWaitingCharge) : '',
       bookingFee: String(plan.bookingFee),
       platformFeePct: String(plan.platformFeePct),
       platformFeeFlat: plan.platformFeeFlat != null ? String(plan.platformFeeFlat) : '',
@@ -505,7 +511,25 @@ export const OutstationPlansPage: React.FC = () => {
     const minDailyKm = Number(form.minDailyKm)
     const oneWayReturnFactor = Number(form.oneWayReturnFactor)
     const displayOrder = Number(form.displayOrder || '0')
-    const freeWaitingMinutes = Number(form.freeWaitingMinutes || '15')
+    const freeWaitingMinutes = Number(form.freeWaitingMinutes === '' ? '15' : form.freeWaitingMinutes)
+    const waitingChargeRaw = Number(form.waitingChargePerMinute === '' ? '0' : form.waitingChargePerMinute)
+    const maxWaitingCharge =
+      form.maxWaitingCharge.trim() !== '' ? Number(form.maxWaitingCharge) : null
+    if (
+      !Number.isInteger(freeWaitingMinutes) ||
+      freeWaitingMinutes < 0 ||
+      freeWaitingMinutes > 180 ||
+      !Number.isFinite(waitingChargeRaw) ||
+      waitingChargeRaw < 0 ||
+      waitingChargeRaw > 1000 ||
+      (maxWaitingCharge !== null &&
+        (!Number.isFinite(maxWaitingCharge) || maxWaitingCharge < 0 || maxWaitingCharge > 50_000))
+    ) {
+      setFormError(
+        'Free waiting must be 0–180 min, waiting rate ₹0–₹1000/min, and optional max waiting cap ₹0–₹50,000.',
+      )
+      return
+    }
 
     if (!Number.isFinite(minTripDistanceKm) || minTripDistanceKm <= 0 || minTripDistanceKm > 2000) {
       setFormError('Minimum outstation trip distance must be between 1 and 2000 km.')
@@ -575,8 +599,10 @@ export const OutstationPlansPage: React.FC = () => {
       roundTripPerKmRate: numericFields.roundTripPerKmRate,
       driverAllowancePerDay: numericFields.driverAllowancePerDay,
       nightHaltAllowance: numericFields.nightHaltAllowance,
-      freeWaitingMinutes: Number.isInteger(freeWaitingMinutes) && freeWaitingMinutes >= 0 ? freeWaitingMinutes : 15,
-      waitingChargePerMinute: numericFields.waitingChargePerMinute,
+      freeWaitingMinutes,
+      waitingChargePerMinute: waitingChargeRaw,
+      waitingEnabled: form.waitingEnabled,
+      maxWaitingCharge,
       bookingFee: numericFields.bookingFee,
       platformFeePct: numericFields.platformFeePct,
       platformFeeFlat,
@@ -1213,8 +1239,12 @@ export const OutstationPlansPage: React.FC = () => {
               />
               <DetailsSpecRow
                 icon={<Clock className="w-4 h-4" />}
-                label="Waiting Policy"
-                value={`${detailPlan.freeWaitingMinutes} min free · ₹${detailPlan.waitingChargePerMinute}/min`}
+                label="Pickup Waiting Policy"
+                value={
+                  detailPlan.waitingEnabled === false
+                    ? `Disabled (saved: ${detailPlan.freeWaitingMinutes} min · ₹${detailPlan.waitingChargePerMinute}/min)`
+                    : `${detailPlan.freeWaitingMinutes} min free · ₹${detailPlan.waitingChargePerMinute}/min${detailPlan.maxWaitingCharge != null ? ` (cap ₹${detailPlan.maxWaitingCharge})` : ''}`
+                }
               />
               <DetailsSpecRow
                 icon={<Receipt className="w-4 h-4" />}
@@ -1521,26 +1551,67 @@ export const OutstationPlansPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Free Waiting (min)</label>
-            <input
-              type="number"
-              min="0"
-              value={form.freeWaitingMinutes}
-              onChange={(e) => updateField('freeWaitingMinutes', e.target.value)}
-              className={EXECUTIVE_INPUT_CLASS}
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Waiting / min (₹)</label>
-            <input
-              type="number"
-              min="0"
-              step="0.5"
-              value={form.waitingChargePerMinute}
-              onChange={(e) => updateField('waitingChargePerMinute', e.target.value)}
-              className={EXECUTIVE_INPUT_CLASS}
-            />
+          <div className="col-span-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-bold text-[#1F2B6D] dark:text-slate-200 block">
+                  Pickup Waiting Policy &amp; Charges
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Grace period before pickup waiting charges start accruing
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1F2B6D] dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.waitingEnabled}
+                  onChange={(e) => updateField('waitingEnabled', e.target.checked)}
+                  className="rounded border-slate-300 text-[#1F2B6D] focus:ring-[#1F2B6D]"
+                />
+                {form.waitingEnabled ? 'Enabled' : 'Disabled'}
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Free Waiting (min)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="180"
+                  disabled={!form.waitingEnabled}
+                  value={form.freeWaitingMinutes}
+                  onChange={(e) => updateField('freeWaitingMinutes', e.target.value)}
+                  className={`${EXECUTIVE_INPUT_CLASS} disabled:opacity-50`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Waiting / min (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="1000"
+                  step="0.5"
+                  disabled={!form.waitingEnabled}
+                  value={form.waitingChargePerMinute}
+                  onChange={(e) => updateField('waitingChargePerMinute', e.target.value)}
+                  className={`${EXECUTIVE_INPUT_CLASS} disabled:opacity-50`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Max Waiting Cap (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50000"
+                  step="1"
+                  placeholder="No cap"
+                  disabled={!form.waitingEnabled}
+                  value={form.maxWaitingCharge}
+                  onChange={(e) => updateField('maxWaitingCharge', e.target.value)}
+                  className={`${EXECUTIVE_INPUT_CLASS} disabled:opacity-50`}
+                />
+              </div>
+            </div>
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Booking Fee (₹)</label>

@@ -84,15 +84,22 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
     numToInput(initialValues?.perMinuteRate),
   )
 
-  // 3. Optional Charges (Off and blank by default on Create)
+  // 3. Pickup Waiting Policy & Optional Charges
   const [waitingChargeEnabled, setWaitingChargeEnabled] = useState<boolean>(
-    initialValues ? (initialValues.waitingChargePerMinute ?? 0) > 0 : false,
+    initialValues
+      ? (initialValues.waitingEnabled ??
+          ((initialValues.waitingChargePerMinute ?? 0) > 0 ||
+            (initialValues.freeWaitingMinutes ?? 0) > 0))
+      : false,
   )
   const [freeWaitingStr, setFreeWaitingStr] = useState<string>(
     initialValues ? numToInput(initialValues.freeWaitingMinutes) : '',
   )
   const [waitingChargeStr, setWaitingChargeStr] = useState<string>(
     initialValues ? numToInput(initialValues.waitingChargePerMinute) : '',
+  )
+  const [maxWaitingStr, setMaxWaitingStr] = useState<string>(
+    initialValues?.maxWaitingCharge != null ? numToInput(initialValues.maxWaitingCharge) : '',
   )
 
   const [bookingFeeEnabled, setBookingFeeEnabled] = useState<boolean>(
@@ -157,6 +164,7 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
   const perMinuteRateNum = parseInputNum(perMinuteRateStr)
   const freeWaitingNum = parseInputNum(freeWaitingStr)
   const waitingChargeNum = parseInputNum(waitingChargeStr)
+  const maxWaitingNum = parseInputNum(maxWaitingStr)
   const bookingFeeNum = parseInputNum(bookingFeeStr)
 
   const isPreviewReady =
@@ -220,9 +228,18 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
 
     if (waitingChargeEnabled) {
       if (freeWaitingNum === null) errs.freeWaitingMinutes = 'Free waiting minutes required.'
-      else if (freeWaitingNum < 0) errs.freeWaitingMinutes = 'Cannot be negative.'
+      else if (!Number.isInteger(freeWaitingNum) || freeWaitingNum < 0 || freeWaitingNum > 120) {
+        errs.freeWaitingMinutes = 'Must be a whole number from 0 to 120 minutes.'
+      }
       if (waitingChargeNum === null) errs.waitingChargePerMinute = 'Waiting charge required.'
-      else if (waitingChargeNum < 0) errs.waitingChargePerMinute = 'Cannot be negative.'
+      else if (waitingChargeNum < 0 || waitingChargeNum > 1000) {
+        errs.waitingChargePerMinute = 'Must be between ₹0 and ₹1000/min.'
+      }
+      if (maxWaitingStr.trim() !== '') {
+        if (maxWaitingNum === null || maxWaitingNum < 0 || maxWaitingNum > 50_000) {
+          errs.maxWaitingCharge = 'Must be between ₹0 and ₹50,000.'
+        }
+      }
     }
 
     if (bookingFeeEnabled) {
@@ -259,8 +276,10 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
       minimumFare: minimumFareNum!,
       perKmRate: perKmRateNum!,
       perMinuteRate: perMinuteRateNum!,
-      freeWaitingMinutes: waitingChargeEnabled ? (freeWaitingNum ?? 0) : 0,
-      waitingChargePerMinute: waitingChargeEnabled ? (waitingChargeNum ?? 0) : 0,
+      freeWaitingMinutes: freeWaitingNum ?? 0,
+      waitingChargePerMinute: waitingChargeNum ?? 0,
+      waitingEnabled: waitingChargeEnabled,
+      maxWaitingCharge: maxWaitingStr.trim() !== '' ? (maxWaitingNum ?? null) : null,
       bookingFee: bookingFeeEnabled ? (bookingFeeNum ?? 0) : 0,
       platformFeePct: 0,
       platformFeeFlat: 0, // no hidden flat fee; passenger fixed charges use optional Booking Fee
@@ -664,19 +683,19 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
 
                   <div>
                     <div className="flex items-center gap-1">
-                      <span className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-tight">Waiting Charge</span>
-                      <span title="Fee applied when passenger makes captain wait beyond the free period." className="cursor-help text-slate-400 hover:text-slate-600">
+                      <span className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-tight">Pickup Waiting Policy & Charges</span>
+                      <span title="Free pickup waiting grace time, per-minute rate, and optional maximum waiting cap." className="cursor-help text-slate-400 hover:text-slate-600">
                         <Info className="h-3.5 w-3.5" />
                       </span>
                     </div>
                     <p className="text-[10.5px] text-slate-400 dark:text-slate-400 leading-tight">
-                      Charge when driver waits after free time.
+                      Charge when captain waits at pickup after free grace time.
                     </p>
                   </div>
                 </div>
 
                 {/* Sub-inputs */}
-                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
                       Free Waiting
@@ -685,6 +704,7 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
                       <input
                         type="number"
                         min="0"
+                        max="120"
                         step="1"
                         disabled={!waitingChargeEnabled}
                         value={freeWaitingStr}
@@ -704,7 +724,7 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
-                      Charge
+                      Rate
                     </label>
                     <div className="relative">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 font-mono pointer-events-none select-none">
@@ -713,6 +733,7 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
                       <input
                         type="number"
                         min="0"
+                        max="1000"
                         step="0.5"
                         disabled={!waitingChargeEnabled}
                         value={waitingChargeStr}
@@ -727,6 +748,32 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
                     </div>
                     {errors.waitingChargePerMinute && (
                       <p className="text-[10.5px] text-rose-500 font-medium">{errors.waitingChargePerMinute}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
+                      Max Cap (optional)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 font-mono pointer-events-none select-none">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="50000"
+                        step="1"
+                        disabled={!waitingChargeEnabled}
+                        value={maxWaitingStr}
+                        placeholder="No cap"
+                        onChange={(e) => setMaxWaitingStr(e.target.value)}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        className="w-full h-9 pl-7 pr-3 py-1 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/20 focus:border-[#1F2B6D] disabled:opacity-50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                    </div>
+                    {errors.maxWaitingCharge && (
+                      <p className="text-[10.5px] text-rose-500 font-medium">{errors.maxWaitingCharge}</p>
                     )}
                   </div>
                 </div>
@@ -873,6 +920,7 @@ export const FareRuleWizardForm: React.FC<FareRuleWizardFormProps> = ({
             perMinuteRate={perMinuteRateNum ?? 0}
             freeWaitingMinutes={freeWaitingNum ?? 0}
             waitingChargePerMinute={waitingChargeNum ?? 0}
+            maxWaitingCharge={maxWaitingStr.trim() !== '' ? (maxWaitingNum ?? null) : null}
             bookingFee={bookingFeeNum ?? 0}
             waitingChargeEnabled={waitingChargeEnabled}
             bookingFeeEnabled={bookingFeeEnabled}
