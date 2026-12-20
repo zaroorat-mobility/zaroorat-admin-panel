@@ -30,6 +30,8 @@ export interface FareRule extends BaseEntity {
   perMinuteRate: number
   freeWaitingMinutes: number
   waitingChargePerMinute: number
+  waitingEnabled?: boolean
+  maxWaitingCharge?: number | null
   bookingFee: number
   platformFeePct: number
   platformFeeFlat?: number | null

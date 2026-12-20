@@ -45,6 +45,8 @@ export const SurgeFarePreviewCard: React.FC<SurgeFarePreviewCardProps> = ({
         perMinuteRate: referenceFareRule.perMinuteRate,
         freeWaitingMinutes: referenceFareRule.freeWaitingMinutes,
         waitingChargePerMinute: referenceFareRule.waitingChargePerMinute,
+        waitingEnabled: referenceFareRule.waitingEnabled ?? true,
+        maxWaitingCharge: referenceFareRule.maxWaitingCharge ?? null,
         bookingFee: referenceFareRule.bookingFee,
         platformFeePct: referenceFareRule.platformFeePct,
         platformFeeFlat: referenceFareRule.platformFeeFlat ?? 0,

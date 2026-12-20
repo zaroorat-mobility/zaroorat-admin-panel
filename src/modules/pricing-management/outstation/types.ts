@@ -27,6 +27,8 @@ export interface OutstationPlanDto {
   nightHaltAllowance: number
   freeWaitingMinutes: number
   waitingChargePerMinute: number
+  waitingEnabled?: boolean
+  maxWaitingCharge?: number | null
   bookingFee: number
   platformFeePct: number
   platformFeeFlat: number | null
@@ -72,6 +74,8 @@ export interface CreateOutstationPlanInput {
   nightHaltAllowance?: number
   freeWaitingMinutes?: number
   waitingChargePerMinute?: number
+  waitingEnabled?: boolean
+  maxWaitingCharge?: number | null
   bookingFee?: number
   platformFeePct?: number
   platformFeeFlat?: number | null

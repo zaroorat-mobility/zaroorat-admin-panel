@@ -16,6 +16,8 @@ export interface RentalFareDto {
   extraMinuteRate: number
   freeWaitingMinutes: number
   waitingChargePerMinute: number
+  waitingEnabled?: boolean
+  maxWaitingCharge?: number | null
   bookingFee: number
   platformFeePct: number
   platformFeeFlat: number | null
@@ -76,6 +78,8 @@ export interface CreateRentalFareInput {
   extraMinuteRate: number
   freeWaitingMinutes?: number
   waitingChargePerMinute?: number
+  waitingEnabled?: boolean
+  maxWaitingCharge?: number | null
   bookingFee?: number
   platformFeePct?: number
   platformFeeFlat?: number | null
@@ -165,6 +169,8 @@ export function buildClonedRentalFares(params: {
       extraMinuteRate: fare.extraMinuteRate,
       freeWaitingMinutes: fare.freeWaitingMinutes,
       waitingChargePerMinute: fare.waitingChargePerMinute,
+      waitingEnabled: fare.waitingEnabled !== false,
+      maxWaitingCharge: fare.maxWaitingCharge ?? null,
       bookingFee: fare.bookingFee,
       platformFeePct: fare.platformFeePct,
       platformFeeFlat: fare.platformFeeFlat,

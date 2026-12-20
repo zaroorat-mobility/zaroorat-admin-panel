@@ -82,6 +82,8 @@ export const FareRuleDetailsModal: React.FC<FareRuleDetailsModalProps> = ({
         perMinuteRate: rule.perMinuteRate,
         freeWaitingMinutes: rule.freeWaitingMinutes ?? 0,
         waitingChargePerMinute: rule.waitingChargePerMinute ?? 0,
+        waitingEnabled: rule.waitingEnabled ?? true,
+        maxWaitingCharge: rule.maxWaitingCharge ?? null,
         bookingFee: rule.bookingFee ?? 0,
         platformFeePct: rule.platformFeePct ?? 0,
         platformFeeFlat: rule.platformFeeFlat ?? 0,
@@ -122,7 +124,7 @@ export const FareRuleDetailsModal: React.FC<FareRuleDetailsModalProps> = ({
   const vehicleDisplay = rule.vehicleTypeName
     ? `${rule.vehicleTypeName} (${rule.vehicleType})`
     : rule.vehicleType
-  const waitingEnabled = (rule.waitingChargePerMinute ?? 0) > 0
+  const waitingEnabled = rule.waitingEnabled !== false
   const bookingFee = rule.bookingFee ?? 0
 
   return (
@@ -242,11 +244,11 @@ export const FareRuleDetailsModal: React.FC<FareRuleDetailsModalProps> = ({
         />
         <DetailsSpecRow
           icon={<Clock className="w-4 h-4" />}
-          label="Waiting Charges"
+          label="Pickup Waiting Policy"
           value={
             <span className="font-mono font-semibold">
               {waitingEnabled
-                ? `₹${(rule.waitingChargePerMinute ?? 0).toFixed(2)}/min after ${rule.freeWaitingMinutes ?? 0} min free`
+                ? `₹${(rule.waitingChargePerMinute ?? 0).toFixed(2)}/min after ${rule.freeWaitingMinutes ?? 0} min free${rule.maxWaitingCharge != null ? ` (cap ₹${rule.maxWaitingCharge.toFixed(2)})` : ''}`
                 : 'Disabled'}
             </span>
           }

@@ -186,9 +186,15 @@ export const FareRuleDetailsPage: React.FC = () => {
                 <div className="space-y-4">
                   <h4 className="text-[10px] font-bold text-slate-450 uppercase tracking-wider flex items-center gap-1.5 border-b pb-1.5">
                     <Clock className="h-3.5 w-3.5 text-amber-500" />
-                    <span>Waiting (In-Trip) Penalties</span>
+                    <span>Pickup Waiting Policy &amp; Charges</span>
                   </h4>
                   <div className="space-y-2">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Status:</span>
+                      <strong className="text-slate-800 dark:text-white font-mono">
+                        {rule.waitingEnabled !== false ? 'Enabled' : 'Disabled'}
+                      </strong>
+                    </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Free Wait Period:</span>
                       <strong className="text-slate-800 dark:text-white font-mono">
@@ -199,6 +205,12 @@ export const FareRuleDetailsPage: React.FC = () => {
                       <span className="text-slate-500">Extra Wait Rate:</span>
                       <strong className="text-slate-800 dark:text-white font-mono">
                         ₹{rule.waitingChargePerMinute.toFixed(2)} / min
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Max Waiting Cap:</span>
+                      <strong className="text-slate-800 dark:text-white font-mono">
+                        {rule.maxWaitingCharge != null ? `₹${rule.maxWaitingCharge.toFixed(2)}` : 'No cap'}
                       </strong>
                     </div>
                   </div>
@@ -272,6 +284,8 @@ export const FareRuleDetailsPage: React.FC = () => {
             perMinuteRate={rule.perMinuteRate}
             freeWaitingMinutes={rule.freeWaitingMinutes}
             waitingChargePerMinute={rule.waitingChargePerMinute}
+            waitingChargeEnabled={rule.waitingEnabled !== false}
+            maxWaitingCharge={rule.maxWaitingCharge ?? null}
             bookingFee={rule.bookingFee ?? 0}
             platformFeePct={rule.platformFeePct ?? 0}
             platformFeeFlat={rule.platformFeeFlat ?? null}
