@@ -431,8 +431,13 @@ export function useDashboardRealtime(
         },
         onServerDisconnect: async ({ reconnect }) => {
           if (!useAuthStore.getState().isAuthenticated) return
-          const res = await runAccessResync()
-          if (res.ok) reconnect()
+          // Avoid a thundering herd of 20+ simultaneous /auth/token/refresh calls on
+          // server restarts. Reconnect directly with jitter; if the token is actually
+          // revoked/stale, the handshake replies SOCKET_UNAUTHENTICATED and refreshes once.
+          const jitterMs = Math.floor(Math.random() * 1_500)
+          setTimeout(() => {
+            if (useAuthStore.getState().isAuthenticated) reconnect()
+          }, jitterMs)
         },
       }),
     )

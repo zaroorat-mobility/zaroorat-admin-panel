@@ -52,8 +52,10 @@ export const responseErrorInterceptor = async (error: AxiosError): Promise<Axios
           const { default: apiClient } = await import('./axios')
           return apiClient.request(originalRequest)
         }
+      } else {
+        // A retried request with a freshly refreshed token still got 401 — session is invalid.
+        useAuthStore.getState().clearCredentials()
       }
-      useAuthStore.getState().clearCredentials()
     }
   }
 
