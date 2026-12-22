@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Scan,
   Loader2,
+  AlertCircle,
 } from 'lucide-react'
 import * as Flags from 'country-flag-icons/react/3x2'
 import { CityPreviewMap } from './CityPreviewMap'
@@ -24,9 +25,23 @@ import {
 } from '../../services/geocodingService'
 import { usePlaceAutocomplete } from '@/shared/hooks/usePlaceAutocomplete'
 import type { LatLngPoint } from './geoUtils'
-import type { State } from '../../types'
+import type { CitySetupIssue, State } from '../../types'
+
+interface DuplicateCityInfo {
+  id: string
+  code: string
+  name: string
+  isActive: boolean
+  matchBy: 'code' | 'name'
+}
 
 interface Step1CityInformationProps {
+  isEdit?: boolean
+  isGlobalCity?: boolean
+  savedIsActive?: boolean | null
+  setupIssues?: CitySetupIssue[]
+  duplicateMatch?: DuplicateCityInfo | null
+  onOpenExistingCity?: () => void
   country: string
   setCountry: (v: string) => void
   stateId: string
@@ -49,6 +64,12 @@ interface Step1CityInformationProps {
 }
 
 export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
+  isEdit = false,
+  isGlobalCity = false,
+  savedIsActive = null,
+  setupIssues = [],
+  duplicateMatch = null,
+  onOpenExistingCity,
   country,
   stateId,
   setStateId,
@@ -85,14 +106,14 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
     if (!selectedStateCode) return
     const results = getInitialCitiesForState(selectedStateCode, stateName)
     setBaseCities(results)
-    // Auto-select the first city on initial mount if not already populated
-    if (isInitialMount.current && !cityName && results.length > 0) {
+    // Auto-select the first city on initial mount in create mode only
+    if (isInitialMount.current && !isEdit && !cityName && results.length > 0) {
       onSelectOfficialCity(results[0])
       setCityName(results[0].name)
       setCityCode(results[0].code)
     }
     isInitialMount.current = false
-  }, [selectedStateCode, stateName])
+  }, [isEdit, selectedStateCode, stateName])
 
   // 2. Google city search as the admin types, narrowed to the selected state
   const googleQuery = useMemo(() => {
@@ -182,13 +203,52 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
     window.open(`https://www.google.com/maps?q=${center.lat},${center.lng}`, '_blank')
   }
 
+  const redSetupIssues = useMemo(
+    () => setupIssues.filter((issue) => issue.severity === 'RED'),
+    [setupIssues],
+  )
+  const activatingFromInactive = isEdit && savedIsActive === false && isActive
+  const deactivatingFromActive = isEdit && savedIsActive === true && !isActive
+
   return (
-    <div className="flex gap-4 h-full overflow-hidden">
+    <div className="flex flex-col lg:flex-row gap-4 min-h-full lg:h-full">
       {/* ════════════════════════════════════════════════
           LEFT COLUMN — City Information + Auto-filled details
-          Sized to fit screen completely with ZERO scroll
+          Scrolls cleanly on shorter viewports so Status is never clipped
       ════════════════════════════════════════════════ */}
-      <div className="w-[430px] shrink-0 flex flex-col gap-2.5 overflow-hidden">
+      <div className="w-full lg:w-[430px] shrink-0 flex flex-col gap-2.5 lg:overflow-y-auto lg:pr-1">
+        {!isEdit && duplicateMatch && (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11px] text-amber-950 flex flex-col gap-2 shrink-0"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-bold leading-tight">
+                  {duplicateMatch.name} ({duplicateMatch.code}) already exists (
+                  {duplicateMatch.isActive ? 'Active' : 'Inactive'})
+                </p>
+                <p className="mt-0.5 leading-snug text-amber-900/90">
+                  {duplicateMatch.isActive
+                    ? `Matched by city ${duplicateMatch.matchBy}. Open the existing city to update its details.`
+                    : `Matched by city ${duplicateMatch.matchBy}. Reusing the existing city preserves its zones, fare rules, and history.`}
+                </p>
+              </div>
+            </div>
+            {onOpenExistingCity && (
+              <button
+                type="button"
+                onClick={onOpenExistingCity}
+                className="self-start px-3 py-1.5 rounded-lg bg-[#1F2B6D] hover:bg-[#182258] text-white text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                {duplicateMatch.isActive
+                  ? `Edit ${duplicateMatch.code}`
+                  : `Edit & Reactivate ${duplicateMatch.code}`}
+              </button>
+            )}
+          </div>
+        )}
         {/* ── CARD 1: City Information ── */}
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shrink-0">
           <div className="flex items-center gap-2.5 px-4 py-2.5 border-b border-slate-100">
@@ -226,8 +286,9 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
               <div className="relative mt-0.5">
                 <select
                   value={stateId}
+                  disabled={isGlobalCity}
                   onChange={(e) => handleStateChange(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1.5 focus:ring-[#1F2B6D]/25 focus:border-[#1F2B6D] appearance-none cursor-pointer pr-7"
+                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-1.5 focus:ring-[#1F2B6D]/25 focus:border-[#1F2B6D] disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed appearance-none cursor-pointer pr-7"
                 >
                   <option value="">Select State or Union Territory</option>
                   {statesList.map((st) => (
@@ -374,10 +435,18 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
                   <input
                     type="text"
                     value={cityCode}
+                    readOnly={isEdit || isGlobalCity}
+                    disabled={isEdit || isGlobalCity}
+                    aria-readonly={isEdit || isGlobalCity}
+                    title={
+                      isEdit || isGlobalCity
+                        ? 'City code cannot be changed after creation.'
+                        : undefined
+                    }
                     onChange={(e) => setCityCode(e.target.value.toUpperCase())}
                     placeholder="e.g. BLR"
                     maxLength={10}
-                    className="w-full border border-slate-200 rounded-lg px-3 pr-8 py-1.5 text-xs font-bold text-slate-900 bg-slate-50 focus:outline-none focus:ring-1.5 focus:ring-[#1F2B6D]/25 uppercase"
+                    className="w-full border border-slate-200 rounded-lg px-3 pr-8 py-1.5 text-xs font-bold text-slate-900 bg-slate-50 focus:outline-none focus:ring-1.5 focus:ring-[#1F2B6D]/25 disabled:text-slate-500 disabled:cursor-not-allowed uppercase"
                   />
                   <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                 </div>
@@ -418,15 +487,35 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
             </div>
 
             {/* Status */}
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Status</label>
-              <div className="mt-0.5 flex items-center gap-2.5">
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-600">Status</label>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
+                    isActive
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isActive ? 'bg-emerald-500' : 'bg-rose-500'
+                    }`}
+                  />
+                  {isActive ? 'Active' : 'Inactive'}
+                </span>
+              </div>
+              <div className="flex items-start gap-2.5">
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={isActive}
+                  aria-label="City operational status"
+                  disabled={isGlobalCity}
                   onClick={() => setIsActive(!isActive)}
-                  className={`relative w-9 h-5 rounded-full transition-colors shrink-0 cursor-pointer ${
-                    isActive ? 'bg-[#1F2B6D]' : 'bg-slate-300'
-                  }`}
+                  className={`relative mt-0.5 w-9 h-5 rounded-full transition-colors shrink-0 focus:outline-none focus:ring-2 focus:ring-[#1F2B6D]/40 focus:ring-offset-1 ${
+                    isGlobalCity ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  } ${isActive ? 'bg-[#1F2B6D]' : 'bg-slate-300'}`}
                 >
                   <div
                     className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
@@ -434,15 +523,40 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
                     }`}
                   />
                 </button>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-900">
+                <div className="min-w-0">
+                  <span className="block text-xs font-bold text-slate-900">
                     {isActive ? 'Active' : 'Inactive'}
                   </span>
-                  <span className="text-xs text-slate-500">
-                    Active cities will be available for operations.
+                  <span className="block text-[11px] leading-snug text-slate-500">
+                    {isGlobalCity
+                      ? 'GLOBAL cannot be deactivated because global pricing and catalog rules depend on it.'
+                      : isActive
+                        ? 'Active — riders can book and zone rules are enforced.'
+                        : 'Inactive — appears under the Inactive tab; new pickups are disabled.'}
                   </span>
                 </div>
               </div>
+              {deactivatingFromActive && !isGlobalCity && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-950"
+                >
+                  Saving as Inactive stops new pickups and driver map zone enforcement immediately.
+                </div>
+              )}
+              {activatingFromInactive && redSetupIssues.length > 0 && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-900 space-y-1"
+                >
+                  <p className="font-bold">Resolve before activating this city:</p>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {redSetupIssues.map((issue) => (
+                      <li key={`${issue.code}-${issue.message}`}>{issue.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -452,7 +566,7 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
           RIGHT COLUMN — map + Next step + summary
           Sized to fit screen completely with ZERO scroll
       ════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col gap-2.5 min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col gap-2.5 min-w-0 lg:overflow-y-auto">
         {/* City Preview */}
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shrink-0">
           <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
@@ -498,12 +612,12 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
         </div>
 
         {/* Selected Location Summary */}
-        <div className="bg-white border border-slate-200 rounded-xl flex flex-col flex-1 overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl flex flex-col shrink-0 overflow-hidden">
           <div className="flex items-center gap-2 px-4 py-2 border-b border-slate-100 shrink-0">
             <FileText className="w-4 h-4 text-slate-500" />
             <h4 className="text-xs font-bold text-slate-800">Selected Location Summary</h4>
           </div>
-          <div className="px-4 py-1.5 overflow-hidden">
+          <div className="px-4 py-1.5">
             {[
               { label: 'Country', value: country || 'India' },
               { label: 'State / Union Territory', value: selectedStateObj?.name || '—' },
@@ -531,8 +645,16 @@ export const Step1CityInformation: React.FC<Step1CityInformationProps> = ({
             ))}
             <div className="flex justify-between items-center py-1.5">
               <span className="text-xs text-slate-500">Status</span>
-              <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-600">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span
+                className={`flex items-center gap-1.5 text-xs font-bold ${
+                  isActive ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isActive ? 'bg-emerald-500' : 'bg-rose-500'
+                  }`}
+                />
                 {isActive ? 'Active' : 'Inactive'}
               </span>
             </div>

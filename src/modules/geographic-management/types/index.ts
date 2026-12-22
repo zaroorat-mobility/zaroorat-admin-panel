@@ -65,6 +65,8 @@ export interface CityListItem {
   isActive: boolean
   hasBoundary: boolean
   zoneCount: number
+  coverageMode?: CoverageMode
+  maxSurgeMultiplier?: number
 }
 
 /** WHOLE_CITY: rides start anywhere in the Operating Area. ZONES_ONLY: only inside active zones. */
@@ -80,11 +82,25 @@ export interface CityDetail extends CityListItem {
   maxSurgeMultiplier?: number
 }
 
+export interface CitySetupIssue {
+  code:
+    | 'NO_BOUNDARY'
+    | 'ZONES_ONLY_NO_ZONES'
+    | 'RESTRICTED_BLOCKS_NOTHING'
+    | 'NO_FARE'
+    | 'GLOBAL_FARE_ONLY'
+    | 'ZONE_OUTSIDE_AREA'
+  severity: 'RED' | 'AMBER'
+  message: string
+  href: string
+}
+
 /** The parts of the city checklist the city form uses. */
 export interface CitySetup {
   coveredPct: number
   /** How much of the Operating Area active service and airport zones cover, whatever the setting. */
   zonesCoveredPct: number
+  issues?: CitySetupIssue[]
 }
 
 export interface ServiceZoneListItem {

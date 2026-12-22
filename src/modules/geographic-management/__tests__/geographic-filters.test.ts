@@ -51,13 +51,14 @@ function renderWithProviders(element: React.ReactElement) {
 }
 
 function setControlValue(el: HTMLInputElement | HTMLSelectElement, val: string) {
-  const proto =
-    el instanceof window.HTMLSelectElement
-      ? window.HTMLSelectElement.prototype
-      : window.HTMLInputElement.prototype
-  const descriptor = Object.getOwnPropertyDescriptor(proto, 'value')
+  if (el instanceof window.HTMLSelectElement) {
+    el.value = val
+    el.dispatchEvent(new window.Event('change', { bubbles: true }))
+    return
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')
   descriptor?.set?.call(el, val)
-  el.dispatchEvent(new window.Event(el instanceof window.HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+  el.dispatchEvent(new window.Event('input', { bubbles: true }))
   el.dispatchEvent(new window.Event('change', { bubbles: true }))
 }
 
@@ -80,44 +81,62 @@ afterEach(async () => {
 
 describe('Geographic Management Consistent Filters', () => {
   it('filters CitiesListPage by search, state, boundary, status tabs, and resets cleanly', async () => {
+    const allCities = [
+      {
+        id: 'c0',
+        code: 'GLOBAL',
+        name: 'All cities (global)',
+        state: null,
+        stateId: null,
+        country: 'IN',
+        isActive: true,
+        hasBoundary: false,
+        zoneCount: 0,
+      },
+      {
+        id: 'c1',
+        code: 'SXR',
+        name: 'Srinagar',
+        state: 'Jammu and Kashmir',
+        stateId: 'st-jk',
+        country: 'IN',
+        isActive: true,
+        hasBoundary: true,
+        zoneCount: 3,
+      },
+      {
+        id: 'c2',
+        code: 'JMU',
+        name: 'Jammu',
+        state: 'Jammu and Kashmir',
+        stateId: 'st-jk',
+        country: 'IN',
+        isActive: false,
+        hasBoundary: false,
+        zoneCount: 0,
+      },
+      {
+        id: 'c3',
+        code: 'BLR',
+        name: 'Bengaluru',
+        state: 'Karnataka',
+        stateId: 'st-ka',
+        country: 'IN',
+        isActive: true,
+        hasBoundary: true,
+        zoneCount: 5,
+      },
+    ]
+    const seenParams: Array<Record<string, unknown> | undefined> = []
+
     api.defaults.adapter = async (config) => {
       if (config.url === API_ENDPOINTS.geographic.cities) {
+        const params = config.params as Record<string, unknown> | undefined
+        seenParams.push(params)
+        // Mirror backend activeOnly=true filtering (and reject broken activeOnly=false string)
+        const onlyActive = params?.activeOnly === true || params?.activeOnly === 'true'
         return ok(config, {
-          data: [
-            {
-              id: 'c1',
-              code: 'SXR',
-              name: 'Srinagar',
-              state: 'Jammu and Kashmir',
-              stateId: 'st-jk',
-              country: 'IN',
-              isActive: true,
-              hasBoundary: true,
-              zoneCount: 3,
-            },
-            {
-              id: 'c2',
-              code: 'JMU',
-              name: 'Jammu',
-              state: 'Jammu and Kashmir',
-              stateId: 'st-jk',
-              country: 'IN',
-              isActive: false,
-              hasBoundary: false,
-              zoneCount: 0,
-            },
-            {
-              id: 'c3',
-              code: 'BLR',
-              name: 'Bengaluru',
-              state: 'Karnataka',
-              stateId: 'st-ka',
-              country: 'IN',
-              isActive: true,
-              hasBoundary: true,
-              zoneCount: 5,
-            },
-          ],
+          data: onlyActive ? allCities.filter((c) => c.isActive) : allCities,
         })
       }
       return ok(config, { data: [] })
@@ -125,6 +144,10 @@ describe('Geographic Management Consistent Filters', () => {
 
     await renderWithProviders(createElement(CitiesListPage))
     await settle()
+
+    // Ensure CitiesListPage does not send activeOnly=false (which broke Zod coercion).
+    assert.ok(seenParams.length > 0)
+    assert.equal(seenParams[0]?.activeOnly, undefined)
 
     const initialText = container.textContent ?? ''
     assert.match(initialText, /Srinagar/)
@@ -148,7 +171,7 @@ describe('Geographic Management Consistent Filters', () => {
 
     assert.match(container.textContent ?? '', /Srinagar/)
 
-    // Filter using Inactive tab
+    // Filter using Inactive tab and verify Status select stays synchronized
     const inactiveTab = Array.from(container.querySelectorAll('button')).find((b) =>
       (b.textContent ?? '').includes('Inactive'),
     )
@@ -158,6 +181,123 @@ describe('Geographic Management Consistent Filters', () => {
 
     assert.match(container.textContent ?? '', /JMU/)
     assert.doesNotMatch(container.textContent ?? '', /BLR/)
+    const statusSelect = Array.from(container.querySelectorAll('select')).find((s) =>
+      Array.from(s.options).some((o) => o.value === 'inactive' && o.textContent === 'Inactive'),
+    )
+    assert.ok(statusSelect)
+    assert.equal(statusSelect.value, 'inactive')
+
+    // Changing Status select updates the single status state (no contradictory 0-row state)
+    await act(async () => setControlValue(statusSelect, 'active'))
+    await settle()
+    assert.equal(statusSelect.value, 'active')
+    assert.match(container.textContent ?? '', /BLR/)
+    assert.doesNotMatch(container.textContent ?? '', /JMU/)
+  })
+
+  it('deactivates an active city into Inactive tab, hides Deactivate for GLOBAL, and blocks row-click edits for read-only users', async () => {
+    const cities = [
+      {
+        id: 'c-global',
+        code: 'GLOBAL',
+        name: 'All cities (global)',
+        state: null,
+        stateId: null,
+        country: 'IN',
+        isActive: true,
+        hasBoundary: false,
+        zoneCount: 0,
+      },
+      {
+        id: 'c-blr',
+        code: 'BLR',
+        name: 'Bengaluru',
+        state: 'Karnataka',
+        stateId: 'st-ka',
+        country: 'IN',
+        isActive: true,
+        hasBoundary: true,
+        zoneCount: 2,
+      },
+    ]
+
+    api.defaults.adapter = async (config) => {
+      if (config.method === 'patch' && config.url === API_ENDPOINTS.geographic.city('c-blr')) {
+        const body = JSON.parse(String(config.data ?? '{}')) as { isActive?: boolean }
+        if (typeof body.isActive === 'boolean') cities[1].isActive = body.isActive
+        return ok(config, { data: { ...cities[1] } })
+      }
+      if (config.url === API_ENDPOINTS.geographic.cities) {
+        return ok(config, { data: cities.map((c) => ({ ...c })) })
+      }
+      return ok(config, { data: [] })
+    }
+
+    await renderWithProviders(createElement(CitiesListPage))
+    await settle()
+
+    // GLOBAL has Edit but no Deactivate button
+    const deactivateButtons = Array.from(container.querySelectorAll('button')).filter(
+      (b) => (b.textContent ?? '').trim() === 'Deactivate',
+    )
+    assert.equal(deactivateButtons.length, 1)
+
+    await act(async () => deactivateButtons[0].click())
+    await settle()
+    // ConfirmationModal and SuccessModal render via React Portal onto document.body.
+    assert.match(document.body.textContent ?? '', /Deactivate City\?/)
+
+    const confirmBtn = Array.from(document.body.querySelectorAll('button')).filter(
+      (b) => (b.textContent ?? '').trim() === 'Deactivate',
+    )
+    await act(async () => confirmBtn[confirmBtn.length - 1].click())
+    await settle()
+
+    assert.match(document.body.textContent ?? '', /City Deactivated/)
+    const stayBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === 'Stay Here',
+    )
+    if (stayBtn) {
+      await act(async () => stayBtn.click())
+      await settle()
+    } else {
+      const doneBtn = Array.from(document.body.querySelectorAll('button')).find(
+        (b) => (b.textContent ?? '').trim() === 'Done',
+      )
+      assert.ok(doneBtn)
+      await act(async () => doneBtn.click())
+      await settle()
+    }
+    const inactiveTab = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').trim().startsWith('Inactive'),
+    )
+    assert.ok(inactiveTab)
+    assert.match(inactiveTab.textContent ?? '', /1/)
+    await act(async () => inactiveTab.click())
+    await settle()
+    assert.match(container.textContent ?? '', /Bengaluru/)
+
+    // Read-only user clicking a row must not open the Edit modal
+    useAuthStore.setState({
+      user: {
+        id: 'u-ro',
+        name: 'Viewer',
+        email: 'viewer@zaroorat.test',
+        role: 'viewer',
+        roles: ['viewer'],
+        permissions: ['geography:read'],
+      },
+      isAuthenticated: true,
+    })
+    await renderWithProviders(createElement(CitiesListPage))
+    await settle()
+    const row = Array.from(container.querySelectorAll('tbody tr')).find((tr) =>
+      (tr.textContent ?? '').includes('Bengaluru'),
+    )
+    assert.ok(row)
+    await act(async () => row.dispatchEvent(new window.MouseEvent('click', { bubbles: true })))
+    await settle()
+    assert.doesNotMatch(container.textContent ?? '', /Edit City:/)
   })
 
   it('filters StatesListPage by division PillTabs and search input', async () => {
