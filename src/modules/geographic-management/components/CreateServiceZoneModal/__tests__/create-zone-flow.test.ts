@@ -458,4 +458,105 @@ describe('Create zone: honest messages and no invented city data', () => {
     assert.ok(!text.includes('City administrative boundary'))
     assert.ok(!text.includes('City Boundary'))
   })
+
+  it('includes inactive cities grouped under Inactive Cities (Setup), disables boundary-less options, and loads inactive city boundary', async () => {
+    const mixedCities = [
+      {
+        id: 'id-SGR',
+        code: 'SGR',
+        name: 'Srinagar',
+        state: 'J&K',
+        stateId: null,
+        country: 'India',
+        isActive: false,
+        hasBoundary: true,
+        zoneCount: 3,
+      },
+      {
+        id: 'id-NOB',
+        code: 'NOB',
+        name: 'NoBoundaryCity',
+        state: 'J&K',
+        stateId: null,
+        country: 'India',
+        isActive: false,
+        hasBoundary: false,
+        zoneCount: 0,
+      },
+      {
+        id: 'id-BLR',
+        code: 'BLR',
+        name: 'Bengaluru',
+        state: 'Karnataka',
+        stateId: null,
+        country: 'India',
+        isActive: true,
+        hasBoundary: true,
+        zoneCount: 0,
+      },
+    ]
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      const ok = (data: unknown) => ({ data, status: 200, statusText: 'OK', headers: {}, config })
+      if (config.url === API_ENDPOINTS.settings.mapsClientConfig) return ok({ data: { providers: {} } })
+      if (config.url === API_ENDPOINTS.geographic.cities) {
+        // Mirror backend activeOnly filter so regression back to useCities(true) fails immediately.
+        const onlyActive = config.params?.activeOnly === true || config.params?.activeOnly === 'true'
+        return ok({ data: onlyActive ? mixedCities.filter((c) => c.isActive) : mixedCities })
+      }
+      if (config.url === API_ENDPOINTS.geographic.serviceZones) return ok({ data: [] })
+      if (config.url === API_ENDPOINTS.geographic.city('id-BLR')) {
+        return ok({
+          data: {
+            ...mixedCities[2],
+            timezone: 'Asia/Kolkata',
+            currency: 'INR',
+            launchedAt: null,
+            center: { lat: 12.9716, lng: 77.5946 },
+            coverageMode: 'WHOLE_CITY',
+            boundary: generateCirclePolygon({ lat: 12.9716, lng: 77.5946 }, 8, 32),
+          },
+        })
+      }
+      if (config.url === API_ENDPOINTS.geographic.city('id-SGR')) {
+        return ok({
+          data: {
+            ...mixedCities[0],
+            timezone: 'Asia/Kolkata',
+            currency: 'INR',
+            launchedAt: null,
+            center: CENTERS.SGR,
+            coverageMode: 'ZONES_ONLY',
+            boundary: generateCirclePolygon(CENTERS.SGR, 8, 32),
+          },
+        })
+      }
+      return ok({ data: [] })
+    }
+
+    await renderModal()
+    const select = [...container.querySelectorAll('select')].find((s) =>
+      [...s.options].some((o) => o.value === 'SGR'),
+    )
+    assert.ok(select, 'city select includes inactive city SGR')
+    // Defaults to the active city with a boundary, not the first inactive item in the array.
+    assert.equal(select.value, 'BLR')
+
+    const groups = [...select.querySelectorAll('optgroup')].map((g) => g.label)
+    assert.deepEqual(groups, ['Active Cities', 'Inactive Cities (Setup)'])
+
+    const nobOption = [...select.options].find((o) => o.value === 'NOB')
+    assert.ok(nobOption)
+    assert.equal(nobOption.disabled, true)
+    assert.match(nobOption.textContent ?? '', /No Operating Area/)
+
+    // Selecting inactive SGR shows the setup warning and loads its boundary cleanly.
+    await act(async () => {
+      select.value = 'SGR'
+      select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    })
+    await settle()
+    assert.ok((container.textContent ?? '').includes('Srinagar (SGR) is currently Inactive'))
+    assert.equal(button('Next: Vehicle Categories').disabled, false)
+  })
 })

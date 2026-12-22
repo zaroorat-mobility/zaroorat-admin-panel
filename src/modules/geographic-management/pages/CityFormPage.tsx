@@ -15,6 +15,9 @@ export const CityFormPage: React.FC = () => {
       <CreateCityModal
         isOpen={modalOpen}
         cityId={id}
+        onSelectExistingCity={(existing) => {
+          navigate(`/geographic-management/cities/${existing.id}`)
+        }}
         onClose={() => {
           setModalOpen(false)
           navigate('/geographic-management/cities')

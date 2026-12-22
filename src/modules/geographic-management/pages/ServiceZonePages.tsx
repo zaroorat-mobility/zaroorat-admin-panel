@@ -176,7 +176,7 @@ export const ServiceZoneEditPage: React.FC = () => {
 export const ServiceZoneDetailPage: React.FC<{ zoneId: string }> = ({ zoneId }) => {
   const navigate = useNavigate()
   const { data: zone, isLoading, refetch } = useServiceZone(zoneId)
-  const { data: cities = [] } = useCities(true)
+  const { data: cities = [] } = useCities()
   const { data: allVehicleTypes = [] } = useVehicleTypes()
 
   const activateZone = useActivateServiceZone()

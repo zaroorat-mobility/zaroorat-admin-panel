@@ -31,6 +31,7 @@ const COVERAGE_CHOICES: Array<{ value: CoverageMode; label: string; help: string
 ]
 
 interface Step2BoundaryProps {
+  isGlobalCity?: boolean
   cityName: string
   cityCode: string
   stateName: string
@@ -60,6 +61,7 @@ interface Step2BoundaryProps {
 }
 
 export const Step2Boundary: React.FC<Step2BoundaryProps> = ({
+  isGlobalCity = false,
   cityName,
   cityCode,
   stateName,
@@ -86,6 +88,7 @@ export const Step2Boundary: React.FC<Step2BoundaryProps> = ({
 
   // Synchronize boundary whenever boundaryType or radiusKm changes
   useEffect(() => {
+    if (isGlobalCity) return
     if (boundaryType === 'radius') {
       const circleCoords = generateCirclePolygon(center, radiusKm, 64)
       setBoundary(circleCoords)
@@ -99,14 +102,10 @@ export const Step2Boundary: React.FC<Step2BoundaryProps> = ({
         setBoundaryType('radius')
       }
     } else if (boundaryType === 'polygon') {
-      // Initialize with clean 8-vertex shape only if no boundary exists yet
-      if (!boundary?.[0] || boundary[0].length < 3) {
-        const defaultPoly = generateCirclePolygon(center, radiusKm > 0 ? radiusKm : 7.5, 8)
-        setBoundary(defaultPoly)
-      }
+      // Do not fabricate a default polygon for boundary-less or inactive cities.
       setDrawMode('draw')
     }
-  }, [boundaryType, center, radiusKm, officialBoundary, setBoundary, setBoundaryType])
+  }, [isGlobalCity, boundaryType, center, radiusKm, officialBoundary, setBoundary, setBoundaryType])
 
   // Boundary metrics
   const areaKm2 = useMemo(() => {
@@ -220,8 +219,8 @@ export const Step2Boundary: React.FC<Step2BoundaryProps> = ({
   const allValid = validCount === validationChecks.length
 
   useEffect(() => {
-    onValidationChange?.(allValid)
-  }, [allValid, onValidationChange])
+    onValidationChange?.(isGlobalCity || allValid)
+  }, [isGlobalCity, allValid, onValidationChange])
 
   const handleDeleteLast = useCallback(() => {
     if (!boundary?.[0] || boundary[0].length === 0) return
@@ -246,6 +245,47 @@ export const Step2Boundary: React.FC<Step2BoundaryProps> = ({
     setBoundary([])
     setDrawMode('draw')
   }, [setBoundary])
+
+  if (isGlobalCity) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#1F2B6D] flex items-center justify-center border border-blue-100">
+            <Info className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">GLOBAL Placeholder City</h3>
+            <p className="text-xs text-slate-500">
+              GLOBAL anchors fallback pricing and catalog rules and does not use a boundary polygon.
+            </p>
+          </div>
+        </div>
+        {surgeCap !== null && (
+          <div className="pt-3 border-t border-slate-100 max-w-xs space-y-1">
+            <label className="flex items-center justify-between gap-2 text-xs font-bold text-slate-900">
+              <span>Surge cap</span>
+              <span className="flex items-center gap-1">
+                <input
+                  type="number"
+                  aria-label="Surge cap"
+                  min="1"
+                  max="2"
+                  step="0.1"
+                  value={surgeCap}
+                  onChange={(e) => setSurgeCap(e.target.value)}
+                  className="w-16 px-2 py-1 text-xs border border-slate-200 rounded-lg focus:ring-1 focus:ring-[#1F2B6D] focus:outline-none"
+                />
+                <span className="text-slate-500">x</span>
+              </span>
+            </label>
+            <p className="text-[10.5px] text-slate-500 leading-snug">
+              Global fallback surge limit. The limit is 2.0x.
+            </p>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">

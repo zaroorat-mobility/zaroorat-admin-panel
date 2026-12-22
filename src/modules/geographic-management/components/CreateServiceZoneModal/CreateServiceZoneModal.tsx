@@ -43,7 +43,9 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
 }) => {
   const isEdit = Boolean(zoneId)
   const { data: existingZone, isLoading: isLoadingZone } = useServiceZone(zoneId || '')
-  const { data: cities = [] } = useCities(true)
+  // Include inactive cities so ZONES_ONLY cities can be set up before activation and
+  // zones belonging to inactive cities remain editable.
+  const { data: cities = [] } = useCities()
   const createZoneMutation = useCreateServiceZone()
   const updateZoneMutation = useUpdateServiceZone()
   const { success: showToastSuccess } = useToast()
@@ -51,8 +53,20 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
 
-  // Filter out any virtual or global containers
+  // Filter out any virtual or global containers; prefer active cities with a boundary when picking a default
   const validCities = useMemo(() => cities.filter((c) => c.code !== 'GLOBAL'), [cities])
+  const pickDefaultCity = useCallback(() => {
+    const matched = initialCityCode
+      ? validCities.find((c) => c.code === initialCityCode)
+      : undefined
+    if (matched) return matched
+    return (
+      validCities.find((c) => c.isActive && c.hasBoundary) ??
+      validCities.find((c) => c.hasBoundary) ??
+      validCities.find((c) => c.isActive) ??
+      validCities[0]
+    )
+  }, [validCities, initialCityCode])
 
   // Step 1: Zone Information
   const [cityCode, setCityCode] = useState(initialCityCode || '')
@@ -140,7 +154,7 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
   const resetForm = useCallback(() => {
     setCurrentStep(1)
     setErrorBanner(null)
-    const activeCity = validCities.find((c) => c.code === initialCityCode) ?? validCities[0]
+    const activeCity = pickDefaultCity()
     const finalCode = activeCity?.code ?? initialCityCode
 
     setCityCode(finalCode)
@@ -158,7 +172,7 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
     // Until the city list arrives there is nothing true to say; the effect below fills these in.
     setName(activeCity ? `${activeCity.name} ${zoneTypeLabel(initialZoneType)}` : '')
     setCode(finalCode ? getNextAvailableZoneCode(finalCode, initialZoneType) : '')
-  }, [validCities, initialCityCode, initialZoneType, getNextAvailableZoneCode])
+  }, [pickDefaultCity, initialCityCode, initialZoneType, getNextAvailableZoneCode])
 
   // Reset form whenever modal opens in create mode
   const wasOpenRef = useRef(false)
@@ -172,9 +186,10 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
   // The modal can open before the city list has loaded.
   useEffect(() => {
     if (isOpen && !isEdit && !cityCode && validCities.length > 0) {
-      setCityCode(validCities[0].code)
+      const defaultCity = pickDefaultCity()
+      if (defaultCity) setCityCode(defaultCity.code)
     }
-  }, [isOpen, isEdit, cityCode, validCities])
+  }, [isOpen, isEdit, cityCode, validCities, pickDefaultCity])
 
   // In create mode: update default name, code and coordinates when cityCode or zoneType changes
   useEffect(() => {
@@ -427,6 +442,16 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
           </div>
         )}
 
+        {currentCityObj && !currentCityObj.isActive && (currentStep === 1 || currentStep === 4) && (
+          <div
+            role="status"
+            className="shrink-0 mx-6 mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs font-medium text-amber-950"
+          >
+            {cityName} ({cityCode}) is currently Inactive. Zones saved here are prepared for launch
+            and will not serve rides until the city is activated.
+          </div>
+        )}
+
         {zoneLeavesCityOpen && (currentStep === 1 || currentStep === 4) && (
           <div className="shrink-0 mx-6 mt-2 p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-medium text-slate-800">
             {cityName} takes rides anywhere in its Operating Area, so this zone does not limit where
@@ -445,7 +470,7 @@ export const CreateServiceZoneModal: React.FC<CreateServiceZoneModalProps> = ({
             <>
               {currentStep === 1 && (
                 <Step1ZoneInformation
-                  cities={cities}
+                  cities={validCities}
                   cityCode={cityCode}
                   setCityCode={setCityCode}
                   zoneType={zoneType}

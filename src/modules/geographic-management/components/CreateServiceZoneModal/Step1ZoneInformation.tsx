@@ -166,13 +166,39 @@ export const Step1ZoneInformation: React.FC<Step1ZoneInformationProps> = ({
                 onChange={(e) => setCityCode(e.target.value)}
                 className="w-full pl-9 pr-7 py-2 bg-white disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#1F2B6D] focus:ring-1 focus:ring-[#1F2B6D] transition-colors cursor-pointer appearance-none"
               >
-                {cities
-                  .filter((c) => c.code !== 'GLOBAL')
-                  .map((c) => (
-                    <option key={c.id} value={c.code}>
-                      {c.name} ({c.code})
-                    </option>
-                  ))}
+                {(() => {
+                  const nonGlobal = cities.filter((c) => c.code !== 'GLOBAL')
+                  const activeCities = nonGlobal.filter((c) => c.isActive)
+                  const inactiveCities = nonGlobal.filter((c) => !c.isActive)
+                  const renderOption = (c: CityListItem) => {
+                    const missingBoundary = !c.hasBoundary && (!isEdit || c.code !== cityCode)
+                    const suffix = [
+                      !c.isActive ? 'Inactive' : null,
+                      !c.hasBoundary ? 'No Operating Area' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')
+                    return (
+                      <option key={c.id} value={c.code} disabled={missingBoundary}>
+                        {c.name} ({c.code})
+                        {suffix ? ` — ${suffix}` : ''}
+                      </option>
+                    )
+                  }
+                  if (inactiveCities.length === 0) {
+                    return activeCities.map(renderOption)
+                  }
+                  return (
+                    <>
+                      {activeCities.length > 0 && (
+                        <optgroup label="Active Cities">{activeCities.map(renderOption)}</optgroup>
+                      )}
+                      <optgroup label="Inactive Cities (Setup)">
+                        {inactiveCities.map(renderOption)}
+                      </optgroup>
+                    </>
+                  )
+                })()}
               </select>
               <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]">
                 ▼

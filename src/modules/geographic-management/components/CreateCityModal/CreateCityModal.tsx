@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { X, Check, Loader2 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Step1CityInformation } from './Step1CityInformation'
 import { Step2Boundary } from './Step2Boundary'
 import { Step3ReviewCreate } from './Step3ReviewCreate'
 import type { OfficialCityItem } from './officialCitiesCatalog'
 import { generateCirclePolygon, type LatLngPoint } from './geoUtils'
-import { useCity, useCitySetup, useCreateCity, useStates, useUpdateCity } from '../../hooks'
+import { useCities, useCity, useCitySetup, useCreateCity, useStates, useUpdateCity } from '../../hooks'
 import { updateSurgeCap } from '../../api'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
@@ -13,11 +14,50 @@ import type { CityDetail, CoverageMode } from '../../types'
 
 /** The backend's MAX_SURGE_MULTIPLIER. A city cap can only lower it. */
 const SURGE_CAP_LIMIT = 2
+const DEFAULT_CENTER: LatLngPoint = { lat: 12.9716, lng: 77.5946 }
+const FALLBACK_EDIT_CENTER: LatLngPoint = { lat: 20.5937, lng: 78.9629 }
+const DEFAULT_OFFICIAL_CITY: OfficialCityItem = {
+  code: 'BLR',
+  name: 'Bengaluru',
+  district: 'Bengaluru Urban',
+  stateName: 'Karnataka',
+  stateCode: 'KA',
+  center: DEFAULT_CENTER,
+}
+
+export interface DuplicateCityMatch {
+  id: string
+  code: string
+  name: string
+  isActive: boolean
+  matchBy: 'code' | 'name'
+}
+
+function parseDuplicateCityError(err: unknown): DuplicateCityMatch | null {
+  const details = (err as { details?: Record<string, unknown> } | null)?.details
+  if (
+    !details ||
+    typeof details.existingCityId !== 'string' ||
+    typeof details.existingCityCode !== 'string' ||
+    typeof details.existingCityName !== 'string' ||
+    typeof details.isActive !== 'boolean'
+  ) {
+    return null
+  }
+  return {
+    id: details.existingCityId,
+    code: details.existingCityCode,
+    name: details.existingCityName,
+    isActive: details.isActive,
+    matchBy: details.matchBy === 'name' ? 'name' : 'code',
+  }
+}
 
 interface CreateCityModalProps {
   isOpen: boolean
   onClose: () => void
   onSuccess?: (city: CityDetail) => void
+  onSelectExistingCity?: (city: { id: string; code: string; name: string; isActive: boolean }) => void
   cityId?: string
 }
 
@@ -25,18 +65,26 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  onSelectExistingCity,
   cityId,
 }) => {
   const isEdit = Boolean(cityId)
+  const queryClient = useQueryClient()
+  const { data: existingCities = [] } = useCities(false, { enabled: isOpen && !isEdit })
   const { data: cityData, isLoading: isLoadingCity } = useCity(cityId || '')
   const { data: citySetup } = useCitySetup(cityId || '')
-  const { data: statesList = [] } = useStates({ countryCode: 'IN', activeOnly: true })
+  const { data: statesList = [] } = useStates({
+    countryCode: 'IN',
+    ...(isEdit ? {} : { activeOnly: true }),
+  })
   const canSetSurgeCap = hasPermission(useAuthStore((s) => s.user), 'pricing:write')
   const createCityMutation = useCreateCity()
   const updateCityMutation = useUpdateCity()
+  const hydratedKeyRef = useRef<string | null>(null)
 
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const [serverDuplicateCity, setServerDuplicateCity] = useState<DuplicateCityMatch | null>(null)
 
   // Step 1: City Information
   const [country, setCountry] = useState('India')
@@ -47,71 +95,109 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
   const [timezone, setTimezone] = useState('Asia/Kolkata')
   const [currency, setCurrency] = useState('INR')
   const [isActive, setIsActive] = useState(true)
-  const [center, setCenter] = useState<LatLngPoint>({ lat: 12.9716, lng: 77.5946 })
-  const [selectedOfficialCity, setSelectedOfficialCity] = useState<OfficialCityItem | null>(null)
+  const [center, setCenter] = useState<LatLngPoint>(DEFAULT_CENTER)
+  const [selectedOfficialCity, setSelectedOfficialCity] = useState<OfficialCityItem | null>(
+    DEFAULT_OFFICIAL_CITY,
+  )
 
   // Step 2: Boundary
   const [boundaryType, setBoundaryType] = useState<'official' | 'radius' | 'polygon'>('radius')
   const [radiusKm, setRadiusKm] = useState<number>(5)
   const [boundary, setBoundary] = useState<number[][][] | null>(() =>
-    generateCirclePolygon({ lat: 12.9716, lng: 77.5946 }, 5, 64),
+    generateCirclePolygon(DEFAULT_CENTER, 5, 64),
   )
   const [isBoundaryValid, setIsBoundaryValid] = useState(true)
   const [coverageMode, setCoverageMode] = useState<CoverageMode>('WHOLE_CITY')
   const [surgeCap, setSurgeCap] = useState('2')
 
-  // In edit mode: populate fields when cityData arrives from backend. Only cityData is a
-  // dependency: statesList is a new [] each render while loading, and setCenter makes a new
-  // object, so depending on it re-ran this effect forever.
+  const isGlobalCity = isEdit && (cityData?.code ?? cityCode).toUpperCase() === 'GLOBAL'
+
+  // Reset transient state whenever modal closes or switches between create/edit targets.
   useEffect(() => {
-    if (isEdit && cityData) {
-      setCityName(cityData.name)
-      setCityCode(cityData.code)
-      setCountry(cityData.country || 'India')
-      setStateId(cityData.stateId ?? '')
-      setTimezone(cityData.timezone || 'Asia/Kolkata')
-      setCurrency(cityData.currency || 'INR')
-      setIsActive(cityData.isActive ?? true)
-
-      if (cityData.center) {
-        setCenter({ lat: cityData.center.lat, lng: cityData.center.lng })
-      }
-
-      if (cityData.boundary && cityData.boundary[0]?.length >= 3) {
-        setBoundary(cityData.boundary)
-        setBoundaryType('polygon')
-      }
-      setCoverageMode(cityData.coverageMode ?? 'WHOLE_CITY')
-      setSurgeCap(String(cityData.maxSurgeMultiplier ?? SURGE_CAP_LIMIT))
+    if (!isOpen) {
+      hydratedKeyRef.current = null
+      setCurrentStep(1)
+      setErrorBanner(null)
+      setServerDuplicateCity(null)
+      return
     }
-  }, [isEdit, cityData])
+    setCurrentStep(1)
+    setErrorBanner(null)
+    setServerDuplicateCity(null)
+    if (!isEdit && hydratedKeyRef.current !== '__new__') {
+      setCountry('India')
+      setStateId('')
+      setSelectedStateCode('KA')
+      setCityName('Bengaluru')
+      setCityCode('BLR')
+      setTimezone('Asia/Kolkata')
+      setCurrency('INR')
+      setIsActive(true)
+      setCenter(DEFAULT_CENTER)
+      setSelectedOfficialCity(DEFAULT_OFFICIAL_CITY)
+      setBoundaryType('radius')
+      setRadiusKm(5)
+      setBoundary(generateCirclePolygon(DEFAULT_CENTER, 5, 64))
+      setIsBoundaryValid(true)
+      setCoverageMode('WHOLE_CITY')
+      setSurgeCap(String(SURGE_CAP_LIMIT))
+      hydratedKeyRef.current = '__new__'
+    }
+  }, [isOpen, isEdit, cityId])
+
+  // In edit mode: populate fields once per opened city so background refetches do not
+  // overwrite unsaved edits, and never retain Bengaluru's default polygon when boundary is null.
+  useEffect(() => {
+    if (!isOpen || !isEdit || !cityData || cityData.id !== cityId) return
+    if (hydratedKeyRef.current === cityData.id) return
+
+    setCityName(cityData.name)
+    setCityCode(cityData.code)
+    setCountry(cityData.country || 'India')
+    setStateId(cityData.stateId ?? '')
+    setTimezone(cityData.timezone || 'Asia/Kolkata')
+    setCurrency(cityData.currency || 'INR')
+    setIsActive(cityData.isActive)
+    setSelectedOfficialCity(null)
+
+    if (cityData.center) {
+      setCenter({ lat: cityData.center.lat, lng: cityData.center.lng })
+    } else {
+      setCenter(FALLBACK_EDIT_CENTER)
+    }
+
+    if (cityData.boundary && cityData.boundary[0]?.length >= 3) {
+      setBoundary(cityData.boundary)
+      setBoundaryType('polygon')
+      setIsBoundaryValid(true)
+    } else {
+      setBoundary(null)
+      setBoundaryType('polygon')
+      setIsBoundaryValid(cityData.code === 'GLOBAL' || !cityData.isActive)
+    }
+    setCoverageMode(cityData.coverageMode ?? 'WHOLE_CITY')
+    setSurgeCap(String(cityData.maxSurgeMultiplier ?? SURGE_CAP_LIMIT))
+    hydratedKeyRef.current = cityData.id
+  }, [isOpen, isEdit, cityId, cityData])
 
   useEffect(() => {
-    const matchedState = isEdit ? statesList.find((s) => s.id === cityData?.stateId) : undefined
+    if (!isEdit) return
+    if (!cityData?.stateId) {
+      setSelectedStateCode('')
+      return
+    }
+    const matchedState = statesList.find((s) => s.id === cityData.stateId)
     if (matchedState) setSelectedStateCode(matchedState.code)
   }, [isEdit, cityData?.stateId, statesList])
 
   // In create mode: Auto-select Karnataka & Bengaluru on initial mount
   useEffect(() => {
-    if (!isEdit && !stateId && statesList.length > 0) {
+    if (isOpen && !isEdit && !stateId && statesList.length > 0) {
       const ka = statesList.find((s) => s.code === 'KA') || statesList[0]
       setStateId(ka.id)
       setSelectedStateCode(ka.code)
     }
-  }, [isEdit, statesList, stateId])
-
-  useEffect(() => {
-    if (!isEdit && !selectedOfficialCity) {
-      setSelectedOfficialCity({
-        code: 'BLR',
-        name: 'Bengaluru',
-        district: 'Bengaluru Urban',
-        stateName: 'Karnataka',
-        stateCode: 'KA',
-        center: { lat: 12.9716, lng: 77.5946 },
-      })
-    }
-  }, [isEdit, selectedOfficialCity])
+  }, [isOpen, isEdit, statesList, stateId])
 
   const handleSelectOfficialCity = (item: OfficialCityItem) => {
     setSelectedOfficialCity(item)
@@ -139,49 +225,130 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
     }
   }, [isOpen, onClose, createCityMutation.isPending, updateCityMutation.isPending])
 
+  // Clear stale 409 server conflict once the admin edits the city identity fields.
+  useEffect(() => {
+    setServerDuplicateCity(null)
+  }, [cityCode, cityName, stateId])
+
+  const duplicateMatch = useMemo<DuplicateCityMatch | null>(() => {
+    if (!isOpen || isEdit) return null
+    const normalizedCode = cityCode.trim().toUpperCase()
+    const normalizedName = cityName.trim().toLowerCase()
+    if (normalizedCode) {
+      const byCode = existingCities.find((c) => c.code.toUpperCase() === normalizedCode)
+      if (byCode) {
+        return {
+          id: byCode.id,
+          code: byCode.code,
+          name: byCode.name,
+          isActive: byCode.isActive,
+          matchBy: 'code',
+        }
+      }
+    }
+    if (normalizedName) {
+      const byName = existingCities.find(
+        (c) =>
+          c.name.trim().toLowerCase() === normalizedName && (c.stateId ?? '') === (stateId || ''),
+      )
+      if (byName) {
+        return {
+          id: byName.id,
+          code: byName.code,
+          name: byName.name,
+          isActive: byName.isActive,
+          matchBy: 'name',
+        }
+      }
+    }
+    return null
+  }, [isOpen, isEdit, cityCode, cityName, stateId, existingCities])
+
   if (!isOpen) return null
 
+  const activeDuplicate = duplicateMatch ?? serverDuplicateCity
   const isPending = isEdit ? updateCityMutation.isPending : createCityMutation.isPending
-  const canProceedStep1 = Boolean(cityName.trim() && cityCode.trim())
+  const canProceedStep1 = Boolean(cityName.trim() && cityCode.trim()) && !activeDuplicate
+  const canSkipBoundary = isGlobalCity || (isEdit && !isActive && boundary === null)
+  const canProceedStep2 = isBoundaryValid || canSkipBoundary
+  const resolvedStateName =
+    statesList.find((s) => s.id === stateId)?.name ??
+    (isEdit ? cityData?.state : null) ??
+    selectedStateCode
 
   const handleSubmit = async () => {
     setErrorBanner(null)
+    setServerDuplicateCity(null)
+    if (!isEdit && activeDuplicate) {
+      setErrorBanner(
+        activeDuplicate.isActive
+          ? `City "${activeDuplicate.name}" (${activeDuplicate.code}) already exists and is currently Active.`
+          : `City "${activeDuplicate.name}" (${activeDuplicate.code}) already exists and is currently Inactive. Edit or reactivate the existing city instead of creating a duplicate.`,
+      )
+      return
+    }
     const cap = Number(surgeCap)
     if (canSetSurgeCap && !(cap >= 1 && cap <= SURGE_CAP_LIMIT)) {
       setErrorBanner(`The surge cap must be between 1.0x and ${SURGE_CAP_LIMIT.toFixed(1)}x.`)
       return
     }
-    const payload = {
-      code: cityCode.toUpperCase(),
-      name: cityName.trim(),
-      stateId: stateId || null,
-      timezone,
-      currency,
-      center: { lat: Number(center.lat.toFixed(6)), lng: Number(center.lng.toFixed(6)) },
-      boundary,
-      isActive,
-      coverageMode,
-    }
+    const targetCode = (isEdit ? cityData?.code ?? cityCode : cityCode).toUpperCase()
+    const hasValidBoundary = Boolean(boundary?.[0] && boundary[0].length >= 3)
+    const payload: Record<string, unknown> = isEdit
+      ? {
+          name: cityName.trim(),
+          stateId: isGlobalCity ? null : stateId || null,
+          timezone,
+          currency,
+          ...(isGlobalCity
+            ? {}
+            : {
+                center: {
+                  lat: Number(center.lat.toFixed(6)),
+                  lng: Number(center.lng.toFixed(6)),
+                },
+                isActive,
+                coverageMode,
+                ...(hasValidBoundary ? { boundary } : {}),
+              }),
+        }
+      : {
+          code: targetCode,
+          name: cityName.trim(),
+          stateId: stateId || null,
+          timezone,
+          currency,
+          center: { lat: Number(center.lat.toFixed(6)), lng: Number(center.lng.toFixed(6)) },
+          ...(hasValidBoundary ? { boundary } : {}),
+          isActive,
+          coverageMode,
+        }
 
     try {
       const result =
         isEdit && cityId
           ? ((await updateCityMutation.mutateAsync({ id: cityId, payload })) as unknown as CityDetail)
           : await createCityMutation.mutateAsync(payload)
-      onSuccess?.(result)
 
       const savedCap = cityData?.maxSurgeMultiplier ?? SURGE_CAP_LIMIT
       if (canSetSurgeCap && cap !== savedCap) {
         try {
-          await updateSurgeCap(payload.code, cap)
+          await updateSurgeCap(targetCode, cap)
         } catch (capErr: unknown) {
           const reason = capErr instanceof Error ? capErr.message : 'unknown error'
           setErrorBanner(`The city was saved, but the surge cap was not saved: ${reason}`)
           return
         }
       }
+      // Notify parent only after surge cap succeeds so parent close handlers cannot swallow cap errors.
+      onSuccess?.(result)
       onClose()
     } catch (err: unknown) {
+      const conflictCity = parseDuplicateCityError(err)
+      if (conflictCity) {
+        setServerDuplicateCity(conflictCity)
+        void queryClient.invalidateQueries({ queryKey: ['geographic', 'cities'] })
+      }
       const message =
         err instanceof Error
           ? err.message
@@ -254,7 +421,7 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
                     onClick={() => {
                       if (s.n === 1) setCurrentStep(1)
                       else if (s.n === 2 && canProceedStep1) setCurrentStep(2)
-                      else if (s.n === 3 && canProceedStep1 && isBoundaryValid) setCurrentStep(3)
+                      else if (s.n === 3 && canProceedStep1 && canProceedStep2) setCurrentStep(3)
                     }}
                     className="flex items-center gap-2.5 shrink-0 cursor-pointer text-left"
                   >
@@ -293,11 +460,27 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
 
         {/* ── Error Banner ─────────────────────────────────────── */}
         {errorBanner && (
-          <div className="shrink-0 mx-7 mt-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700 flex items-center justify-between">
+          <div
+            role="alert"
+            className="shrink-0 mx-7 mt-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700 flex items-center justify-between gap-3"
+          >
             <span>{errorBanner}</span>
-            <button type="button" onClick={() => setErrorBanner(null)}>
-              <X className="w-3.5 h-3.5 text-red-400" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {serverDuplicateCity && onSelectExistingCity && (
+                <button
+                  type="button"
+                  onClick={() => onSelectExistingCity(serverDuplicateCity)}
+                  className="px-2.5 py-1 rounded-md bg-[#1F2B6D] hover:bg-[#182258] text-white text-[11px] font-bold cursor-pointer"
+                >
+                  {serverDuplicateCity.isActive
+                    ? `Edit ${serverDuplicateCity.code}`
+                    : `Edit & Reactivate ${serverDuplicateCity.code}`}
+                </button>
+              )}
+              <button type="button" onClick={() => setErrorBanner(null)}>
+                <X className="w-3.5 h-3.5 text-red-400" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -312,6 +495,16 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
             <>
               {currentStep === 1 && (
                 <Step1CityInformation
+                  isEdit={isEdit}
+                  isGlobalCity={isGlobalCity}
+                  savedIsActive={isEdit ? (cityData?.isActive ?? true) : null}
+                  setupIssues={isEdit ? (citySetup?.issues ?? []) : []}
+                  duplicateMatch={duplicateMatch}
+                  onOpenExistingCity={
+                    onSelectExistingCity && duplicateMatch
+                      ? () => onSelectExistingCity(duplicateMatch)
+                      : undefined
+                  }
                   country={country}
                   setCountry={setCountry}
                   stateId={stateId}
@@ -336,11 +529,10 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
 
               {currentStep === 2 && (
                 <Step2Boundary
+                  isGlobalCity={isGlobalCity}
                   cityName={cityName}
                   cityCode={cityCode}
-                  stateName={
-                    statesList.find((s) => s.id === stateId)?.name ?? selectedStateCode
-                  }
+                  stateName={resolvedStateName}
                   country={country}
                   center={center}
                   setCenter={setCenter}
@@ -366,10 +558,11 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
 
               {currentStep === 3 && (
                 <Step3ReviewCreate
+                  isEdit={isEdit}
+                  isGlobalCity={isGlobalCity}
+                  savedIsActive={isEdit ? (cityData?.isActive ?? true) : null}
                   country={country}
-                  stateName={
-                    statesList.find((s) => s.id === stateId)?.name ?? selectedStateCode
-                  }
+                  stateName={resolvedStateName}
                   cityName={cityName}
                   cityCode={cityCode}
                   timezone={timezone}
@@ -442,7 +635,7 @@ export const CreateCityModal: React.FC<CreateCityModalProps> = ({
             {currentStep === 2 && (
               <button
                 type="button"
-                disabled={!isBoundaryValid}
+                disabled={!canProceedStep2}
                 onClick={() => setCurrentStep(3)}
                 className="px-6 py-2 bg-[#1F2B6D] hover:bg-[#182258] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer"
               >

@@ -261,19 +261,37 @@ export const VehicleTypesListPage: React.FC = () => {
     if (!deleteConfirmItem) return
     try {
       setDeleting(true)
-      await api.delete(API_ENDPOINTS.vehicleTypes.delete(deleteConfirmItem.id))
+      const res = await api.delete<{
+        success?: boolean
+        data?: { outcome?: 'deleted' | 'archived' }
+      }>(API_ENDPOINTS.vehicleTypes.delete(deleteConfirmItem.id))
+      const outcome = res.data?.data?.outcome ?? 'deleted'
       const deletedName = deleteConfirmItem.name
-      setServices((prev) => prev.filter((s) => s.id !== deleteConfirmItem.id))
-      setDeleteConfirmItem(null)
-      setSuccessNotice({
-        title: 'Fleet Service Deleted',
-        message: `"${deletedName}" has been permanently removed from the catalog.`,
-      })
-    } catch (err: any) {
-      toast.error(
-        'Delete Failed',
-        err?.response?.data?.message || err?.message || 'Failed to delete service.',
-      )
+      const targetId = deleteConfirmItem.id
+      if (outcome === 'archived') {
+        setServices((prev) =>
+          prev.map((s) => (s.id === targetId ? { ...s, isActive: false, displayOrder: -1 } : s)),
+        )
+        setDeleteConfirmItem(null)
+        setSuccessNotice({
+          title: 'Fleet Service Archived',
+          message: `"${deletedName}" has existing vehicles, rides, quotes, rental fares, or outstation plans, so it was deactivated and archived instead of permanently deleted.`,
+        })
+      } else {
+        setServices((prev) => prev.filter((s) => s.id !== targetId))
+        setDeleteConfirmItem(null)
+        setSuccessNotice({
+          title: 'Fleet Service Deleted',
+          message: `"${deletedName}" has been permanently removed from the catalog.`,
+        })
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+            'Failed to delete service.'
+      toast.error('Delete Failed', msg)
     } finally {
       setDeleting(false)
     }
