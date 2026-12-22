@@ -43,7 +43,7 @@ export const ServiceZonesListPage: React.FC = () => {
   } | null>(null)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
 
-  const { data: cities = [] } = useCities(true)
+  const { data: cities = [] } = useCities()
   const { data = [], isLoading, isFetching, refetch } = useServiceZones({
     ...(cityCode ? { cityCode } : {}),
     ...(tab !== 'ALL' ? { zoneType: tab } : {}),
@@ -82,7 +82,10 @@ export const ServiceZonesListPage: React.FC = () => {
       { value: '', label: 'All cities' },
       ...cities
         .filter((c) => c.code !== 'GLOBAL')
-        .map((c) => ({ value: c.code, label: `${c.name} (${c.code})` })),
+        .map((c) => ({
+          value: c.code,
+          label: `${c.name} (${c.code})${c.isActive ? '' : ' — Inactive'}`,
+        })),
     ],
     [cities],
   )

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageWrapper } from '@/app/layouts/PageWrapper'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
+import { ConfirmationModal } from '@/shared/components/ConfirmationModal'
 import { SuccessModal } from '@/shared/components/SuccessModal'
 import { Button } from '@/shared/components/ui/Button'
 import {
@@ -16,30 +18,83 @@ import {
 } from '@/shared/components/executive'
 import { useAuthStore } from '@/store/auth.store'
 import { hasPermission } from '@/infrastructure/permissions'
-import { useCities } from '../hooks'
+import { useCities, useUpdateCity } from '../hooks'
 import type { CityListItem } from '../types'
-import { Plus, Edit2 } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, AlertCircle, X } from 'lucide-react'
 import { CreateCityModal } from '../components/CreateCityModal'
 
 type CityTab = 'all' | 'active' | 'inactive'
 
+function parseCityTab(value: string | null): CityTab {
+  if (value === 'active' || value === 'inactive') return value
+  return 'all'
+}
+
 export const CitiesListPage: React.FC = () => {
   const user = useAuthStore((s) => s.user)
   const canWrite = hasPermission(user, 'geography:write')
+  const [searchParams, setSearchParams] = useSearchParams()
   const { data = [], isLoading, isFetching, refetch } = useCities()
-  const [tab, setTab] = useState<CityTab>('all')
+  const updateCityMutation = useUpdateCity()
+  const tab = parseCityTab(searchParams.get('tab'))
   const [search, setSearch] = useState('')
   const [stateFilter, setStateFilter] = useState('all')
   const [boundaryFilter, setBoundaryFilter] = useState('all')
-  const [statusFilter, setStatusFilter] = useState('all')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedCityId, setSelectedCityId] = useState<string | null>(null)
+  const [pendingToggleCity, setPendingToggleCity] = useState<CityListItem | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState(() => formatExecutiveTimestamp())
-  const [successInfo, setSuccessInfo] = useState<{ title: string; message: string } | null>(null)
+  const [successInfo, setSuccessInfo] = useState<{
+    title: string
+    message: string
+    targetTab?: CityTab
+  } | null>(null)
+
+  const setTab = (next: CityTab) => {
+    setSearchParams(
+      (prev) => {
+        const updated = new URLSearchParams(prev)
+        if (next === 'all') updated.delete('tab')
+        else updated.set('tab', next)
+        return updated
+      },
+      { replace: true },
+    )
+  }
 
   const handleRefresh = async () => {
     await refetch()
     setLastUpdated(formatExecutiveTimestamp())
+  }
+
+  const handleConfirmToggle = async () => {
+    if (!pendingToggleCity) return
+    const target = pendingToggleCity
+    const nextActive = !target.isActive
+    setActionError(null)
+    try {
+      await updateCityMutation.mutateAsync({
+        id: target.id,
+        payload: { isActive: nextActive },
+      })
+      setPendingToggleCity(null)
+      void handleRefresh()
+      setSuccessInfo({
+        title: nextActive ? 'City Activated' : 'City Deactivated',
+        message: nextActive
+          ? `${target.name} (${target.code}) is now active and available for operations.`
+          : `${target.name} (${target.code}) is now inactive and listed under the Inactive tab. New pickups are disabled immediately.`,
+        targetTab: nextActive ? 'active' : 'inactive',
+      })
+    } catch (err: unknown) {
+      setPendingToggleCity(null)
+      const message =
+        err instanceof Error
+          ? err.message
+          : `Failed to ${nextActive ? 'activate' : 'deactivate'} ${target.name}.`
+      setActionError(message)
+    }
   }
 
   const stateOptions = useMemo(() => {
@@ -66,8 +121,6 @@ export const CitiesListPage: React.FC = () => {
     return data.filter((c) => {
       if (tab === 'active' && !c.isActive) return false
       if (tab === 'inactive' && c.isActive) return false
-      if (statusFilter === 'active' && !c.isActive) return false
-      if (statusFilter === 'inactive' && c.isActive) return false
       if (stateFilter !== 'all' && c.state !== stateFilter) return false
       if (boundaryFilter === 'configured' && !c.hasBoundary) return false
       if (boundaryFilter === 'none' && c.hasBoundary) return false
@@ -77,14 +130,10 @@ export const CitiesListPage: React.FC = () => {
       }
       return true
     })
-  }, [boundaryFilter, data, search, stateFilter, statusFilter, tab])
+  }, [boundaryFilter, data, search, stateFilter, tab])
 
   const hasFilters = Boolean(
-    search.trim() ||
-      stateFilter !== 'all' ||
-      boundaryFilter !== 'all' ||
-      statusFilter !== 'all' ||
-      tab !== 'all',
+    search.trim() || stateFilter !== 'all' || boundaryFilter !== 'all' || tab !== 'all',
   )
 
   const columns: DataTableColumn<CityListItem>[] = [
@@ -129,8 +178,8 @@ export const CitiesListPage: React.FC = () => {
             Active
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 text-slate-400 font-semibold text-xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+          <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-semibold text-xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
             Inactive
           </span>
         ),
@@ -141,18 +190,37 @@ export const CitiesListPage: React.FC = () => {
       align: 'right',
       render: (_: unknown, row: CityListItem) =>
         canWrite ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
-            onClick={(e) => {
-              e.stopPropagation()
-              setSelectedCityId(row.id)
-            }}
-          >
-            Edit
-          </Button>
+          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+            {row.code !== 'GLOBAL' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon={
+                  row.isActive ? (
+                    <ToggleLeft className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                  ) : (
+                    <ToggleRight className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  )
+                }
+                onClick={() => {
+                  setActionError(null)
+                  setPendingToggleCity(row)
+                }}
+              >
+                {row.isActive ? 'Deactivate' : 'Activate'}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              icon={<Edit2 className="w-3.5 h-3.5 text-[#1F2B6D] dark:text-blue-400" />}
+              onClick={() => setSelectedCityId(row.id)}
+            >
+              Edit
+            </Button>
+          </div>
         ) : null,
     },
   ]
@@ -193,7 +261,6 @@ export const CitiesListPage: React.FC = () => {
           setSearch('')
           setStateFilter('all')
           setBoundaryFilter('all')
-          setStatusFilter('all')
         }}
       >
         <ExecutiveSearchInput
@@ -223,8 +290,8 @@ export const CitiesListPage: React.FC = () => {
         />
         <ExecutiveFilterSelect
           label="Status"
-          value={statusFilter}
-          onChange={setStatusFilter}
+          value={tab}
+          onChange={(v) => setTab(parseCityTab(v))}
           options={[
             { value: 'all', label: 'All statuses' },
             { value: 'active', label: 'Active' },
@@ -233,6 +300,26 @@ export const CitiesListPage: React.FC = () => {
           className="lg:col-span-2"
         />
       </ExecutiveFilterBar>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setActionError(null)}
+            className="rounded p-0.5 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       <SectionCard
         title="Operational Cities"
@@ -245,36 +332,81 @@ export const CitiesListPage: React.FC = () => {
           isLoading={isLoading}
           hideToolbar
           emptyMessage="No cities match the selected filters."
-          onRowClick={(row) => setSelectedCityId(row.id)}
+          onRowClick={canWrite ? (row) => setSelectedCityId(row.id) : undefined}
         />
       </SectionCard>
 
       <CreateCityModal
         isOpen={isCreateModalOpen || Boolean(selectedCityId)}
         cityId={selectedCityId || undefined}
+        onSelectExistingCity={(existing) => {
+          setIsCreateModalOpen(false)
+          setSelectedCityId(existing.id)
+        }}
         onClose={() => {
           setIsCreateModalOpen(false)
           setSelectedCityId(null)
         }}
         onSuccess={(saved) => {
           const wasEdit = Boolean(selectedCityId)
+          const previousCity = wasEdit ? data.find((c) => c.id === selectedCityId) : undefined
+          const statusChanged = previousCity ? previousCity.isActive !== saved.isActive : false
           setIsCreateModalOpen(false)
           setSelectedCityId(null)
           void handleRefresh()
           setSuccessInfo({
             title: wasEdit ? 'City Updated Successfully' : 'City Launched Successfully',
-            message: `${saved.name} (${saved.code}) configuration and boundary settings have been saved.`,
+            message: `${saved.name} (${saved.code}) configuration and boundary settings have been saved. Status: ${saved.isActive ? 'Active' : 'Inactive'}.`,
+            targetTab: statusChanged ? (saved.isActive ? 'active' : 'inactive') : undefined,
           })
         }}
+      />
+
+      <ConfirmationModal
+        isOpen={Boolean(pendingToggleCity)}
+        title={pendingToggleCity?.isActive ? 'Deactivate City?' : 'Activate City?'}
+        description={
+          pendingToggleCity?.isActive
+            ? 'New pickups and driver map zone enforcement stop immediately for this city. It will move to the Inactive tab.'
+            : 'Activating re-enables bookings and zone enforcement if all required setup checks pass.'
+        }
+        itemName={
+          pendingToggleCity ? `${pendingToggleCity.name} (${pendingToggleCity.code})` : undefined
+        }
+        confirmText={pendingToggleCity?.isActive ? 'Deactivate' : 'Activate'}
+        variant={pendingToggleCity?.isActive ? 'warning' : 'info'}
+        loading={updateCityMutation.isPending}
+        onConfirm={() => void handleConfirmToggle()}
+        onCancel={() => setPendingToggleCity(null)}
       />
 
       <SuccessModal
         isOpen={Boolean(successInfo)}
         onClose={() => setSuccessInfo(null)}
-        onPrimaryAction={() => setSuccessInfo(null)}
+        onPrimaryAction={() => {
+          const nextTab = successInfo?.targetTab
+          setSuccessInfo(null)
+          if (nextTab && tab !== 'all' && tab !== nextTab) {
+            setTab(nextTab)
+          }
+        }}
+        onSecondaryAction={
+          successInfo?.targetTab && tab !== 'all' && tab !== successInfo.targetTab
+            ? () => setSuccessInfo(null)
+            : undefined
+        }
         title={successInfo?.title}
         message={successInfo?.message}
-        primaryButtonText="Done"
+        primaryButtonText={
+          successInfo?.targetTab && tab !== 'all' && tab !== successInfo.targetTab
+            ? `View ${successInfo.targetTab === 'inactive' ? 'Inactive' : 'Active'} Tab`
+            : 'Done'
+        }
+        secondaryButtonText={
+          successInfo?.targetTab && tab !== 'all' && tab !== successInfo.targetTab
+            ? 'Stay Here'
+            : undefined
+        }
       />
     </PageWrapper>
   )

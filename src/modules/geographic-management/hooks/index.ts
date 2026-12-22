@@ -86,7 +86,7 @@ export const useApplyStateReconciliation = () => {
 export const useCities = (activeOnly = false, options?: { enabled?: boolean }) =>
   useQuery({
     queryKey: ['geographic', 'cities', activeOnly],
-    queryFn: () => getCities({ activeOnly }),
+    queryFn: () => getCities(activeOnly ? { activeOnly: true } : undefined),
     enabled: options?.enabled ?? true,
   })
 

@@ -17,6 +17,9 @@ import {
 import type { CoverageMode } from '../../types'
 
 interface Step3ReviewCreateProps {
+  isEdit?: boolean
+  isGlobalCity?: boolean
+  savedIsActive?: boolean | null
   country: string
   stateName: string
   cityName: string
@@ -40,6 +43,9 @@ interface Step3ReviewCreateProps {
 }
 
 export const Step3ReviewCreate: React.FC<Step3ReviewCreateProps> = ({
+  isEdit = false,
+  isGlobalCity = false,
+  savedIsActive = null,
   country,
   stateName,
   cityName,
@@ -66,19 +72,27 @@ export const Step3ReviewCreate: React.FC<Step3ReviewCreateProps> = ({
       ? Number((2 * Math.PI * radiusKm).toFixed(2))
       : calculatePolygonPerimeterKm(boundary)
 
-  const boundaryTypeName =
-    boundaryType === 'radius'
-      ? `Radius (${radiusKm} km)`
-      : boundaryType === 'official'
-        ? 'Official Administrative'
-        : 'Custom Polygon'
+  const boundaryTypeName = isGlobalCity
+    ? 'Not applicable (GLOBAL)'
+    : !boundary?.[0]?.length
+      ? 'None configured'
+      : boundaryType === 'radius'
+        ? `Radius (${radiusKm} km)`
+        : boundaryType === 'official'
+          ? 'Official Administrative'
+          : 'Custom Polygon'
 
-  const geometryName =
-    boundaryType === 'radius'
-      ? 'Circle (auto-generated)'
-      : boundaryType === 'official'
-        ? 'Official (LGD catalog)'
-        : 'Polygon (custom)'
+  const geometryName = isGlobalCity
+    ? 'No boundary'
+    : !boundary?.[0]?.length
+      ? 'No boundary'
+      : boundaryType === 'radius'
+        ? 'Circle (auto-generated)'
+        : boundaryType === 'official'
+          ? 'Official (LGD catalog)'
+          : 'Polygon (custom)'
+
+  const statusChanged = isEdit && savedIsActive !== null && savedIsActive !== isActive
 
   const pointsCount =
     boundary?.[0]?.length && boundary[0].length >= 3
@@ -143,12 +157,29 @@ export const Step3ReviewCreate: React.FC<Step3ReviewCreateProps> = ({
                 {currency === 'INR' ? 'INR — Indian Rupee (₹)' : currency}
               </span>
             </div>
-            <div className="py-1 flex justify-between items-center">
+            <div className="py-1 flex justify-between items-center gap-2">
               <span className="text-slate-500">Operational Status</span>
-              <span className="inline-flex items-center gap-1.5 font-bold text-xs text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                {isActive ? 'Active' : 'Inactive'}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {statusChanged && (
+                  <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                    {savedIsActive ? 'Active → Inactive' : 'Inactive → Active'}
+                  </span>
+                )}
+                <span
+                  className={`inline-flex items-center gap-1.5 font-bold text-xs px-2 py-0.5 rounded-full border ${
+                    isActive
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                      : 'text-rose-700 bg-rose-50 border-rose-200'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isActive ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                    }`}
+                  />
+                  {isActive ? 'Active' : 'Inactive'}
+                </span>
+              </div>
             </div>
             <div className="py-1 flex justify-between items-center">
               <span className="text-slate-500">Rides can start</span>
@@ -236,14 +267,18 @@ export const Step3ReviewCreate: React.FC<Step3ReviewCreateProps> = ({
           </div>
           <div className="flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-emerald-950">Ready for Creation</span>
+              <span className="text-xs font-bold text-emerald-950">
+                {isEdit ? 'Ready to Save Changes' : 'Ready for Creation'}
+              </span>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-full border border-emerald-300/70 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                 All Checks Passed
               </span>
             </div>
             <p className="text-[10.5px] text-emerald-800/80 mt-0.5 leading-snug">
-              City profile and geofence coverage are verified and ready to commit.
+              {isEdit
+                ? 'City profile, operational status, and boundary settings are ready to update.'
+                : 'City profile and geofence coverage are verified and ready to commit.'}
             </p>
           </div>
         </div>
